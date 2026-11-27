@@ -2381,6 +2381,52 @@ BEGIN
 END$$
 
 
+-- Run-aware version of update_autoflow_report_at_import. Records the run's own value,
+-- and keeps the shared autoflowReport.tripleDropped updated as before.
+DROP PROCEDURE IF EXISTS update_autoflow_report_at_import_for_run$$
+CREATE PROCEDURE update_autoflow_report_at_import_for_run ( p_personGUID CHAR(36),
+                                                            p_password   VARCHAR(80),
+                                                            p_autoflowID INT,
+                                                            p_reportID   INT,
+                                                            p_dropped    TEXT )
+  MODIFIES SQL DATA
+
+BEGIN
+  DECLARE count_records INT;
+
+  CALL config();
+  SET @US3_LAST_ERRNO = @OK;
+  SET @US3_LAST_ERROR = '';
+
+  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+    SELECT     COUNT(*)
+    INTO       count_records
+    FROM       autoflowReport
+    WHERE      reportID = p_reportID
+    FOR UPDATE;
+
+    IF ( count_records = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
+      SET @US3_LAST_ERROR = 'MySQL: no rows returned';
+
+    ELSE
+      INSERT INTO autoflowReportRunState ( autoflowID, reportID, tripleDropped )
+        VALUES ( p_autoflowID, p_reportID, p_dropped )
+        ON DUPLICATE KEY UPDATE tripleDropped = p_dropped;
+
+      UPDATE   autoflowReport
+      SET      tripleDropped = p_dropped
+      WHERE    reportID = p_reportID;
+
+    END IF;
+
+  END IF;
+
+  SELECT @US3_LAST_ERRNO AS status;
+
+END$$
+
+
 
 -- - Create record in the reportItem table ------------------------
 
@@ -2468,6 +2514,56 @@ BEGIN
       	       totalConcTol, expDurationTol, reportMaskJson, tripleDropped
       FROM     autoflowReport 
       WHERE    reportID = p_reportID;
+
+    END IF;
+
+  ELSE
+    SELECT @US3_LAST_ERRNO AS status;
+
+  END IF;
+
+END$$
+
+
+
+-- --- Run-aware version of get_report_info_by_id. tripleDropped is the run's own value when
+-- --- one was recorded; otherwise the value shared by every run of the profile, marked legacy.
+DROP PROCEDURE IF EXISTS get_report_info_by_id_for_run$$
+CREATE PROCEDURE get_report_info_by_id_for_run( p_personGUID    CHAR(36),
+                                                p_password      VARCHAR(80),
+                                                p_autoflowID    INT,
+                                                p_reportID      INT )
+  READS SQL DATA
+
+BEGIN
+  DECLARE count_records INT;
+
+  CALL config();
+  SET @US3_LAST_ERRNO = @OK;
+  SET @US3_LAST_ERROR = '';
+
+  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+    SELECT     COUNT(*)
+    INTO       count_records
+    FROM       autoflowReport
+    WHERE      reportID = p_reportID;
+
+    IF ( count_records = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NOROWS;
+      SET @US3_LAST_ERROR = 'MySQL: no rows returned';
+
+      SELECT @US3_LAST_ERRNO AS status;
+
+    ELSE
+      SELECT @OK AS status;
+
+      SELECT   r.channelName, r.totalConc, r.rmsdLimit, r.avIntensity, r.expDuration, r.wavelength,
+               r.totalConcTol, r.expDurationTol, r.reportMaskJson,
+               IF( s.reportID IS NULL, r.tripleDropped, s.tripleDropped ) AS tripleDropped,
+               ( s.reportID IS NULL )                                     AS tripleDroppedLegacy
+      FROM     autoflowReport r
+      LEFT JOIN autoflowReportRunState s ON ( s.autoflowID = p_autoflowID AND s.reportID = r.reportID )
+      WHERE    r.reportID = p_reportID;
 
     END IF;
 

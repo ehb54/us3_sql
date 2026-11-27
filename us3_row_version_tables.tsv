@@ -74,6 +74,7 @@ autoflowHistory	gmpRun	root	ID	ID = ?	-
 autoflowStatus	gmpRun	child	ID	autoflowID = ?	-
 autoflowIntensity	gmpRun	child	ID	autoflowID = ?	-
 autoflowFailed	gmpRun	child	ID	autoflowID = ?	-
+autoflowReportRunState	gmpRun	child	autoflowID,reportID	autoflowID = ?	-
 autoflowAnalysis	gmpAnalysis	root	requestID	autoflowID = ?	-
 autoflowAnalysisHistory	gmpAnalysis	root	requestID	autoflowID = ?	-
 autoflowAnalysisStages	gmpAnalysis	child	requestID	requestID IN (SELECT requestID FROM autoflowAnalysis WHERE autoflowID = ? UNION SELECT requestID FROM autoflowAnalysisHistory WHERE autoflowID = ?)	claim

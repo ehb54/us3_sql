@@ -1,0 +1,229 @@
+<?php
+// Keys, indexes and tables that coordinated locking needs.
+
+function test_link_tables_refuse_duplicate_keys()
+{
+  $app = connect( 'app' );
+  $app->query( 'SET FOREIGN_KEY_CHECKS = 0' );
+  $rows = array( 'protocolPerson' => 'protocolID, personID', 'protocolAprofile' => 'protocolID, aprofileID',
+                 'experimentPerson' => 'experimentID, personID',
+                 'experimentSolutionChannel' => 'experimentID, solutionID, channelID',
+                 'projectPerson' => 'projectID, personID', 'imagePerson' => 'imageID, personID',
+                 'imageProject' => 'imageID, projectID' );
+  foreach ( $rows as $table => $cols )
+  {
+    $values = implode( ', ', array_fill( 0, count( explode( ',', $cols ) ), 1 ) );
+    $app->query( "INSERT INTO $table ( $cols ) VALUES ( $values )" );
+    $refused = false;
+    try
+    {
+      $app->query( "INSERT INTO $table ( $cols ) VALUES ( $values )" );
+    }
+    catch ( mysqli_sql_exception $e )
+    {
+      $refused = ( $e->getCode() === 1062 );
+    }
+    assert_true( $refused, "$table refuses a duplicate key" );
+    $app->query( "DELETE FROM $table" );
+  }
+}
+
+function test_locking_predicates_use_an_index()
+{
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  $wanted = array( 'autoflowAnalysis' => 'autoflowID', 'autoflowAnalysisHistory' => 'autoflowID',
+                   'noise' => 'modelID', 'pcsa_modelrecs' => 'modelID', 'radialCalibration' => 'rotorCalID',
+                   'autoflowReportItem' => 'reportID', 'autoflowModelsLink' => 'autoflowID',
+                   'autoflowReport' => 'aprofileID', 'autoflowReportRunState' => 'autoflowID' );
+  foreach ( $wanted as $table => $col )
+    assert_eq( 1, q1( $root, "SELECT COUNT(*) > 0 FROM information_schema.STATISTICS
+                               WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '$table'
+                                 AND COLUMN_NAME = '$col' AND SEQ_IN_INDEX = 1" ), "$table.$col indexed" );
+  foreach ( array( 'extinctionProfile', 'spectrum' ) as $table )
+    assert_eq( 2, q1( $root, "SELECT MAX(SEQ_IN_INDEX) FROM information_schema.STATISTICS
+                               WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '$table'
+                                 AND INDEX_NAME = 'ndx_component_type_ID'" ), "$table (componentType, componentID)" );
+}
+
+function test_solution_guid_is_required_and_unique()
+{
+  $app  = connect( 'app' );
+  $guid = uuid();
+  $app->query( "INSERT INTO solution ( solutionGUID, description ) VALUES ( '$guid', 'sf-a' )" );
+  foreach ( array( "'$guid'", 'NULL' ) as $v )
+  {
+    $refused = false;
+    try
+    {
+      $app->query( "INSERT INTO solution ( solutionGUID, description ) VALUES ( $v, 'sf-b' )" );
+    }
+    catch ( mysqli_sql_exception $e )
+    {
+      $refused = true;
+    }
+    assert_true( $refused, "solutionGUID $v refused" );
+  }
+}
+
+function test_create_buffer_component_takes_a_fresh_id_after_a_delete()
+{
+  $db  = connect();
+  $app = connect( 'app' );
+  $max = (int) q1( $app, 'SELECT MAX(bufferComponentID) FROM bufferComponent' );
+  // Before the fix the new ID was COUNT(*) + 1, which collides once any component has been deleted
+  $app->query( 'SET FOREIGN_KEY_CHECKS = 0' );
+  $app->query( 'DELETE FROM bufferComponent WHERE bufferComponentID = 1' );
+
+  $r = call_proc( $db, 'create_buffer_component', 'analyst',
+                  array( uuid(), 'sf-component', 'mM', '0-1', 0, '1 2', '3 4' ) );
+  assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'created' );
+  $id = (int) q1( $db, 'SELECT @LAST_INSERT_ID' );
+  assert_eq( $max + 1, $id, 'new ID above every existing one' );
+  assert_eq( 'sf-component', q1( $app, "SELECT description FROM bufferComponent WHERE bufferComponentID = $id" ), 'LAST_INSERT_ID is the new row' );
+}
+
+function profile_xml( $channels )
+{
+  $x = "<?xml version=\"1.0\"?>\n<!DOCTYPE US_AnaProfile>\n<AnalysisProfileData version=\"1.0\">\n <analysis_profile>\n";
+  foreach ( $channels as $ids )
+    $x .= "  <channel_parms channel=\"1A\" report_id=\"$ids\" report_guid=\"\"/>\n";
+  return $x . " </analysis_profile>\n</AnalysisProfileData>\n";
+}
+
+function new_report_row( $app )
+{
+  $app->query( "INSERT INTO autoflowReport ( reportGUID, channelName ) VALUES ( UUID(), '1A' )" );
+  return $app->insert_id;
+}
+
+function test_new_aprofile_links_the_reports_its_xml_names()
+{
+  $db  = connect();
+  $app = connect( 'app' );
+  $r1 = new_report_row( $app );
+  $r2 = new_report_row( $app );
+  $r3 = new_report_row( $app );
+
+  $r = call_proc( $db, 'new_aprofile', 'analyst', array( uuid(), 'sf-profile-1', profile_xml( array( "$r1,$r2", "$r3" ) ), '{}', '{}' ) );
+  assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'profile saved' );
+  assert_eq( 0, (int) $r[0][0]['reportLinkStatus'], 'all linked' );
+  $p1 = (int) q1( $db, 'SELECT @LAST_INSERT_ID' );
+  assert_eq( 3, q1( $app, "SELECT COUNT(*) FROM autoflowReport WHERE aprofileID = $p1" ), 'three reports linked' );
+
+  // A second profile naming an already linked report leaves it and says so
+  $r4 = new_report_row( $app );
+  $r = call_proc( $db, 'new_aprofile', 'analyst', array( uuid(), 'sf-profile-2', profile_xml( array( "$r2,$r4" ) ), '{}', '{}' ) );
+  assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'second profile saved' );
+  assert_eq( 562, (int) $r[0][0]['reportLinkStatus'], 'linked elsewhere reported' );
+  assert_eq( (string) $r2, $r[0][0]['reportsLinkedElsewhere'], 'names the report' );
+  assert_eq( $p1, (int) q1( $app, "SELECT aprofileID FROM autoflowReport WHERE reportID = $r2" ), 'existing link kept' );
+  $p2 = (int) q1( $db, 'SELECT @LAST_INSERT_ID' );
+  assert_eq( $p2, (int) q1( $app, "SELECT aprofileID FROM autoflowReport WHERE reportID = $r4" ), 'new report linked' );
+}
+
+function test_triple_dropped_is_kept_per_run()
+{
+  $db  = connect();
+  $app = connect( 'app' );
+  $rep = new_report_row( $app );
+  list( $runA ) = new_run();
+  list( $runB ) = new_run();
+  list( $runC ) = new_run();
+
+  call_proc( $db, 'update_autoflow_report_at_import_for_run', 'analyst', array( $runA, $rep, '1A:260' ) );
+  call_proc( $db, 'update_autoflow_report_at_import_for_run', 'analyst', array( $runB, $rep, '2B:280' ) );
+
+  $read = function ( $run ) use ( $db, $rep ) {
+    $sets = call_proc( $db, 'get_report_info_by_id_for_run', 'analyst', array( $run, $rep ) );
+    assert_eq( config_code( 'OK' ), (int) $sets[0][0]['status'], "read for run $run" );
+    return $sets[1][0];
+  };
+  assert_eq( '1A:260', $read( $runA )['tripleDropped'], 'run A keeps its own value' );
+  assert_eq( 0, (int) $read( $runA )['tripleDroppedLegacy'], 'run A value is per run' );
+  assert_eq( '2B:280', $read( $runB )['tripleDropped'], 'run B keeps its own value' );
+
+  // A run with no value of its own reads the shared column, marked legacy; the shared column still updates
+  assert_eq( '2B:280', $read( $runC )['tripleDropped'], 'shared value' );
+  assert_eq( 1, (int) $read( $runC )['tripleDroppedLegacy'], 'marked legacy' );
+  assert_eq( '2B:280', q1( $app, "SELECT tripleDropped FROM autoflowReport WHERE reportID = $rep" ), 'shared column updated' );
+}
+
+// Lab, instrument and permit so analyst can be the operator of a new experiment.
+function experiment_setup()
+{
+  static $ids = null;
+  if ( $ids === null )
+  {
+    $app = connect( 'app' );
+    $app->query( "INSERT INTO lab ( labGUID, name ) VALUES ( UUID(), 'sf-lab' )" );
+    $lab = $app->insert_id;
+    $app->query( "INSERT INTO instrument ( labID, name, radialCalID ) VALUES ( $lab, 'sf-instrument', 0 )" );
+    $inst = $app->insert_id;
+    $app->query( "INSERT INTO permits ( personID, instrumentID ) VALUES ( 2, $inst )" );
+    $ids = array( $lab, $inst );
+  }
+  return $ids;
+}
+
+function new_experiment_call( $db, $who, $runID, $owner )
+{
+  list( $lab, $inst ) = experiment_setup();
+  $r = call_proc( $db, 'new_experiment', $who, array( uuid(), null, $runID, $lab, $inst, 2, null, null, 'velocity',
+                                                      'RA', '', 20.0, 'sf', '', '', $owner ) );
+  return array( (int) $r[0][0]['status'], (int) q1( $db, 'SELECT @LAST_INSERT_ID' ) );
+}
+
+function reservations( $person, $runID )
+{
+  return (int) q1( connect( 'app' ), "SELECT COUNT(*) FROM experimentRunReservation WHERE personID = $person AND runID = '$runID'" );
+}
+
+function test_run_ids_are_reserved_per_investigator()
+{
+  $db = connect();
+  list( $status, $e1 ) = new_experiment_call( $db, 'analyst', 'sf-run-1', 2 );
+  assert_eq( config_code( 'OK' ), $status, 'first experiment' );
+  assert_eq( 1, reservations( 2, 'sf-run-1' ), 'reserved' );
+
+  list( $status ) = new_experiment_call( $db, 'analyst', 'sf-run-1', 2 );
+  assert_eq( 403, $status, 'second experiment with the run ID refused' );
+  assert_eq( 1, q1( $db, "SELECT COUNT(*) FROM experiment WHERE runID = 'sf-run-1'" ), 'no second experiment' );
+
+  // An administrator creating for the investigator is refused too, though the administrator has no such run
+  list( $status ) = new_experiment_call( $db, 'admin', 'sf-run-1', 2 );
+  assert_eq( 403, $status, 'refused for the investigator, whoever creates it' );
+
+  // Rename frees the old run ID and reserves the new one
+  list( $lab, $inst ) = experiment_setup();
+  $guid = q1( $db, "SELECT experimentGUID FROM experiment WHERE experimentID = $e1" );
+  $r = call_proc( $db, 'update_experiment', 'analyst', array( $e1, $guid, null, 'sf-run-2', $lab, $inst, 2, null, null,
+                                                              'velocity', 'RA', '', 20.0, 'sf', '', '' ) );
+  assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'renamed' );
+  assert_eq( 0, reservations( 2, 'sf-run-1' ), 'old run ID released' );
+  assert_eq( 1, reservations( 2, 'sf-run-2' ), 'new run ID reserved' );
+
+  // Delete releases it
+  $r = call_proc( $db, 'delete_experiment', 'analyst', array( $e1 ) );
+  assert_eq( 0, reservations( 2, 'sf-run-2' ), 'released on delete' );
+  list( $status ) = new_experiment_call( $db, 'analyst', 'sf-run-2', 2 );
+  assert_eq( config_code( 'OK' ), $status, 'run ID usable again after delete' );
+}
+
+function test_existing_duplicate_run_ids_share_one_reservation()
+{
+  $db  = connect();
+  $app = connect( 'app' );
+  list( $status, $e1 ) = new_experiment_call( $db, 'analyst', 'sf-dup', 2 );
+  // An existing duplicate from before reservations: copy the experiment row with a new GUID
+  $app->query( "INSERT INTO experiment ( projectID, runID, labID, instrumentID, operatorID, experimentGUID, type, runType, runTemp, label, comment, centrifugeProtocol, dateBegin )
+                SELECT projectID, runID, labID, instrumentID, operatorID, UUID(), type, runType, runTemp, label, comment, centrifugeProtocol, dateBegin
+                FROM experiment WHERE experimentID = $e1" );
+  $e2 = $app->insert_id;
+  $app->query( "INSERT INTO experimentPerson ( experimentID, personID ) VALUES ( $e2, 2 )" );
+
+  call_proc( $db, 'delete_experiment', 'analyst', array( $e1 ) );
+  assert_eq( 1, reservations( 2, 'sf-dup' ), 'kept while another experiment uses it' );
+  call_proc( $db, 'delete_experiment', 'analyst', array( $e2 ) );
+  assert_eq( 0, reservations( 2, 'sf-dup' ), 'released with the last one' );
+}

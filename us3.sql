@@ -338,7 +338,8 @@ CREATE TABLE autoflowAnalysis (
   updateUser        varchar(128) DEFAULT "", # ON UPDATE (current_user()),
   autoflowID        int(11)      NOT NULL,
 
-  PRIMARY KEY (RequestID)
+  PRIMARY KEY (RequestID),
+  INDEX ndx_autoflowAnalysis_autoflowID (autoflowID)
   ) ENGINE=InnoDB;
                                           
 -- ---------------------------------------------------
@@ -367,7 +368,8 @@ CREATE TABLE autoflowAnalysisHistory (
   updateUser        varchar(128) DEFAULT "", # ON UPDATE (current_user()),
   autoflowID        int(11)      NOT NULL,
 
-  PRIMARY KEY (RequestID)
+  PRIMARY KEY (RequestID),
+  INDEX ndx_autoflowAnalysisHistory_autoflowID (autoflowID)
   ) ENGINE=InnoDB;
 
 -- ---------------------------------------------------
@@ -381,7 +383,8 @@ CREATE  TABLE IF NOT EXISTS autoflowModelsLink (
   modelsDesc   json,
   autoflowID   int(11) NOT NULL,
 
-  PRIMARY KEY (autoflowAnalysisID) )
+  PRIMARY KEY (autoflowAnalysisID) ,
+  INDEX ndx_autoflowModelsLink_autoflowID (autoflowID) )
   ENGINE = InnoDB;
 
 
@@ -449,7 +452,9 @@ CREATE  TABLE IF NOT EXISTS autoflowReport (
   wavelength    int(10) NULL,
   tripleDropped longtext DEFAULT 'none',
   reportMaskJson json,
-  PRIMARY KEY (reportID) )
+  aprofileID    int(11) NULL,
+  PRIMARY KEY (reportID) ,
+  INDEX ndx_autoflowReport_aprofileID (aprofileID) )
 ENGINE = InnoDB;
 
 -- ---------------------------------------------------
@@ -471,7 +476,22 @@ CREATE  TABLE IF NOT EXISTS autoflowReportItem (
   totalPercent  FLOAT NULL,
   combinedPlot  TinyInt(1) NOT NULL DEFAULT 1,
   indCombinedPlot  TinyInt(1) NOT NULL DEFAULT 1,
-  PRIMARY KEY (reportItemID) )
+  PRIMARY KEY (reportItemID) ,
+  INDEX ndx_autoflowReportItem_reportID (reportID) )
+ENGINE = InnoDB;
+
+-- ---------------------------------------------------
+-- Table autoflowReportRunState --
+-- Per-run report state. autoflowReport.tripleDropped is shared by every run of a profile.
+-- ---------------------------------------------------
+DROP TABLE IF EXISTS autoflowReportRunState;
+
+CREATE TABLE autoflowReportRunState (
+  autoflowID    int(11)  NOT NULL,
+  reportID      int(11)  NOT NULL,
+  tripleDropped longtext NULL,
+  PRIMARY KEY (autoflowID, reportID) ,
+  INDEX ndx_autoflowReportRunState_reportID (reportID) )
 ENGINE = InnoDB;
 
 -- ---------------------------------------------------
@@ -793,7 +813,8 @@ CREATE  TABLE IF NOT EXISTS radialCalibration (
   speed int(11) NOT NULL DEFAULT 0 ,
   rotorCalID int(11) NOT NULL DEFAULT 0 ,
   dateUpdated TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP ,
-  PRIMARY KEY (radialCalID) )
+  PRIMARY KEY (radialCalID) ,
+  INDEX ndx_radialCalibration_rotorCalID (rotorCalID) )
 ENGINE = InnoDB;
 
 
@@ -883,7 +904,7 @@ DROP TABLE IF EXISTS solution ;
 
 CREATE  TABLE IF NOT EXISTS solution (
   solutionID int(11) NOT NULL AUTO_INCREMENT ,
-  solutionGUID CHAR(36) NULL ,
+  solutionGUID CHAR(36) NOT NULL UNIQUE ,
   description VARCHAR(80) NOT NULL ,
   commonVbar20 DOUBLE DEFAULT 0.0,
   storageTemp FLOAT DEFAULT NULL ,
@@ -974,6 +995,7 @@ CREATE  TABLE IF NOT EXISTS experimentSolutionChannel (
   experimentID int(11) NOT NULL ,
   solutionID int(11) NOT NULL ,
   channelID int(11) NOT NULL ,
+  PRIMARY KEY (experimentID, solutionID, channelID) ,
   INDEX ndx_experimentSolutionChannel_experimentID (experimentID ASC) ,
   INDEX ndx_experimentSolutionChannel_channelID (channelID ASC) ,
   INDEX ndx_experimentSolutionChannel_solutionID (solutionID ASC) ,
@@ -1076,6 +1098,7 @@ DROP TABLE IF EXISTS projectPerson ;
 CREATE  TABLE IF NOT EXISTS projectPerson (
   projectID int(11) NOT NULL ,
   personID int(11) NOT NULL ,
+  PRIMARY KEY (projectID, personID) ,
   INDEX ndx_projectPerson_personID  (personID ASC) ,
   INDEX ndx_projectPerson_projectID (projectID ASC) ,
   CONSTRAINT fk_projectPerson_personID
@@ -1099,6 +1122,7 @@ DROP TABLE IF EXISTS experimentPerson ;
 CREATE  TABLE IF NOT EXISTS experimentPerson (
   experimentID int(11) NOT NULL ,
   personID int(11) NOT NULL ,
+  PRIMARY KEY (experimentID, personID) ,
   INDEX ndx_experimentPerson_experimentID (experimentID ASC) ,
   INDEX ndx_experimentPerson_personID (personID ASC) ,
   CONSTRAINT fk_experimentPerson_experimentID
@@ -1111,6 +1135,19 @@ CREATE  TABLE IF NOT EXISTS experimentPerson (
     REFERENCES people (personID )
     ON DELETE CASCADE
     ON UPDATE CASCADE)
+ENGINE = InnoDB;
+
+-- -----------------------------------------------------
+-- Table experimentRunReservation
+-- Run IDs each investigator has used. Unique per investigator; no foreign key,
+-- so experiments that already share a run ID share one reservation.
+-- -----------------------------------------------------
+DROP TABLE IF EXISTS experimentRunReservation ;
+
+CREATE  TABLE IF NOT EXISTS experimentRunReservation (
+  personID int(11) NOT NULL ,
+  runID VARCHAR(80) NOT NULL ,
+  PRIMARY KEY (personID, runID) )
 ENGINE = InnoDB;
 
 
@@ -1140,7 +1177,7 @@ ENGINE = InnoDB;
 DROP TABLE IF EXISTS bufferComponent ;
 
 CREATE  TABLE IF NOT EXISTS bufferComponent (
-  bufferComponentID int(11) NOT NULL UNIQUE ,
+  bufferComponentID int(11) NOT NULL AUTO_INCREMENT ,
   units VARCHAR(16) NOT NULL DEFAULT 'mM', 
   description TEXT NULL DEFAULT NULL ,
   viscosity TEXT NULL DEFAULT NULL ,
@@ -1265,7 +1302,8 @@ CREATE TABLE IF NOT EXISTS spectrum (
   lambda FLOAT NOT NULL ,
   molarCoefficient FLOAT NOT NULL ,
   PRIMARY KEY (spectrumID) ,
-  INDEX ndx_component_ID (componentID ASC) )
+  INDEX ndx_component_ID (componentID ASC) ,
+  INDEX ndx_component_type_ID (componentType, componentID) )
 ENGINE = InnoDB;
 
 -- -----------------------------------------------------
@@ -1358,6 +1396,7 @@ CREATE  TABLE IF NOT EXISTS pcsa_modelrecs (
   lastUpdated TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP ,
   PRIMARY KEY ( mrecsID ) ,
   INDEX ndx_mrecs_editedDataID (editedDataID ASC) ,
+  INDEX ndx_mrecs_modelID (modelID ASC) ,
   CONSTRAINT fk_mrecs_editDataID
     FOREIGN KEY ( editedDataID )
     REFERENCES editedData ( editedDataID )
@@ -1801,6 +1840,7 @@ DROP TABLE IF EXISTS imagePerson ;
 CREATE  TABLE IF NOT EXISTS imagePerson (
   imageID int(11) NOT NULL ,
   personID int(11) NOT NULL ,
+  PRIMARY KEY (imageID, personID) ,
   INDEX ndx_imagePerson_personID (personID ASC) ,
   INDEX ndx_imagePerson_imageID (imageID ASC) ,
   CONSTRAINT fk_imagePerson_personID
@@ -1824,6 +1864,7 @@ DROP TABLE IF EXISTS imageProject ;
 CREATE  TABLE IF NOT EXISTS imageProject (
   imageID int(11) NOT NULL ,
   projectID int(11) NOT NULL ,
+  PRIMARY KEY (imageID, projectID) ,
   INDEX ndx_imageProject_projectID (projectID ASC) ,
   INDEX ndx_imageProject_imageID (imageID ASC) ,
   CONSTRAINT fk_imageProject_projectID
@@ -2327,6 +2368,7 @@ DROP TABLE IF EXISTS protocolPerson ;
 CREATE  TABLE IF NOT EXISTS protocolPerson (
   protocolID int(11) NOT NULL ,
   personID int(11) NOT NULL ,
+  PRIMARY KEY (protocolID, personID) ,
   INDEX ndx_protocolPerson_personID  (personID ASC) ,
   INDEX ndx_protocolPerson_protocolID (protocolID ASC) ,
   CONSTRAINT fk_protocolPerson_personID
@@ -2367,6 +2409,7 @@ DROP TABLE IF EXISTS protocolAprofile ;
 CREATE  TABLE IF NOT EXISTS protocolAprofile (
   protocolID int(11) NOT NULL ,
   aprofileID int(11) NOT NULL ,
+  PRIMARY KEY (protocolID, aprofileID) ,
   INDEX ndx_protocolAprofile_aprofileID (aprofileID ASC) ,
   INDEX ndx_protocolAprofile_protocolID (protocolID ASC) ,
   CONSTRAINT fk_protocolAprofile_aprofileID
@@ -2418,7 +2461,8 @@ CREATE TABLE extinctionProfile (
   valueType  enum( 'absorbance', 'molarExtinction', 'massExtinction' ) NOT NULL,
   xml longtext DEFAULT NULL ,
   PRIMARY KEY (profileID) ,
-  INDEX ndx_component_ID (componentID ASC) )
+  INDEX ndx_component_ID (componentID ASC) ,
+  INDEX ndx_component_type_ID (componentType, componentID) )
 ENGINE = InnoDB;
 
 

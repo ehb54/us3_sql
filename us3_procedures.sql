@@ -77,6 +77,7 @@ BEGIN
   SET @CLAIM_NOT_HELD    = 559;  -- the caller does not hold the claim
   SET @CLAIM_BAD_STAGE   = 560;  -- unknown claim stage or action
   SET @STATUS_CHANGED    = 561;  -- the run is not at the status the caller expected
+  SET @REPORT_LINKED_ELSEWHERE = 562;  -- a report the profile names is linked to another profile
  
   -- Some user levels
   SET @US3_USER       = 0;

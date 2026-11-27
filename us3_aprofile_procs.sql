@@ -49,6 +49,10 @@ BEGIN
 
   DECLARE duplicate_key TINYINT DEFAULT 0;
   DECLARE null_field    TINYINT DEFAULT 0;
+  DECLARE l_ids         TEXT;
+  DECLARE l_id          VARCHAR(32);
+  DECLARE l_linkStatus  INT DEFAULT 0;
+  DECLARE l_elsewhere   TEXT DEFAULT NULL;
 
   DECLARE CONTINUE HANDLER FOR 1062
     SET duplicate_key = 1;
@@ -82,12 +86,34 @@ BEGIN
 
     ELSE
       SET @LAST_INSERT_ID = LAST_INSERT_ID();
+      SET l_aprofileID    = @LAST_INSERT_ID;
+
+      -- Link the reports the profile's XML names. A report already linked
+      -- to another profile is left as it is and reported in reportLinkStatus.
+      SET l_ids = TRIM( REPLACE( ExtractValue( p_xml, '//@report_id' ), ',', ' ' ) );
+      WHILE ( l_ids <> '' ) DO
+        SET l_id  = SUBSTRING_INDEX( l_ids, ' ', 1 );
+        SET l_ids = TRIM( SUBSTRING( l_ids, CHAR_LENGTH( l_id ) + 1 ) );
+
+        IF ( l_id REGEXP '^[0-9]+$' ) THEN
+          UPDATE autoflowReport SET aprofileID = l_aprofileID
+          WHERE  reportID = CAST( l_id AS UNSIGNED ) AND aprofileID IS NULL;
+
+          IF ( ROW_COUNT() = 0
+               AND EXISTS ( SELECT 1 FROM autoflowReport
+                            WHERE  reportID = CAST( l_id AS UNSIGNED )
+                            AND    aprofileID <> l_aprofileID ) ) THEN
+            SET l_linkStatus = @REPORT_LINKED_ELSEWHERE;
+            SET l_elsewhere  = CONCAT_WS( ',', l_elsewhere, l_id );
+          END IF;
+        END IF;
+      END WHILE;
 
     END IF;
  
   END IF;
 
-  SELECT @US3_LAST_ERRNO AS status;
+  SELECT @US3_LAST_ERRNO AS status, l_linkStatus AS reportLinkStatus, l_elsewhere AS reportsLinkedElsewhere;
 
 END$$
 

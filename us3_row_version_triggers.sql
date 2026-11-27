@@ -809,6 +809,19 @@ CREATE TRIGGER autoflowFailed_bu_version BEFORE UPDATE ON autoflowFailed FOR EAC
       NEW.rowUpdatedBy  = NULLIF( COALESCE( @US3_ACTING_ID, @US3_ID ), 0 ),
       NEW.rowUpdatedVia = LEFT( COALESCE( @US3_CLIENT, SUBSTRING_INDEX( USER(), '@', 1 ) ), 64 )$$
 
+DROP TRIGGER IF EXISTS autoflowReportRunState_bi_version$$
+CREATE TRIGGER autoflowReportRunState_bi_version BEFORE INSERT ON autoflowReportRunState FOR EACH ROW
+  SET NEW.rowVersion    = NEXT VALUE FOR us3_row_version_seq,
+      NEW.rowUpdatedAt  = CURRENT_TIMESTAMP,
+      NEW.rowUpdatedBy  = NULLIF( COALESCE( @US3_ACTING_ID, @US3_ID ), 0 ),
+      NEW.rowUpdatedVia = LEFT( COALESCE( @US3_CLIENT, SUBSTRING_INDEX( USER(), '@', 1 ) ), 64 )$$
+DROP TRIGGER IF EXISTS autoflowReportRunState_bu_version$$
+CREATE TRIGGER autoflowReportRunState_bu_version BEFORE UPDATE ON autoflowReportRunState FOR EACH ROW
+  SET NEW.rowVersion    = NEXT VALUE FOR us3_row_version_seq,
+      NEW.rowUpdatedAt  = CURRENT_TIMESTAMP,
+      NEW.rowUpdatedBy  = NULLIF( COALESCE( @US3_ACTING_ID, @US3_ID ), 0 ),
+      NEW.rowUpdatedVia = LEFT( COALESCE( @US3_CLIENT, SUBSTRING_INDEX( USER(), '@', 1 ) ), 64 )$$
+
 DROP TRIGGER IF EXISTS autoflowAnalysis_bi_version$$
 CREATE TRIGGER autoflowAnalysis_bi_version BEFORE INSERT ON autoflowAnalysis FOR EACH ROW
   SET NEW.rowVersion    = NEXT VALUE FOR us3_row_version_seq,
