@@ -174,6 +174,7 @@ CREATE PROCEDURE upload_referenceScanData ( p_personGUID   CHAR(36),
 BEGIN
   DECLARE l_checksum     CHAR(33);
   DECLARE not_found      TINYINT DEFAULT 0;
+  DECLARE l_rows         INT DEFAULT 0;
 
   DECLARE CONTINUE HANDLER FOR NOT FOUND
     SET not_found = 1;
@@ -198,8 +199,10 @@ BEGIN
     UPDATE referenceScan SET
       data           = p_data
     WHERE  ID = p_refDataID;
+    SET l_rows = ROW_COUNT();
 
-    IF ( not_found = 1 ) THEN
+    -- An update that matched no row is an error
+    IF ( l_rows = 0 AND NOT EXISTS ( SELECT 1 FROM referenceScan WHERE ID = p_refDataID ) ) THEN
       SET @US3_LAST_ERRNO = @NO_RAWDATA;
       SET @US3_LAST_ERROR = "MySQL: No raw data with that ID exists";
 

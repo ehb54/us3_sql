@@ -234,3 +234,88 @@ function test_gmp_roles_need_an_administrator()
   assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'by an administrator' );
   assert_eq( 'APPROVER', q1( $app, 'SELECT gmpReviewerRole FROM people WHERE personID = 3' ), 'set' );
 }
+
+function test_procedures_that_returned_nothing_return_a_status()
+{
+  $db = connect();
+  list( $run, $req ) = new_run();
+  $calls = array(
+    array( 'update_autoflow_with_gmpReviewID', array( $run, 5 ) ),
+    array( 'update_autoflow_with_statusID', array( $run, 5 ) ),
+    array( 'new_autoflow_analysis_stages_record', array( $req ) ),
+    array( 'autoflow_liveupdate_status_revert', array( $run ) ),
+    array( 'autoflow_import_status_revert', array( $run ) ),
+    array( 'autoflow_edit_status_revert', array( $run ) ),
+    array( 'autoflow_esigning_status_revert', array( $run ) ),
+    array( 'autoflow_stages_revert', array( $run ) ),
+    array( 'fitmen_autoflow_analysis_status_revert', array( $req ) ),
+    array( 'autoflow_abde_analysis_status_revert', array( $run ) ),
+    array( 'autoflow_velmwl_analysis_status_revert', array( $run ) ),
+  );
+  foreach ( $calls as $c )
+  {
+    $sets = call_proc( $db, $c[0], 'analyst', $c[1] );
+    assert_eq( 1, count( $sets ), "{$c[0]} returns a result" );
+    assert_eq( config_code( 'OK' ), (int) $sets[0][0]['status'], "{$c[0]} status" );
+  }
+  foreach ( array( 'update_autoflow_with_gmpReviewID', 'update_autoflow_with_statusID' ) as $p )
+    assert_eq( config_code( 'NO_AUTOFLOW_RECORD' ), (int) call_proc( $db, $p, 'analyst', array( 999999, 5 ) )[0][0]['status'], "$p of a missing run" );
+
+  $app = connect( 'app' );
+  $app->query( "UPDATE autoflow SET expID = 77, optimaName = 'pf-optima', runID = NULL WHERE ID = $run" );
+  $sets = call_proc( $db, 'update_autoflow_runid_starttime', 'analyst', array( 77, 1234, 'pf-optima' ) );
+  assert_eq( config_code( 'OK' ), (int) $sets[0][0]['status'], 'run start recorded' );
+  assert_eq( 1234, (int) q1( $app, "SELECT runID FROM autoflow WHERE ID = $run" ), 'run ID set' );
+  $sets = call_proc( $db, 'update_autoflow_runid_starttime', 'analyst', array( 78, 1234, 'pf-optima' ) );
+  assert_eq( config_code( 'NO_AUTOFLOW_RECORD' ), (int) $sets[0][0]['status'], 'missing run' );
+}
+
+function columns_of( $table )
+{
+  return array_map( function ( $r ) { return $r['COLUMN_NAME']; },
+    q( connect( 'app' ), "SELECT COLUMN_NAME FROM information_schema.COLUMNS
+                          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '$table' ORDER BY ORDINAL_POSITION" ) );
+}
+
+function test_live_and_history_tables_keep_the_same_columns_in_the_same_order()
+{
+  foreach ( array( 'autoflow' => 'autoflowHistory', 'autoflowAnalysis' => 'autoflowAnalysisHistory',
+                   'autoflowGMPReportEsign' => 'autoflowGMPReportEsignHistory' ) as $live => $history )
+    assert_eq( columns_of( $live ), columns_of( $history ), "$live and $history" );
+}
+
+function test_moves_to_history_report_a_missing_row()
+{
+  $db = connect();
+  foreach ( array( 'new_autoflow_history_record', 'new_gmp_review_history_record' ) as $p )
+    assert_eq( config_code( 'NO_AUTOFLOW_RECORD' ), (int) call_proc( $db, $p, 'analyst', array( 999999 ) )[0][0]['status'], "$p copied nothing" );
+
+  // The copy carries every column, and the history row gets its own version
+  $app = connect( 'app' );
+  $app->query( "INSERT INTO autoflowGMPReportEsign ( autoflowID, autoflowName, eSignStatusJson, eSignStatusAll )
+                VALUES ( 515151, 'pf-esign', '{\"to_sign\":[]}', 'NO' )" );
+  $id = $app->insert_id;
+  assert_eq( config_code( 'OK' ), (int) call_proc( $db, 'new_gmp_review_history_record', 'analyst', array( $id ) )[0][0]['status'], 'copied' );
+  $live = q( $app, "SELECT ID, autoflowID, autoflowName, eSignStatusJson, eSignStatusAll, rowVersion FROM autoflowGMPReportEsign WHERE ID = $id" )[0];
+  $hist = q( $app, "SELECT ID, autoflowID, autoflowName, eSignStatusJson, eSignStatusAll, rowVersion FROM autoflowGMPReportEsignHistory WHERE ID = $id" )[0];
+  assert_true( $hist['rowVersion'] > $live['rowVersion'], 'history row has its own version' );
+  unset( $live['rowVersion'], $hist['rowVersion'] );
+  assert_eq( $live, $hist, 'columns copied' );
+}
+
+function test_uploads_report_a_missing_row()
+{
+  $db = connect();
+  foreach ( array( 'upload_referenceScanData', 'upload_gmpReportData', 'upload_gmpReportData_html', 'upload_gmpReportEsignData' ) as $p )
+  {
+    $r = call_proc( $db, $p, 'admin', array( 999999, 'x', md5( 'x' ) ) );
+    assert_true( (int) $r[0][0]['status'] !== config_code( 'OK' ), "$p of a missing row is not OK" );
+  }
+
+  // Re-uploading identical data to an existing row is still OK
+  $app = connect( 'app' );
+  $app->query( "INSERT INTO autoflowGMPReport ( autoflowHistoryID ) VALUES ( 616161 )" );
+  $id = $app->insert_id;
+  foreach ( array( 1, 2 ) as $n )
+    assert_eq( config_code( 'OK' ), (int) call_proc( $db, 'upload_gmpReportData', 'admin', array( $id, 'x', md5( 'x' ) ) )[0][0]['status'], "upload $n" );
+}
