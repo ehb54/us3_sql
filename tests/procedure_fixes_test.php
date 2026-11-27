@@ -441,7 +441,7 @@ function test_selecting_an_instrument_by_id_unselects_its_lab_neighbours()
   $ids = array();
   foreach ( array( 'pf-a', 'pf-b', 'pf-c' ) as $n )
   {
-    $app->query( "INSERT INTO instrument ( labID, name, radialCalID, selected ) VALUES ( $lab, '$n', 0, 1 )" );
+    $app->query( "INSERT INTO instrument ( labID, name, radialCalID, selected, opsys1, opsys2, opsys3 ) VALUES ( $lab, '$n', 0, 1, 'UV/visible', '(not installed)', '(not installed)' )" );
     $ids[] = $app->insert_id;
   }
   $r = call_proc( $db, 'update_instrument_select_by_id', 'analyst', array( $ids[1] ) );

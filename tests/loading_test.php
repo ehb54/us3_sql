@@ -19,7 +19,7 @@ function test_counter_reset_raises_the_sequence_and_live_ids_above_loaded_data()
                  VALUES ( 900, 'p', 'r', 'REPORT', 'NO', 'NO', 'YES', 'NO', 'VELOCITY' )" );
     $db->query( "INSERT INTO autoflowAnalysisHistory ( requestID, tripleName, filename, aprofileGUID, invID, autoflowID )
                  VALUES ( 700, 't', 'f', UUID(), 2, 900 )" );
-    $db->query( "INSERT INTO autoflowGMPReportEsignHistory ( ID, autoflowID ) VALUES ( 600, 900 )" );
+    $db->query( "INSERT INTO autoflowGMPReportEsignHistory ( ID, autoflowID, eSignStatusAll ) VALUES ( 600, 900, 'NO' )" );
   } );
 
   $db = root_in( $name );
@@ -32,7 +32,7 @@ function test_counter_reset_raises_the_sequence_and_live_ids_above_loaded_data()
   assert_true( $db->insert_id > 900, 'new run ID above history' );
   $db->query( "INSERT INTO autoflowAnalysis ( tripleName, filename, aprofileGUID, invID, autoflowID ) VALUES ( 't', 'f', UUID(), 2, 1 )" );
   assert_true( $db->insert_id > 700, 'new analysis ID above history' );
-  $db->query( "INSERT INTO autoflowGMPReportEsign ( autoflowID ) VALUES ( 1 )" );
+  $db->query( "INSERT INTO autoflowGMPReportEsign ( autoflowID, eSignStatusAll ) VALUES ( 1, 'NO' )" );
   assert_true( $db->insert_id > 600, 'new e-sign ID above history' );
 
   // Running it again lowers nothing

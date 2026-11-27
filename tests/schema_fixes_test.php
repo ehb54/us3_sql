@@ -158,7 +158,7 @@ function experiment_setup()
     $app = connect( 'app' );
     $app->query( "INSERT INTO lab ( labGUID, name ) VALUES ( UUID(), 'sf-lab' )" );
     $lab = $app->insert_id;
-    $app->query( "INSERT INTO instrument ( labID, name, radialCalID ) VALUES ( $lab, 'sf-instrument', 0 )" );
+    $app->query( "INSERT INTO instrument ( labID, name, radialCalID, opsys1, opsys2, opsys3 ) VALUES ( $lab, 'sf-instrument', 0, 'UV/visible', '(not installed)', '(not installed)' )" );
     $inst = $app->insert_id;
     $app->query( "INSERT INTO permits ( personID, instrumentID ) VALUES ( 2, $inst )" );
     $ids = array( $lab, $inst );
