@@ -227,7 +227,8 @@ BEGIN
   SET @LAST_INSERT_ID = 0;
  
   IF ( ( verify_user( p_personGUID, p_password ) = @OK               )   &&
-       ( check_GUID( p_personGUID, p_password, p_projectGUID ) = @OK ) ) THEN
+       ( check_GUID( p_personGUID, p_password, p_projectGUID ) = @OK )   &&
+       ( verify_owner_permission( p_personGUID, p_password, p_ownerID, NULL ) = @OK ) ) THEN
     INSERT INTO project SET
       projectGUID      = p_projectGUID,
       goals            = p_goals,

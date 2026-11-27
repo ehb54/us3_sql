@@ -31,6 +31,7 @@ function changed_routines()
     'upload_referenceScanData', 'upload_gmpReportData', 'upload_gmpReportData_html', 'upload_gmpReportEsignData',
     'new_timestate', 'update_editedData', 'delete_eprofile', 'new_solutionBuffer', 'set_autoflow_auto_increment',
     'delete_report_rows', 'delete_report', 'delete_rawData', 'update_instrument_select_by_id',
+    'verify_owner_permission', 'new_report', 'new_project2', 'new_protocol',
     // Permission checks that take the caller from p_personGUID, which this branch builds on
     'delete_person', 'verify_analyte_permission', 'verify_buffer_permission', 'verify_experiment_permission',
     'verify_model_permission', 'verify_mrecs_permission', 'verify_noise_permission', 'verify_project_permission',

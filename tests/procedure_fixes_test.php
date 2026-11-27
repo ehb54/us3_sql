@@ -450,3 +450,54 @@ function test_selecting_an_instrument_by_id_unselects_its_lab_neighbours()
   assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'selected' );
   assert_eq( (string) $ids[1], q1( $app, "SELECT GROUP_CONCAT( instrumentID ) FROM instrument WHERE labID = $lab AND selected = 1" ), 'only that instrument selected' );
 }
+
+function new_project_call( $db, $who, $owner )
+{
+  return (int) call_proc( $db, 'new_project2', $who, array( uuid(), 'g', 'm', 'p', 'e', 'b', 's', 'a', 'd', 'n',
+                                                             'pf-project', 'other', $owner ) )[0][0]['status'];
+}
+
+function new_protocol_call( $db, $who, $owner )
+{
+  return (int) call_proc( $db, 'new_protocol', $who, array( $owner, uuid(), 'pf-protocol-' . uniqid(), '<x/>', 'h',
+                                                             1, 40000, 1.0, 1, 10, 's1', 's2', 1 ) )[0][0]['status'];
+}
+
+function test_records_for_another_investigator_need_an_administrator_or_an_operator()
+{
+  $db  = connect();
+  $app = connect( 'app' );
+  $app->query( 'DELETE FROM permits WHERE personID = 3' );
+  $notPermitted = config_code( 'NOTPERMITTED' );
+  $ok           = config_code( 'OK' );
+
+  // analyst2 holds no operator permit: it may save for itself, not for analyst
+  assert_eq( $ok, new_project_call( $db, 'analyst2', 3 ), 'own project' );
+  assert_eq( $notPermitted, new_project_call( $db, 'analyst2', 2 ), 'project for another investigator' );
+  assert_eq( $notPermitted, new_protocol_call( $db, 'analyst2', 2 ), 'protocol for another investigator' );
+  list( $status ) = new_experiment_call( $db, 'analyst2', 'pf-own-' . uniqid(), 2 );
+  assert_eq( $notPermitted, $status, 'experiment for another investigator' );
+
+  // An administrator may
+  assert_eq( $ok, new_project_call( $db, 'admin', 2 ), 'administrator, project' );
+  assert_eq( $ok, new_protocol_call( $db, 'admin', 2 ), 'administrator, protocol' );
+
+  // An operator permitted on another instrument may save projects and protocols, not this experiment
+  $app->query( "INSERT INTO instrument ( labID, name, radialCalID, opsys1, opsys2, opsys3 )
+                VALUES ( 1, 'pf-other-instrument', 0, 'UV/visible', '(not installed)', '(not installed)' )" );
+  $app->query( "INSERT INTO permits ( personID, instrumentID ) VALUES ( 3, {$app->insert_id} )" );
+  assert_eq( $ok, new_project_call( $db, 'analyst2', 2 ), 'operator, project' );
+  assert_eq( $ok, new_protocol_call( $db, 'analyst2', 2 ), 'operator, protocol' );
+  list( $status ) = new_experiment_call( $db, 'analyst2', 'pf-op-' . uniqid(), 2 );
+  assert_eq( $notPermitted, $status, 'operator of another instrument, experiment' );
+
+  // Permitted on the experiment's instrument, as a GMP operator saving for the investigator
+  list( , $inst ) = experiment_setup();
+  $app->query( "INSERT INTO permits ( personID, instrumentID ) VALUES ( 3, $inst )" );
+  $run = 'pf-op2-' . uniqid();
+  list( $status ) = new_experiment_call( $db, 'analyst2', $run, 2 );
+  assert_eq( $ok, $status, 'operator of the instrument, experiment' );
+  $r = call_proc( $db, 'new_report', 'analyst2', array( uuid(), $run, 't', '<p/>', 2 ) );
+  assert_eq( $ok, (int) $r[0][0]['status'], 'operator of the instrument, report' );
+  $app->query( "DELETE FROM permits WHERE personID = 3" );
+}

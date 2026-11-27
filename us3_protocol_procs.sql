@@ -165,7 +165,8 @@ BEGIN
   SET @LAST_INSERT_ID = -1;
  
   IF ( ( verify_user( p_personGUID, p_password ) = @OK ) &&
-       ( check_GUID ( p_personGUID, p_password, p_protocolGUID ) = @OK ) ) THEN
+       ( check_GUID ( p_personGUID, p_password, p_protocolGUID ) = @OK ) &&
+       ( verify_owner_permission( p_personGUID, p_password, p_ownerID, NULL ) = @OK ) ) THEN
  
     INSERT INTO protocol SET
       protocolGUID   = p_protocolGUID,

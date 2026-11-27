@@ -546,6 +546,50 @@ BEGIN
 
 END$$
 
+-- Verifies that the caller may save a record owned by p_ownerID: the caller is the
+--  owner, an administrator, or holds an operator permit for p_instrumentID (for any
+--  instrument when p_instrumentID is NULL), as GMP operators who save for an investigator do
+DROP FUNCTION IF EXISTS verify_owner_permission$$
+CREATE FUNCTION verify_owner_permission( p_personGUID   CHAR(36),
+                                         p_password     VARCHAR(80),
+                                         p_ownerID      INT,
+                                         p_instrumentID INT )
+  RETURNS INT
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_callerID INT;
+  DECLARE count_permits INT DEFAULT 0;
+
+  CALL config();
+
+  SELECT personID INTO l_callerID FROM people WHERE personGUID = p_personGUID;
+
+  SELECT COUNT(*)
+  INTO   count_permits
+  FROM   permits
+  WHERE  personID = l_callerID
+  AND    instrumentID IS NOT NULL
+  AND    ( p_instrumentID IS NULL OR instrumentID = p_instrumentID );
+
+  IF ( verify_user( p_personGUID, p_password ) != @OK ) THEN
+    RETURN( @US3_LAST_ERRNO );
+
+  ELSEIF ( l_callerID <=> p_ownerID OR count_permits > 0
+           OR verify_userlevel( p_personGUID, p_password, @US3_ADMIN ) = @OK ) THEN
+    SET @US3_LAST_ERRNO = @OK;
+    SET @US3_LAST_ERROR = '';
+
+  ELSE
+    SET @US3_LAST_ERRNO = @NOTPERMITTED;
+    SET @US3_LAST_ERROR = 'MySQL: you may not save a record for another investigator';
+
+  END IF;
+
+  RETURN( @US3_LAST_ERRNO );
+
+END$$
+
 -- Verifies that user identified by email is the same as the
 --  logged in user
 DROP FUNCTION IF EXISTS verify_user_email$$

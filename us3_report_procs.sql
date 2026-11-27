@@ -189,7 +189,9 @@ BEGIN
     SET @US3_LAST_ERROR = "MySQL: Duplicate entry for runID field";
 
   ELSEIF ( ( verify_user( p_personGUID, p_password ) = @OK ) &&
-           ( check_GUID ( p_personGUID, p_password, p_reportGUID ) = @OK ) ) THEN
+           ( check_GUID ( p_personGUID, p_password, p_reportGUID ) = @OK ) &&
+           ( verify_owner_permission( p_personGUID, p_password, p_ownerID,
+               ( SELECT instrumentID FROM experiment WHERE experimentID = l_experimentID ) ) = @OK ) ) THEN
     INSERT INTO report SET
       reportGUID   = p_reportGUID,
       experimentID = l_experimentID,

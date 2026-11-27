@@ -245,7 +245,9 @@ BEGIN
   IF ( ( verify_user( p_personGUID, p_password ) = @OK           )   &&
        ( verify_operator_permission( p_personGUID, p_password, 
           p_labID, p_instrumentID, p_operatorID ) = @OK          )   &&
-       ( check_GUID( p_personGUID, p_password, p_expGUID ) = @OK ) ) THEN
+       ( check_GUID( p_personGUID, p_password, p_expGUID ) = @OK )   &&
+       ( verify_owner_permission( p_personGUID, p_password,
+          p_ownerID, p_instrumentID ) = @OK                      ) ) THEN
     -- Can't have duplicate run ID's for this investigator
     SELECT COUNT(*)
     INTO   l_count_runID
