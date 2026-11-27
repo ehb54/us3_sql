@@ -71,6 +71,11 @@ BEGIN
   SET @INSTRUMENT_IN_USE = 553;
   SET @PROTOCOL_IN_USE   = 554;
   SET @NO_AUTOFLOW_RECORD = 555;  
+  SET @CLAIM_BUSY        = 556;  -- the stage is held by another owner's unexpired claim
+  SET @CLAIM_EXPIRED     = 557;  -- the stage is held by an expired claim
+  SET @CLAIM_LEGACY      = 558;  -- the stage holds a value with no owner, such as STARTED
+  SET @CLAIM_NOT_HELD    = 559;  -- the caller does not hold the claim
+  SET @CLAIM_BAD_STAGE   = 560;  -- unknown claim stage or action
  
   -- Some user levels
   SET @US3_USER       = 0;
@@ -661,5 +666,6 @@ SOURCE us3_protocol_procs.sql
 SOURCE us3_aprofile_procs.sql
 SOURCE us3_autoflow_procs.sql
 SOURCE us3_refscan_procs.sql
+SOURCE us3_claim_procs.sql
 
 DELIMITER ;

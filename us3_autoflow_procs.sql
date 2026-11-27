@@ -423,6 +423,8 @@ CREATE PROCEDURE new_autoflow_history_record ( p_personGUID  CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
+  DECLARE copied INT DEFAULT 0;
+
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
@@ -430,8 +432,16 @@ BEGIN
 
   IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
     INSERT INTO autoflowHistory SELECT * FROM autoflow WHERE ID = p_ID;
+    SET copied = ROW_COUNT();
     
     SET @LAST_INSERT_ID = LAST_INSERT_ID();
+
+    -- The run's stages row stays for the run's whole life as its run lock.
+    -- A run in history has finished reporting.
+    IF ( copied > 0 ) THEN
+      INSERT INTO autoflowStages ( autoflowID, reporting ) VALUES ( p_ID, 'COMPLETED' )
+        ON DUPLICATE KEY UPDATE reporting = 'COMPLETED';
+    END IF;
 
   END IF;
 
@@ -551,7 +561,10 @@ BEGIN
     
     END IF;
 
-    IF ( count_records_stages > 0 ) THEN
+    -- A run moved to history keeps its stages row as its run lock.
+    -- Otherwise the run is being deleted, and its stages row goes with it.
+    IF ( count_records_stages > 0
+         AND NOT EXISTS ( SELECT 1 FROM autoflowHistory WHERE ID = p_ID ) ) THEN
        DELETE FROM autoflowStages
        WHERE autoflowID = p_ID;
 
