@@ -74,19 +74,32 @@ function mysql_cli( $args, $input_file = null )
     throw new RuntimeException( "mysql failed ($rc): " . implode( "\n", $out ) );
 }
 
-// Creates the disposable database: schema, routines, triggers, logins and people.
-function setup_database()
+// Loads an instance in the documented order: schema, routines, [data], counter reset, triggers.
+// $data, when given, is called between the routines and the counter reset.
+function load_instance( $name, $data = null )
 {
   $dir  = cfg( 'sqldir' );
-  $name = cfg( 'db' );
   $root = connect( 'root' );
   $root->query( "DROP DATABASE IF EXISTS `$name`" );
   $root->query( "CREATE DATABASE `$name`" );
+  $root->close();
 
   mysql_cli( "--init-command='SET FOREIGN_KEY_CHECKS=0' $name", "$dir/us3.sql" );
   mysql_cli( $name, "$dir/us3_procedures.sql" );
+  if ( $data )
+    $data( $name );
+  if ( file_exists( "$dir/us3_counter_reset.sql" ) )
+    mysql_cli( $name, "$dir/us3_counter_reset.sql" );
   if ( file_exists( "$dir/us3_row_version_triggers.sql" ) )
     mysql_cli( $name, "$dir/us3_row_version_triggers.sql" );
+}
+
+// Creates the disposable database: schema, routines, triggers, logins and people.
+function setup_database()
+{
+  $name = cfg( 'db' );
+  load_instance( $name );
+  $root = connect( 'root' );
 
   foreach ( logins() as $l )
   {
