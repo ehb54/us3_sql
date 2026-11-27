@@ -76,6 +76,7 @@ BEGIN
   SET @CLAIM_LEGACY      = 558;  -- the stage holds a value with no owner, such as STARTED
   SET @CLAIM_NOT_HELD    = 559;  -- the caller does not hold the claim
   SET @CLAIM_BAD_STAGE   = 560;  -- unknown claim stage or action
+  SET @STATUS_CHANGED    = 561;  -- the run is not at the status the caller expected
  
   -- Some user levels
   SET @US3_USER       = 0;
@@ -667,5 +668,6 @@ SOURCE us3_aprofile_procs.sql
 SOURCE us3_autoflow_procs.sql
 SOURCE us3_refscan_procs.sql
 SOURCE us3_claim_procs.sql
+SOURCE us3_autoflow_txn_procs.sql
 
 DELIMITER ;
