@@ -1,0 +1,13 @@
+name: Row-version triggers
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  generated-file:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check us3_row_version_triggers.sql matches the manifest
+        run: php tools/generate_row_version_triggers.php --check

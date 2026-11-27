@@ -1,0 +1,90 @@
+# Row-version table manifest. Tab-separated. Lines starting with # are comments.
+# Row order is the global lock order: aggregates in the coordination order, then tables within each aggregate.
+# The hash of an aggregate covers its tables in this order, except tables with the claim option.
+# table: case-sensitive table name. A table may appear under more than one aggregate.
+# aggregate: the aggregate the rows belong to.
+# role: root, child or reference.
+# key: the primary key columns, in order.
+# predicate: selects the table's rows for one aggregate; every ? is the aggregate's root ID.
+# options: claim (claim table, left out of the hash), claim_columns=a,b (claim columns, left out of the hash),
+#          ignore_only=col (the update trigger keeps the row columns when col is the only column that changed).
+table	aggregate	role	key	predicate	options
+bufferComponent	bufferComponent	reference	bufferComponentID	bufferComponentID = ?	-
+abstractRotor	abstractRotor	reference	abstractRotorID	abstractRotorID = ?	-
+abstractCenterpiece	abstractCenterpiece	reference	abstractCenterpieceID	abstractCenterpieceID = ?	-
+project	project	root	projectID	projectID = ?	-
+projectPerson	project	child	projectID,personID	projectID = ?	-
+imageProject	project	child	imageID,projectID	projectID = ?	-
+lab	lab	root	labID	labID = ?	-
+instrument	instrument	root	instrumentID	instrumentID = ?	-
+rotor	rotor	root	rotorID	rotorID = ?	-
+rotorCalibration	rotor	child	rotorCalibrationID	rotorID = ?	-
+radialCalibration	rotor	child	radialCalID	rotorCalID IN (SELECT rotorCalibrationID FROM rotorCalibration WHERE rotorID = ?)	-
+buffer	buffer	root	bufferID	bufferID = ?	-
+bufferLink	buffer	child	bufferID,bufferComponentID	bufferID = ?	-
+bufferPerson	buffer	child	bufferID	bufferID = ?	-
+extinctionProfile	buffer	child	profileID	componentType = 'Buffer' AND componentID = ?	-
+spectrum	buffer	child	spectrumID	componentType = 'Buffer' AND componentID = ?	-
+imageBuffer	buffer	child	imageID	bufferID = ?	-
+analyte	analyte	root	analyteID	analyteID = ?	-
+analytePerson	analyte	child	analyteID	analyteID = ?	-
+extinctionProfile	analyte	child	profileID	componentType = 'Analyte' AND componentID = ?	-
+spectrum	analyte	child	spectrumID	componentType = 'Analyte' AND componentID = ?	-
+imageAnalyte	analyte	child	imageID	analyteID = ?	-
+solution	solution	root	solutionID	solutionID = ?	-
+solutionBuffer	solution	child	solutionID	solutionID = ?	-
+solutionAnalyte	solution	child	solutionID,analyteID	solutionID = ?	-
+solutionPerson	solution	child	solutionID	solutionID = ?	-
+extinctionProfile	solution	child	profileID	componentType = 'Sample' AND componentID = ?	-
+imageSolution	solution	child	imageID	solutionID = ?	-
+protocol	protocol	root	protocolID	protocolID = ?	-
+protocolPerson	protocol	child	protocolID,personID	protocolID = ?	-
+protocolAprofile	protocol	child	protocolID,aprofileID	protocolID = ?	-
+analysisprofile	analysisprofile	root	aprofileID	aprofileID = ?	-
+autoflowReport	analysisprofile	child	reportID	aprofileID = ?	-
+autoflowReportItem	analysisprofile	child	reportItemID	reportID IN (SELECT reportID FROM autoflowReport WHERE aprofileID = ?)	-
+referenceScan	referenceScan	root	ID	ID = ?	-
+experiment	experiment	root	experimentID	experimentID = ?	-
+experimentPerson	experiment	child	experimentID,personID	experimentID = ?	-
+experimentSolutionChannel	experiment	child	experimentID,solutionID,channelID	experimentID = ?	-
+experimentProtocol	experiment	child	experimentID,protocolID	experimentID = ?	-
+cell	experiment	child	cellID	experimentID = ?	-
+speedstep	experiment	child	speedstepID	experimentID = ?	-
+rawData	experiment	child	rawDataID	experimentID = ?	-
+editedData	experiment	child	editedDataID	editedDataID <> 1 AND rawDataID IN (SELECT rawDataID FROM rawData WHERE experimentID = ?)	-
+timestate	experiment	child	timestateID	experimentID = ?	-
+opticalSystemSetting	experiment	child	opticalSystemSettingID	rawDataID IN (SELECT rawDataID FROM rawData WHERE experimentID = ?)	-
+pcsa_modelrecs	experiment	child	mrecsID	editedDataID IN (SELECT editedDataID FROM editedData WHERE editedDataID <> 1 AND rawDataID IN (SELECT rawDataID FROM rawData WHERE experimentID = ?))	-
+report	experiment	child	reportID	experimentID = ?	-
+reportPerson	experiment	child	reportID	reportID IN (SELECT reportID FROM report WHERE experimentID = ?)	-
+reportTriple	experiment	child	reportTripleID	reportID IN (SELECT reportID FROM report WHERE experimentID = ?)	-
+documentLink	experiment	child	documentLinkID	reportTripleID IN (SELECT reportTripleID FROM reportTriple WHERE reportID IN (SELECT reportID FROM report WHERE experimentID = ?))	-
+reportDocument	experiment	child	reportDocumentID	editedDataID IN (SELECT editedDataID FROM editedData WHERE editedDataID <> 1 AND rawDataID IN (SELECT rawDataID FROM rawData WHERE experimentID = ?))	-
+model	model	root	modelID	modelID = ?	-
+modelPerson	model	child	modelID	modelID = ?	-
+noise	model	child	noiseID	modelID = ?	-
+HPCAnalysisRequest	HPCAnalysisRequest	root	HPCAnalysisRequestID	HPCAnalysisRequestID = ?	-
+HPCDataset	HPCAnalysisRequest	child	HPCDatasetID	HPCAnalysisRequestID = ?	-
+HPCRequestData	HPCAnalysisRequest	child	HPCRequestDataID	HPCDatasetID IN (SELECT HPCDatasetID FROM HPCDataset WHERE HPCAnalysisRequestID = ?)	-
+HPCAnalysisResult	HPCAnalysisRequest	child	HPCAnalysisResultID	HPCAnalysisRequestID = ?	-
+HPCAnalysisResultData	HPCAnalysisRequest	child	HPCAnalysisResultDataID	HPCAnalysisResultID IN (SELECT HPCAnalysisResultID FROM HPCAnalysisResult WHERE HPCAnalysisRequestID = ?)	-
+autoflowStages	gmpRun	root	autoflowID	autoflowID = ?	claim
+autoflow	gmpRun	root	ID	ID = ?	-
+autoflowHistory	gmpRun	root	ID	ID = ?	-
+autoflowStatus	gmpRun	child	ID	autoflowID = ?	-
+autoflowIntensity	gmpRun	child	ID	autoflowID = ?	-
+autoflowFailed	gmpRun	child	ID	autoflowID = ?	-
+autoflowAnalysis	gmpAnalysis	root	requestID	autoflowID = ?	-
+autoflowAnalysisHistory	gmpAnalysis	root	requestID	autoflowID = ?	-
+autoflowAnalysisStages	gmpAnalysis	child	requestID	requestID IN (SELECT requestID FROM autoflowAnalysis WHERE autoflowID = ? UNION SELECT requestID FROM autoflowAnalysisHistory WHERE autoflowID = ?)	claim
+autoflowAnalysisABDE	gmpAnalysis	child	ID	autoflowID = ?	-
+autoflowAnalysisABDEStages	gmpAnalysis	child	autoflowID	autoflowID = ?	claim
+autoflowAnalysisVelMwl	gmpAnalysis	child	ID	autoflowID = ?	-
+autoflowAnalysisVelMwlStages	gmpAnalysis	child	autoflowID	autoflowID = ?	claim
+autoflowModelsLink	gmpAnalysis	child	autoflowAnalysisID	autoflowID = ?	-
+autoflowGMPReport	gmpReport	root	ID	autoflowHistoryID = ?	-
+autoflowGMPReportEsign	gmpReport	child	ID	autoflowID = ?	-
+autoflowGMPReportEsignHistory	gmpReport	child	ID	autoflowID = ?	-
+people	people	root	personID	personID = ?	ignore_only=lastLogin
+permits	people	child	permitID	personID = ?	-
+imagePerson	people	child	imageID,personID	personID = ?	-
