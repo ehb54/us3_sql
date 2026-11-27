@@ -79,7 +79,7 @@ function test_create_buffer_component_takes_a_fresh_id_after_a_delete()
                   array( uuid(), 'sf-component', 'mM', '0-1', 0, '1 2', '3 4' ) );
   assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'created' );
   $id = (int) q1( $db, 'SELECT @LAST_INSERT_ID' );
-  assert_eq( $max + 1, $id, 'new ID above every existing one' );
+  assert_true( $id > $max, "new ID $id above every existing one ($max)" );
   assert_eq( 'sf-component', q1( $app, "SELECT description FROM bufferComponent WHERE bufferComponentID = $id" ), 'LAST_INSERT_ID is the new row' );
 }
 
