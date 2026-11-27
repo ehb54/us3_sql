@@ -44,7 +44,7 @@ function test_in_transaction_routines_hold_no_transaction_statements()
   }
 
   // The check finds what it looks for
-  $old = routine_bodies( "ROUTINE_NAME IN ( 'autoflow_import_status', 'new_speedstep', 'set_autoflow_auto_increment' )" );
+  $old = routine_bodies( "ROUTINE_NAME IN ( 'autoflow_import_status', 'autoflow_esigning_status', 'set_autoflow_auto_increment' )" );
   foreach ( $old as $name => $body )
     assert_true( count( breaking_matches( $body ) ) > 0, "control $name is caught" );
   assert_eq( 3, count( $old ), 'controls found' );

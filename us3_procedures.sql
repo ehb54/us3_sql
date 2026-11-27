@@ -313,10 +313,13 @@ BEGIN
       RETURN( @US3_LAST_ERRNO );
 
     ELSE
-      -- Successful login
-      UPDATE people
-      SET    lastLogin = NOW()
-      WHERE  personID = @US3_ID;
+      -- Successful login. Inside a coordinated unit of work lastLogin is not
+      -- written, so the caller's people row is not locked out of order.
+      IF ( COALESCE( @US3_COORDINATED, 0 ) <> 1 ) THEN
+        UPDATE people
+        SET    lastLogin = NOW()
+        WHERE  personID = @US3_ID;
+      END IF;
 
       SET @US3_LAST_ERROR = '';
       SET @US3_LAST_ERRNO = @OK;
@@ -479,10 +482,13 @@ BEGIN
       RETURN( @US3_LAST_ERRNO );
 
     ELSE
-      -- Successful login
-      UPDATE people
-      SET    lastLogin = NOW()
-      WHERE  personID  = @US3_ID;
+      -- Successful login. Inside a coordinated unit of work lastLogin is not
+      -- written, so the caller's people row is not locked out of order.
+      IF ( COALESCE( @US3_COORDINATED, 0 ) <> 1 ) THEN
+        UPDATE people
+        SET    lastLogin = NOW()
+        WHERE  personID  = @US3_ID;
+      END IF;
 
       SET @US3_LAST_ERRNO = @OK;
       SET @US3_LAST_ERROR = '';

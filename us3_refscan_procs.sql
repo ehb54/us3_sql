@@ -297,8 +297,6 @@ SET @DEBUG = CONCAT('Reference Scan ID = ', p_refDataID,
 
   ELSE
 
-    SELECT @OK AS status;
-
     UPDATE referenceScan SET
       experimentIDs    = "-1",
       nWavelength     = 0,
@@ -308,6 +306,8 @@ SET @DEBUG = CONCAT('Reference Scan ID = ', p_refDataID,
       data            = NULL,
       lastUpdated     = NOW()
     WHERE ID = p_refDataID;
+
+    SELECT @OK AS status;
 
   END IF;
 

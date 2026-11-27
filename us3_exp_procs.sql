@@ -1022,8 +1022,6 @@ BEGIN
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
-  SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS;
-  SET @@FOREIGN_KEY_CHECKS=0;
 
   IF ( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
     INSERT INTO cell SET
@@ -1031,12 +1029,13 @@ BEGIN
       name         = p_name,
       holeNumber   = p_holeNumber,
       experimentID = p_experimentID,
-      abstractCenterpieceID = p_abstractCenterpieceID,
+      -- A centerpiece the database does not know is stored as unknown
+      abstractCenterpieceID = ( SELECT abstractCenterpieceID FROM abstractCenterpiece
+                                WHERE  abstractCenterpieceID = p_abstractCenterpieceID ),
       dateUpdated  = NOW();
 
   END IF;
 
-  SET @@FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS;
 
   SELECT @US3_LAST_ERRNO AS status;
 
@@ -1117,8 +1116,6 @@ BEGIN
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
-  SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS;
-  SET @@FOREIGN_KEY_CHECKS=0;
 
   IF ( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
     INSERT INTO speedstep SET
@@ -1141,7 +1138,6 @@ BEGIN
 
   END IF;
 
-  SET @@FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS;
 
   SELECT @US3_LAST_ERRNO AS status;
 

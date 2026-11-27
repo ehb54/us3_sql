@@ -5658,10 +5658,10 @@ SET @DEBUG = CONCAT('Reference Scan ID = ', p_gmpReportID,
 
   ELSE
 
-    SELECT @OK AS status;
-
     DELETE FROM autoflowGMPReport
     WHERE ID = p_gmpReportID ;
+
+    SELECT @OK AS status;
 
   END IF;
 

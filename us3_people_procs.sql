@@ -383,7 +383,8 @@ BEGIN
   FROM       people
   WHERE      personID = p_ID;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  -- Only administrators assign GMP roles
+  IF ( verify_userlevel( p_personGUID, p_password, @US3_ADMIN ) = @OK ) THEN
     IF ( count_person = 0 ) THEN
       SET @US3_LAST_ERRNO = @NOROWS;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
@@ -391,11 +392,11 @@ BEGIN
       SELECT @US3_LAST_ERRNO AS status;
 
     ELSE
-      SELECT @OK AS status;
-
       UPDATE   people
       SET      gmpReviewerRole = 'REVIEWER' 
       WHERE    personID = p_ID;
+
+      SELECT @OK AS status;
 
     END IF;
 
@@ -426,7 +427,8 @@ BEGIN
   FROM       people
   WHERE      personID = p_ID;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  -- Only administrators assign GMP roles
+  IF ( verify_userlevel( p_personGUID, p_password, @US3_ADMIN ) = @OK ) THEN
     IF ( count_person = 0 ) THEN
       SET @US3_LAST_ERRNO = @NOROWS;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
@@ -434,11 +436,11 @@ BEGIN
       SELECT @US3_LAST_ERRNO AS status;
 
     ELSE
-      SELECT @OK AS status;
-
       UPDATE   people
       SET      gmpReviewerRole = 'NONE' 
       WHERE    personID = p_ID;
+
+      SELECT @OK AS status;
 
     END IF;
 
@@ -469,7 +471,8 @@ BEGIN
   FROM       people
   WHERE      personID = p_ID;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  -- Only administrators assign GMP roles
+  IF ( verify_userlevel( p_personGUID, p_password, @US3_ADMIN ) = @OK ) THEN
     IF ( count_person = 0 ) THEN
       SET @US3_LAST_ERRNO = @NOROWS;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
@@ -477,11 +480,11 @@ BEGIN
       SELECT @US3_LAST_ERRNO AS status;
 
     ELSE
-      SELECT @OK AS status;
-
       UPDATE   people
       SET      gmpReviewerRole = 'APPROVER' 
       WHERE    personID = p_ID;
+
+      SELECT @OK AS status;
 
     END IF;
 
@@ -512,7 +515,8 @@ BEGIN
   FROM       people
   WHERE      personID = p_ID;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  -- Only administrators assign GMP roles
+  IF ( verify_userlevel( p_personGUID, p_password, @US3_ADMIN ) = @OK ) THEN
     IF ( count_person = 0 ) THEN
       SET @US3_LAST_ERRNO = @NOROWS;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
@@ -520,11 +524,11 @@ BEGIN
       SELECT @US3_LAST_ERRNO AS status;
 
     ELSE
-      SELECT @OK AS status;
-
       UPDATE   people
       SET      gmpReviewerRole = 'NONE' 
       WHERE    personID = p_ID;
+
+      SELECT @OK AS status;
 
     END IF;
 
