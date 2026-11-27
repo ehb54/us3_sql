@@ -26,6 +26,13 @@ jobs:
           --health-interval=5s --health-timeout=5s --health-retries=20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Export the SQL this branch started from
+        run: |
+          git fetch origin main
+          mkdir -p "$RUNNER_TEMP/base-sql"
+          git archive "$(git merge-base HEAD origin/main)" | tar -x -C "$RUNNER_TEMP/base-sql"
       - name: Install the MariaDB client
         run: sudo apt-get update && sudo apt-get install -y mariadb-client
       - name: Allow routine creation with binary logging
@@ -35,4 +42,4 @@ jobs:
           US3_TEST_HOST: 127.0.0.1
           US3_TEST_PORT: 3306
           US3_TEST_ROOT_PASSWORD: ci-root
-        run: php tests/run.php
+        run: US3_TEST_BASE_SQL_DIR="$RUNNER_TEMP/base-sql" php tests/run.php

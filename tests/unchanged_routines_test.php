@@ -1,0 +1,74 @@
+<?php
+// Every routine this change does not list is byte-identical to the SQL it started from.
+
+// Routines this change adds or changes on purpose.
+function changed_routines()
+{
+  return array(
+    // Claims and the run lock
+    'claim_lifetime_seconds', 'claim_stage_valid', 'claim_is_free', 'claim_is_owned', 'claim_is_expired',
+    'claim_owner', 'claim_read_for_update', 'claim_write', 'claim_action', 'claim_take', 'claim_takeover',
+    'claim_renew', 'claim_release', 'claim_verify', 'claim_break', 'config',
+    'new_autoflow_history_record', 'delete_autoflow_record_by_id',
+    // Status changes and VEL-MWL channel procedures for use inside a transaction
+    'autoflow_status_expect', 'update_autoflow_at_live_update_from', 'update_autoflow_at_lims_import_from',
+    'update_autoflow_at_lims_import_dataDisk_from', 'update_autoflow_at_edit_data_from',
+    'update_autoflow_at_analysis_from', 'update_autoflow_at_report_from', 'update_autoflow_at_reset_live_update_from',
+    'velmwl_row_for_update', 'update_autoflowAnalysisVelMwl_channel_decision_in_txn',
+    'update_autoflowAnalysisVelMwl_channel_filename_in_txn', 'update_autoflowAnalysisVelMwl_channel_2dsaModel_in_txn',
+    'update_autoflowAnalysisVelMwl_channel_prepDone_in_txn', 'reset_autoflowAnalysisVelMwl_channel_incomplete_in_txn',
+    // Schema fixes
+    'release_run_reservations', 'new_experiment', 'update_experiment', 'delete_experiment', 'clear_data_for_experiment',
+    'new_aprofile', 'create_buffer_component', 'update_autoflow_report_at_import_for_run', 'get_report_info_by_id_for_run',
+    // Procedure fixes
+    'check_user', 'check_user_email', 'delete_aprofile', 'new_cell_experiment', 'new_speedstep', 'delete_run_pcsa_recs',
+    'clear_autoflowGMPReportRecord', 'clear_referenceScanRecord', 'set_person_grev_status', 'unset_person_grev_status',
+    'set_person_gappr_status', 'unset_person_gappr_status', 'update_autoflow_with_gmpReviewID',
+    'update_autoflow_with_statusID', 'new_autoflow_analysis_stages_record', 'update_autoflow_runid_starttime',
+    'autoflow_liveupdate_status_revert', 'autoflow_import_status_revert', 'autoflow_edit_status_revert',
+    'autoflow_esigning_status_revert', 'autoflow_stages_revert', 'fitmen_autoflow_analysis_status_revert',
+    'autoflow_abde_analysis_status_revert', 'autoflow_velmwl_analysis_status_revert', 'new_gmp_review_history_record',
+    'upload_referenceScanData', 'upload_gmpReportData', 'upload_gmpReportData_html', 'upload_gmpReportEsignData',
+    'new_timestate', 'update_editedData', 'delete_eprofile', 'new_solutionBuffer', 'set_autoflow_auto_increment',
+    'delete_report_rows', 'delete_report', 'delete_rawData', 'update_instrument_select_by_id',
+    // Permission checks that take the caller from p_personGUID, which this branch builds on
+    'delete_person', 'verify_analyte_permission', 'verify_buffer_permission', 'verify_experiment_permission',
+    'verify_model_permission', 'verify_mrecs_permission', 'verify_noise_permission', 'verify_project_permission',
+    'verify_protocol_permission', 'verify_report_permission', 'verify_solution_permission',
+  );
+}
+
+function routine_definitions( $schema )
+{
+  $root = connect( 'root' );
+  $defs = array();
+  foreach ( q( $root, "SELECT type AS ROUTINE_TYPE, name AS ROUTINE_NAME, body_utf8 AS ROUTINE_DEFINITION, CONVERT( param_list USING utf8 ) AS PARAM_LIST, CONVERT( returns USING utf8 ) AS RETURNS
+                       FROM mysql.proc WHERE db = '$schema'" ) as $r )
+    $defs[ $r['ROUTINE_NAME'] ] = $r['ROUTINE_TYPE'] . "\n" . $r['PARAM_LIST'] . "\n" . $r['RETURNS'] . "\n" . $r['ROUTINE_DEFINITION'];
+  return $defs;
+}
+
+function test_routines_not_listed_are_unchanged()
+{
+  $base = env( 'US3_TEST_BASE_SQL_DIR', '' );
+  if ( $base === '' )
+  {
+    echo "     (skipped: US3_TEST_BASE_SQL_DIR not set)\n";
+    return;
+  }
+  $name = cfg( 'db' ) . '_base';
+  load_instance( $name, null, $base );
+  $old = routine_definitions( $name );
+  $new = routine_definitions( cfg( 'db' ) );
+  connect( 'root' )->query( "DROP DATABASE `$name`" );
+
+  $listed  = array_flip( changed_routines() );
+  $changed = array();
+  foreach ( $old as $n => $d )
+    if ( ! isset( $listed[ $n ] ) && ( ! isset( $new[ $n ] ) || $new[ $n ] !== $d ) )
+      $changed[] = $n;
+  foreach ( $new as $n => $d )
+    if ( ! isset( $listed[ $n ] ) && ! isset( $old[ $n ] ) )
+      $changed[] = "$n (new)";
+  assert_eq( array(), $changed, 'routines changed but not listed' );
+}

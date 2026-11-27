@@ -4,6 +4,9 @@
 //   US3_TEST_HOST, US3_TEST_PORT, US3_TEST_ROOT_PASSWORD  the disposable server (root is used only to set up)
 //   US3_TEST_SQL_DIR    directory to load the SQL from (default: this checkout)
 //   US3_TEST_MYSQL      the mysql client command (default: mysql), for example "mysql --skip-ssl"
+//   US3_TEST_MYSQLDUMP  the mysqldump command (default: mysqldump)
+//   US3_TEST_BASE_SQL_DIR  the SQL this branch started from; when set, routines not on the
+//                          changed list must be identical to it
 
 mysqli_report( MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT );
 
@@ -76,9 +79,9 @@ function mysql_cli( $args, $input_file = null )
 
 // Loads an instance in the documented order: schema, routines, [data], counter reset, triggers.
 // $data, when given, is called between the routines and the counter reset.
-function load_instance( $name, $data = null )
+function load_instance( $name, $data = null, $dir = null )
 {
-  $dir  = cfg( 'sqldir' );
+  $dir  = $dir ?: cfg( 'sqldir' );
   $root = connect( 'root' );
   $root->query( "DROP DATABASE IF EXISTS `$name`" );
   $root->query( "CREATE DATABASE `$name`" );
