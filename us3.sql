@@ -2481,6 +2481,9 @@ SOURCE us3_dispatch.sql
 SOURCE us3_hardware_data.sql
 SOURCE us3_buffer_components.sql
 
+-- Row-version sequence, operation records and columns, after the data above
+SOURCE us3_row_versions.sql
+
 SET SQL_MODE=@OLD_SQL_MODE;
 SET FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS;
 SET UNIQUE_CHECKS=@OLD_UNIQUE_CHECKS;

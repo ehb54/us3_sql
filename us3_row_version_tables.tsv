@@ -7,7 +7,7 @@
 # key: the primary key columns, in order.
 # predicate: selects the table's rows for one aggregate; every ? is the aggregate's root ID.
 # options: claim (claim table, left out of the hash), claim_columns=a,b (claim columns, left out of the hash),
-#          ignore_only=col (the update trigger keeps the row columns when col is the only column that changed).
+#          ignore_only=col (the update trigger keeps the row columns when no column other than col changed).
 table	aggregate	role	key	predicate	options
 bufferComponent	bufferComponent	reference	bufferComponentID	bufferComponentID = ?	-
 abstractRotor	abstractRotor	reference	abstractRotorID	abstractRotorID = ?	-
