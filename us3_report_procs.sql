@@ -605,6 +605,37 @@ BEGIN
 END$$
 
 -- DELETEs a report, plus information in related tables
+-- Deletes the rows of one report (p_reportID), or of every report of an experiment
+-- (p_experimentID), with no permission check and no status. Callers check permission.
+DROP PROCEDURE IF EXISTS delete_report_rows$$
+CREATE PROCEDURE delete_report_rows ( p_reportID     INT,
+                                      p_experimentID INT )
+  MODIFIES SQL DATA
+
+BEGIN
+  -- Have to do it in a couple of stages because of the constraints
+  DELETE      documentLink, reportDocument
+  FROM        report
+  LEFT JOIN   reportTriple   ON ( report.reportID = reportTriple.reportID )
+  LEFT JOIN   documentLink   ON ( reportTriple.reportTripleID = documentLink.reportTripleID )
+  LEFT JOIN   reportDocument ON ( documentLink.reportDocumentID = reportDocument.reportDocumentID )
+  WHERE       report.reportID = p_reportID OR report.experimentID = p_experimentID;
+
+  DELETE      reportTriple
+  FROM        report
+  LEFT JOIN   reportTriple ON ( report.reportID = reportTriple.reportID )
+  WHERE       report.reportID = p_reportID OR report.experimentID = p_experimentID;
+
+  DELETE      reportPerson
+  FROM        report
+  JOIN        reportPerson ON ( reportPerson.reportID = report.reportID )
+  WHERE       report.reportID = p_reportID OR report.experimentID = p_experimentID;
+
+  DELETE FROM report
+  WHERE       reportID = p_reportID OR experimentID = p_experimentID;
+
+END$$
+
 DROP PROCEDURE IF EXISTS delete_report$$
 CREATE PROCEDURE delete_report ( p_personGUID  CHAR(36),
                                  p_password    VARCHAR(80),
@@ -620,23 +651,13 @@ BEGIN
 
     -- Make sure records match if they have related tables or not
     -- Have to do it in a couple of stages because of the constraints
-    DELETE      documentLink, reportDocument
-    FROM        report
-    LEFT JOIN   reportTriple   ON ( report.reportID = reportTriple.reportID )
-    LEFT JOIN   documentLink   ON ( reportTriple.reportTripleID = documentLink.reportTripleID )
-    LEFT JOIN   reportDocument ON ( documentLink.reportDocumentID = reportDocument.reportDocumentID )
-    WHERE       report.reportID = p_reportID;
+    CALL delete_report_rows( p_reportID, NULL );
 
-    DELETE      reportTriple
-    FROM        report
-    LEFT JOIN   reportTriple ON ( report.reportID = reportTriple.reportID )
-    WHERE       report.reportID = p_reportID;
-
-    DELETE FROM report
-    WHERE reportID = p_reportID;
     
-    DELETE FROM reportPerson
-    WHERE reportID = p_reportID;
+
+    
+    
+    
 
   END IF;
 

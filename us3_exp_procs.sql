@@ -764,13 +764,7 @@ BEGIN
     WHERE       rawData.experimentID = p_experimentID;
 
     -- Delete any associated reports
-    SELECT reportID INTO l_reportID
-    FROM   report
-    WHERE  experimentID = p_experimentID;
-
-    IF ( l_reportID > 0 ) THEN
-       CALL delete_report( p_personGUID, p_password, l_reportID );
-    END IF;
+    CALL delete_report_rows( NULL, p_experimentID );
 
     DELETE      editedData
     FROM        rawData
@@ -859,11 +853,7 @@ BEGIN
     -- SET no_more_requestIDs = 0;
 
     -- Delete any associated reports
-    SELECT reportID INTO l_reportID
-    FROM   report
-    WHERE  experimentID = p_experimentID;
-
-    CALL delete_report( p_personGUID, p_password, l_reportID );
+    CALL delete_report_rows( NULL, p_experimentID );
 
     DELETE      editedData
     FROM        rawData

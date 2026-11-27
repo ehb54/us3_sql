@@ -4912,13 +4912,19 @@ BEGIN
 
   START TRANSACTION;
 
-  SELECT @autoinc := `AUTO_INCREMENT` FROM  INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = @db_name AND TABLE_NAME = 'autoflow' FOR UPDATE;
-  SELECT @new_autoinc := GREATEST( MAX( ID ) + 1, @autoinc ) FROM autoflowHistory;
-  SET @sql = CONCAT('ALTER TABLE autoflow AUTO_INCREMENT = ', @new_autoinc);
-  PREPARE st FROM @sql;
-  EXECUTE st;     
+  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+    SELECT `AUTO_INCREMENT` INTO @autoinc
+    FROM   INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = @db_name AND TABLE_NAME = 'autoflow';
+    -- An empty history table leaves the counter as it is
+    SELECT GREATEST( COALESCE( MAX( ID ) + 1, 1 ), COALESCE( @autoinc, 1 ) ) INTO @new_autoinc FROM autoflowHistory;
+    SET @sql = CONCAT('ALTER TABLE autoflow AUTO_INCREMENT = ', @new_autoinc);
+    PREPARE st FROM @sql;
+    EXECUTE st;
+  ELSE
+    SET @new_autoinc = NULL;
+  END IF;
 
-  SELECT @new_autoinc AS status;  
+  SELECT @US3_LAST_ERRNO AS status, @new_autoinc AS autoIncrement;  
 
   COMMIT;
 

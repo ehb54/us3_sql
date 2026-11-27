@@ -319,3 +319,134 @@ function test_uploads_report_a_missing_row()
   foreach ( array( 1, 2 ) as $n )
     assert_eq( config_code( 'OK' ), (int) call_proc( $db, 'upload_gmpReportData', 'admin', array( $id, 'x', md5( 'x' ) ) )[0][0]['status'], "upload $n" );
 }
+
+function test_new_timestate_needs_experiment_permission()
+{
+  $db  = connect();
+  list( , $exp ) = new_experiment_call( $db, 'analyst', 'pf-perm-' . uniqid(), 2 );
+
+  // new_timestate: another user cannot add a timestate to this experiment
+  $r = call_proc( $db, 'new_timestate', 'analyst2', array( $exp, 'pf.tmst', '<x/>' ) );
+  assert_eq( config_code( 'NOTPERMITTED' ), (int) $r[0][0]['status'], 'new_timestate by another user' );
+  $r = call_proc( $db, 'new_timestate', 'analyst', array( $exp, 'pf.tmst', '<x/>' ) );
+  assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'new_timestate by the owner' );
+}
+
+function test_update_edited_data_checks_the_old_raw_record()
+{
+  $db  = connect();
+  $app = connect( 'app' );
+  list( , $exp ) = new_experiment_call( $db, 'analyst', 'pf-perm-' . uniqid(), 2 );
+
+  // update_editedData: an edit of this experiment cannot be moved to another user's raw record
+  list( , $edit ) = make_edit( $exp );
+  list( , $other ) = new_experiment_call( $db, 'admin', 'pf-perm-other-' . uniqid(), 3 );
+  list( $otherRaw ) = make_edit( $other );
+  $r = call_proc( $db, 'update_editedData', 'analyst2', array( $edit, $otherRaw, uuid(), 'x', 'x.xml', '' ) );
+  assert_eq( config_code( 'NOTPERMITTED' ), (int) $r[0][0]['status'], 'moving another user\'s edit' );
+  assert_eq( $exp, (int) q1( $app, "SELECT r.experimentID FROM editedData e JOIN rawData r USING ( rawDataID ) WHERE e.editedDataID = $edit" ), 'edit not moved' );
+}
+
+function pf_private_buffer()
+{
+  $app = connect( 'app' );
+  $app->query( "INSERT INTO buffer ( bufferGUID, description ) VALUES ( UUID(), 'pf-buffer' )" );
+  $buf = $app->insert_id;
+  $app->query( "INSERT INTO bufferPerson ( bufferID, personID, private ) VALUES ( $buf, 2, 1 )" );
+  return $buf;
+}
+
+function test_delete_eprofile_needs_component_permission()
+{
+  $db  = connect();
+  $app = connect( 'app' );
+  $buf = pf_private_buffer();
+
+  // delete_eprofile needs permission on the component
+  $app->query( "INSERT INTO extinctionProfile ( componentID, componentType, valueType ) VALUES ( $buf, 'Buffer', 'absorbance' )" );
+  $r = call_proc( $db, 'delete_eprofile', 'analyst2', array( $buf, 'Buffer' ) );
+  assert_eq( config_code( 'NOTPERMITTED' ), (int) $r[0][0]['status'], 'delete_eprofile by another user' );
+  assert_eq( 1, q1( $app, "SELECT COUNT(*) FROM extinctionProfile WHERE componentID = $buf AND componentType = 'Buffer'" ), 'profile kept' );
+  $r = call_proc( $db, 'delete_eprofile', 'analyst', array( $buf, 'Buffer' ) );
+  assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'delete_eprofile by the owner' );
+}
+
+function test_new_solution_buffer_needs_a_readable_buffer()
+{
+  $db  = connect();
+  $app = connect( 'app' );
+  $buf = pf_private_buffer();
+
+  // new_solutionBuffer: another user's private buffer cannot be linked; a public one can
+  $guid = uuid();
+  $app->query( "INSERT INTO solution ( solutionGUID, description ) VALUES ( '$guid', 'pf-solution' )" );
+  $sol = $app->insert_id;
+  $app->query( "INSERT INTO solutionPerson ( solutionID, personID ) VALUES ( $sol, 3 )" );
+  $r = call_proc( $db, 'new_solutionBuffer', 'analyst2', array( $sol, $buf, '' ) );
+  assert_eq( config_code( 'NOTPERMITTED' ), (int) $r[0][0]['status'], 'private buffer of another user' );
+  $app->query( "UPDATE bufferPerson SET private = 0 WHERE bufferID = $buf" );
+  $r = call_proc( $db, 'new_solutionBuffer', 'analyst2', array( $sol, $buf, '' ) );
+  assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'public buffer' );
+}
+
+function test_set_autoflow_auto_increment_checks_the_caller_and_handles_an_empty_history()
+{
+  $db  = connect();
+  $app = connect( 'app' );
+  $app->query( 'DELETE FROM autoflowHistory' );
+
+  list( $guid ) = person( 'analyst' );
+  $sets = multi( $db, "CALL set_autoflow_auto_increment( '$guid', 'wrong', '" . cfg( 'db' ) . "' )" );
+  assert_true( (int) $sets[0][0]['status'] !== config_code( 'OK' ), 'bad password refused' );
+
+  $sets = call_proc( $db, 'set_autoflow_auto_increment', 'analyst', array( cfg( 'db' ) ) );
+  assert_eq( 1, count( $sets ), 'one result set' );
+  assert_eq( config_code( 'OK' ), (int) $sets[0][0]['status'], 'empty history' );
+  assert_true( (int) $sets[0][0]['autoIncrement'] >= 1, 'counter returned' );
+}
+
+function test_experiment_deletes_return_only_their_own_status()
+{
+  $db = connect();
+  foreach ( array( 'delete_experiment', 'delete_rawData', 'clear_data_for_experiment' ) as $proc )
+  {
+    // An experiment with no report: delete_report used to report NO_REPORT, first and as the outer status
+    list( , $exp ) = new_experiment_call( $db, 'analyst', 'pf-del-' . uniqid(), 2 );
+    make_edit( $exp );
+    $sets = call_proc( $db, $proc, 'analyst', array( $exp ) );
+    assert_eq( 1, count( $sets ), "$proc returns one result" );
+    assert_eq( config_code( 'OK' ), (int) $sets[0][0]['status'], "$proc status" );
+    assert_eq( 0, q1( $db, "SELECT COUNT(*) FROM rawData WHERE experimentID = $exp" ), "$proc deleted the raw data" );
+
+    // With two reports, both go
+    list( , $exp ) = new_experiment_call( $db, 'analyst', 'pf-del2-' . uniqid(), 2 );
+    $app = connect( 'app' );
+    foreach ( array( 1, 2 ) as $n )
+    {
+      $app->query( "INSERT INTO report ( reportGUID, experimentID, runID, title ) VALUES ( UUID(), $exp, 'r', 't' )" );
+      $app->query( "INSERT INTO reportPerson ( reportID, personID ) VALUES ( {$app->insert_id}, 2 )" );
+    }
+    $sets = call_proc( $db, $proc, 'analyst', array( $exp ) );
+    assert_eq( config_code( 'OK' ), (int) $sets[0][0]['status'], "$proc with reports" );
+    assert_eq( 0, q1( $db, "SELECT COUNT(*) FROM report WHERE experimentID = $exp" ), "$proc deleted the reports" );
+  }
+}
+
+function test_selecting_an_instrument_by_id_unselects_its_lab_neighbours()
+{
+  $db  = connect();
+  $app = connect( 'app' );
+  $app->query( "INSERT INTO lab ( labGUID, name ) VALUES ( UUID(), 'pf-lab' )" );
+  $lab = $app->insert_id;
+  $ids = array();
+  foreach ( array( 'pf-a', 'pf-b', 'pf-c' ) as $n )
+  {
+    $app->query( "INSERT INTO instrument ( labID, name, radialCalID, selected ) VALUES ( $lab, '$n', 0, 1 )" );
+    $ids[] = $app->insert_id;
+  }
+  $r = call_proc( $db, 'update_instrument_select_by_id', 'analyst', array( $ids[1] ) );
+  assert_eq( config_code( 'NOTPERMITTED' ), (int) $r[0][0]['status'], 'administrators only' );
+  $r = call_proc( $db, 'update_instrument_select_by_id', 'admin', array( $ids[1] ) );
+  assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'selected' );
+  assert_eq( (string) $ids[1], q1( $app, "SELECT GROUP_CONCAT( instrumentID ) FROM instrument WHERE labID = $lab AND selected = 1" ), 'only that instrument selected' );
+}
