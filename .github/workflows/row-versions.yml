@@ -40,10 +40,13 @@ jobs:
       - name: Install the MariaDB client
         run: sudo apt-get update && sudo apt-get install -y mariadb-client
       - name: Allow routine creation with binary logging
-        run: mysql -h127.0.0.1 -uroot -pci-root -e "SET GLOBAL log_bin_trust_function_creators = 1"
+        run: mysql --skip-ssl -h127.0.0.1 -uroot -pci-root -e "SET GLOBAL log_bin_trust_function_creators = 1"
       - name: Run the SQL tests
         env:
           US3_TEST_HOST: 127.0.0.1
           US3_TEST_PORT: 3306
           US3_TEST_ROOT_PASSWORD: ci-root
+          # The service container has no TLS; the runner's client requires it unless told not to
+          US3_TEST_MYSQL: mysql --skip-ssl
+          US3_TEST_MYSQLDUMP: mysqldump --skip-ssl
         run: US3_TEST_BASE_SQL_DIR="$RUNNER_TEMP/base-sql" php tests/run.php
