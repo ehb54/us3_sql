@@ -18,7 +18,9 @@
 -- claim_break clears.
 --
 -- Every procedure returns one row: status, error, claim (the stage's value after the call)
--- and holder (the value that blocked the call, if any).
+-- and holder (the value that blocked or was replaced by the call, if any). A claim's owner ID is
+-- returned only to the call that holds it. Renewing, releasing, verifying or retaking a claim
+-- needs its owner ID and the same person it was taken for.
 --
 
 DELIMITER $$
@@ -72,6 +74,15 @@ CREATE FUNCTION claim_owner( p_value TEXT )
   DETERMINISTIC NO SQL
 BEGIN
   RETURN JSON_UNQUOTE( JSON_EXTRACT( p_value, '$.owner' ) );
+END$$
+
+-- The person a claim was taken for (null for an unattended job).
+DROP FUNCTION IF EXISTS claim_person$$
+CREATE FUNCTION claim_person( p_value TEXT )
+  RETURNS INT
+  DETERMINISTIC NO SQL
+BEGIN
+  RETURN CAST( NULLIF( JSON_UNQUOTE( JSON_EXTRACT( p_value, '$.person' ) ), 'null' ) AS SIGNED );
 END$$
 
 -- Reads a stage's value with a row lock. p_found is 0 when the stage row does not exist.
@@ -195,7 +206,8 @@ BEGIN
       SET l_person = NULLIF( COALESCE( @US3_ACTING_ID, @US3_ID ), 0 );
 
       IF ( p_action IN ( 'take', 'takeover' ) ) THEN
-        IF ( claim_is_owned( l_value ) AND claim_owner( l_value ) = p_owner ) THEN
+        IF ( claim_is_owned( l_value ) AND claim_owner( l_value ) = p_owner
+             AND claim_person( l_value ) <=> l_person ) THEN
           -- Already ours: refresh it
           SET l_value = JSON_SET( l_value, '$.renewed', l_now, '$.expires', l_exp );
           CALL claim_write( p_stage, p_key, l_value );
@@ -226,7 +238,9 @@ BEGIN
         END IF;
 
       ELSEIF ( p_action IN ( 'renew', 'release', 'verify' ) ) THEN
-        IF ( NOT ( claim_is_owned( l_value ) AND claim_owner( l_value ) = p_owner ) ) THEN
+        -- The owner ID and the person it was taken for: an owner ID alone is not enough
+        IF ( NOT ( claim_is_owned( l_value ) AND claim_owner( l_value ) = p_owner
+                   AND claim_person( l_value ) <=> l_person ) ) THEN
           SET l_holder = l_value;
           SET @US3_LAST_ERRNO = @CLAIM_NOT_HELD;
           SET @US3_LAST_ERROR = CONCAT( 'MySQL: ', p_stage, ' is not held by ', p_owner );
@@ -260,7 +274,10 @@ BEGIN
     END IF;
   END IF;
 
-  SELECT @US3_LAST_ERRNO AS status, @US3_LAST_ERROR AS error, l_value AS claim, l_holder AS holder;
+  -- Another holder is named by person, host and program; its owner ID stays private
+  SELECT @US3_LAST_ERRNO AS status, @US3_LAST_ERROR AS error,
+         IF( @US3_LAST_ERRNO = @OK OR NOT claim_is_owned( l_value ), l_value, JSON_REMOVE( l_value, '$.owner' ) ) AS claim,
+         IF( claim_is_owned( l_holder ), JSON_REMOVE( l_holder, '$.owner' ), l_holder ) AS holder;
 
 END$$
 

@@ -488,8 +488,9 @@ function test_records_for_another_investigator_need_an_administrator_or_an_opera
   $app->query( "INSERT INTO permits ( personID, instrumentID ) VALUES ( 3, {$app->insert_id} )" );
   assert_eq( $ok, new_project_call( $db, 'analyst2', 2 ), 'operator, project' );
   assert_eq( $ok, new_protocol_call( $db, 'analyst2', 2 ), 'operator, protocol' );
+  // As the desktop allows: an operator permitted on any instrument may save for an investigator
   list( $status ) = new_experiment_call( $db, 'analyst2', 'pf-op-' . uniqid(), 2 );
-  assert_eq( $notPermitted, $status, 'operator of another instrument, experiment' );
+  assert_eq( $ok, $status, 'operator of another instrument, experiment' );
 
   // Permitted on the experiment's instrument, as a GMP operator saving for the investigator
   list( , $inst ) = experiment_setup();

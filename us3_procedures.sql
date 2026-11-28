@@ -548,7 +548,8 @@ END$$
 
 -- Verifies that the caller may save a record owned by p_ownerID: the caller is the
 --  owner, an administrator, or holds an operator permit for p_instrumentID (for any
---  instrument when p_instrumentID is NULL), as GMP operators who save for an investigator do
+--  instrument when p_instrumentID is NULL). The procedures pass NULL, as the desktop lets an
+--  operator permitted on any instrument save for an investigator
 DROP FUNCTION IF EXISTS verify_owner_permission$$
 CREATE FUNCTION verify_owner_permission( p_personGUID   CHAR(36),
                                          p_password     VARCHAR(80),

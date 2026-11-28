@@ -227,3 +227,46 @@ function test_existing_duplicate_run_ids_share_one_reservation()
   call_proc( $db, 'delete_experiment', 'analyst', array( $e2 ) );
   assert_eq( 0, reservations( 2, 'sf-dup' ), 'released with the last one' );
 }
+
+function test_a_failed_experiment_save_leaves_no_reservation()
+{
+  $db = connect();
+  list( $lab, $inst ) = experiment_setup();
+  // A project that does not exist fails the experiment insert on its foreign key
+  $r = null;
+  try
+  {
+    $r = call_proc( $db, 'new_experiment', 'analyst', array( uuid(), 999999, 'sf-fail', $lab, $inst, 2, null, null, 'velocity',
+                                                             'RA', '', 20.0, 'sf', '', '', 2 ) );
+  }
+  catch ( mysqli_sql_exception $e )
+  {
+  }
+  assert_eq( 0, reservations( 2, 'sf-fail' ), 'no reservation left by the failed create' );
+  list( $status ) = new_experiment_call( $db, 'analyst', 'sf-fail', 2 );
+  assert_eq( config_code( 'OK' ), $status, 'the run ID can still be used' );
+
+  // A failed rename leaves the new run ID free
+  list( , $e1 ) = new_experiment_call( $db, 'analyst', 'sf-rename-from', 2 );
+  $guid = q1( $db, "SELECT experimentGUID FROM experiment WHERE experimentID = $e1" );
+  try
+  {
+    call_proc( $db, 'update_experiment', 'analyst', array( $e1, $guid, 999999, 'sf-rename-to', $lab, $inst, 2, null, null,
+                                                           'velocity', 'RA', '', 20.0, 'sf', '', '' ) );
+  }
+  catch ( mysqli_sql_exception $e )
+  {
+  }
+  assert_eq( 0, reservations( 2, 'sf-rename-to' ), 'no reservation left by the failed rename' );
+  assert_eq( 1, reservations( 2, 'sf-rename-from' ), 'the old run ID still reserved' );
+}
+
+function test_the_duplicate_run_id_check_is_the_investigators()
+{
+  $db = connect();
+  // The operator's own run ID does not stop the same run ID for another investigator
+  list( $status ) = new_experiment_call( $db, 'analyst', 'sf-shared-name', 2 );
+  assert_eq( config_code( 'OK' ), $status, 'operator, own run' );
+  list( $status ) = new_experiment_call( $db, 'analyst', 'sf-shared-name', 3 );
+  assert_eq( config_code( 'OK' ), $status, 'operator, the same run ID for another investigator' );
+}

@@ -234,8 +234,20 @@ BEGIN
   DECLARE l_count_runID  INT;
   DECLARE duplicate_key  TINYINT DEFAULT 0;
 
+  DECLARE l_reserved     TINYINT DEFAULT 0;
+
   DECLARE CONTINUE HANDLER FOR 1062
     SET duplicate_key = 1;
+
+  -- Any other error ends the call: a reservation it made is released first, so an
+  -- autocommitted save that failed does not keep the run ID
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    IF ( l_reserved = 1 ) THEN
+      DELETE FROM experimentRunReservation WHERE personID = p_ownerID AND runID = p_runID;
+    END IF;
+    RESIGNAL;
+  END;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -246,15 +258,14 @@ BEGIN
        ( verify_operator_permission( p_personGUID, p_password, 
           p_labID, p_instrumentID, p_operatorID ) = @OK          )   &&
        ( check_GUID( p_personGUID, p_password, p_expGUID ) = @OK )   &&
-       ( verify_owner_permission( p_personGUID, p_password,
-          p_ownerID, p_instrumentID ) = @OK                      ) ) THEN
+       ( verify_owner_permission( p_personGUID, p_password, p_ownerID, NULL ) = @OK ) ) THEN
     -- Can't have duplicate run ID's for this investigator
     SELECT COUNT(*)
     INTO   l_count_runID
     FROM   experimentPerson p, experiment e
     WHERE  p.experimentID = e.experimentID
-    AND    e.runID = p_runID
-    AND    p.personID = @US3_ID;
+    AND e.runID = p_runID
+    AND    p.personID = p_ownerID;
 
     IF ( l_count_runID = 0 ) THEN
       -- The reservation's unique key serializes concurrent creates of one run ID
@@ -264,6 +275,8 @@ BEGIN
 
       IF ( duplicate_key = 1 ) THEN
         SET l_count_runID = 1;
+      ELSE
+        SET l_reserved = 1;
       END IF;
 
     END IF;
@@ -352,6 +365,15 @@ BEGIN
   DECLARE CONTINUE HANDLER FOR 1062
     SET duplicate_key = 1;
 
+  -- Any other error ends the call: the new run ID it reserved is released first
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    IF ( l_renamed = 1 ) THEN
+      CALL release_run_reservations( p_experimentID, p_runID );
+    END IF;
+    RESIGNAL;
+  END;
+
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
@@ -367,8 +389,8 @@ BEGIN
     FROM   experimentPerson p, experiment e
     WHERE  p.experimentID = e.experimentID
     AND    e.runID = p_runID
-    AND    e.experimentID != p_experimentID
-    AND    p.personID = @US3_ID;
+    AND e.experimentID != p_experimentID
+    AND    p.personID IN ( SELECT personID FROM experimentPerson WHERE experimentID = p_experimentID );
 
     -- A changed run ID is reserved for each investigator before the rename
     SELECT runID

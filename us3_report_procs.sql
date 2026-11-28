@@ -190,8 +190,7 @@ BEGIN
 
   ELSEIF ( ( verify_user( p_personGUID, p_password ) = @OK ) &&
            ( check_GUID ( p_personGUID, p_password, p_reportGUID ) = @OK ) &&
-           ( verify_owner_permission( p_personGUID, p_password, p_ownerID,
-               ( SELECT instrumentID FROM experiment WHERE experimentID = l_experimentID ) ) = @OK ) ) THEN
+           ( verify_owner_permission( p_personGUID, p_password, p_ownerID, NULL ) = @OK ) ) THEN
     INSERT INTO report SET
       reportGUID   = p_reportGUID,
       experimentID = l_experimentID,

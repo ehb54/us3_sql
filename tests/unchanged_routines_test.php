@@ -7,7 +7,7 @@ function changed_routines()
   return array(
     // Claims and the run lock
     'claim_lifetime_seconds', 'claim_stage_valid', 'claim_is_free', 'claim_is_owned', 'claim_is_expired',
-    'claim_owner', 'claim_read_for_update', 'claim_write', 'claim_action', 'claim_take', 'claim_takeover',
+    'claim_owner', 'claim_person', 'claim_read_for_update', 'claim_write', 'claim_action', 'claim_take', 'claim_takeover',
     'claim_renew', 'claim_release', 'claim_verify', 'claim_break', 'config',
     'new_autoflow_history_record', 'delete_autoflow_record_by_id',
     // Status changes and VEL-MWL channel procedures for use inside a transaction

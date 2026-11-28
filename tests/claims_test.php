@@ -89,7 +89,7 @@ function test_claim_busy_names_the_holder_and_other_owners_are_refused()
 
   $r = claim( $db, 'claim_take', 'analyst2', 'esigning', $run, $b );
   assert_eq( config_code( 'CLAIM_BUSY' ), $r['status'], 'second take' );
-  assert_eq( $a, json_decode( $r['holder'], true )['owner'], 'busy names the holder' );
+  assert_eq( person( 'analyst' )[2], json_decode( $r['holder'], true )['person'], 'busy names the holder' );
 
   assert_eq( config_code( 'CLAIM_NOT_HELD' ), claim( $db, 'claim_renew', 'analyst2', 'esigning', $run, $b )['status'], 'renew by other' );
   assert_eq( config_code( 'CLAIM_NOT_HELD' ), claim( $db, 'claim_release', 'analyst2', 'esigning', $run, $b )['status'], 'release by other' );
@@ -117,7 +117,7 @@ function test_expired_claim_is_taken_over_and_the_stale_holder_refused()
 
     $r = claim( $db, 'claim_takeover', 'analyst2', $stage, $key, $b, 'plugin' );
     assert_eq( config_code( 'OK' ), $r['status'], "$stage takeover" );
-    assert_eq( $a, json_decode( $r['holder'], true )['owner'], "$stage takeover returns the replaced claim" );
+    assert_eq( person( 'analyst' )[2], json_decode( $r['holder'], true )['person'], "$stage takeover returns the replaced claim" );
 
     assert_eq( config_code( 'CLAIM_NOT_HELD' ), claim( $db, 'claim_renew', 'analyst', $stage, $key, $a )['status'], "$stage stale renew" );
     assert_eq( config_code( 'CLAIM_NOT_HELD' ), claim( $db, 'claim_release', 'analyst', $stage, $key, $a )['status'], "$stage stale release" );
@@ -211,4 +211,23 @@ function test_deleting_a_run_removes_its_stages_row()
   call_proc( $db, 'delete_autoflow_record_by_id', 'analyst', array( $run ) );
   assert_eq( 0, q1( $db, "SELECT COUNT(*) FROM autoflow WHERE ID = $run" ), 'run gone' );
   assert_eq( 0, q1( $db, "SELECT COUNT(*) FROM autoflowStages WHERE autoflowID = $run" ), 'stages row gone with it' );
+}
+
+function test_another_user_cannot_use_a_claim_owner_id()
+{
+  $db = connect();
+  list( $run ) = new_run();
+  $a = uuid();
+  claim( $db, 'claim_take', 'analyst', 'esigning', $run, $a );
+  $r = claim( $db, 'claim_take', 'analyst2', 'esigning', $run, uuid() );
+  assert_eq( config_code( 'CLAIM_BUSY' ), $r['status'], 'busy' );
+  $holder = json_decode( $r['holder'], true );
+  assert_true( !isset( $holder['owner'] ), 'the holder is named without its owner ID' );
+  assert_eq( person( 'analyst' )[2], $holder['person'], 'the holder is named by person' );
+
+  // Even knowing the owner ID, another person cannot release, renew or verify the claim
+  foreach ( array( 'claim_release', 'claim_renew', 'claim_verify' ) as $p )
+    assert_eq( config_code( 'CLAIM_NOT_HELD' ), claim( $db, $p, 'analyst2', 'esigning', $run, $a )['status'], "$p by another person" );
+  assert_eq( $a, json_decode( stage_value( 'esigning', $run ), true )['owner'], 'still held' );
+  assert_eq( config_code( 'OK' ), claim( $db, 'claim_release', 'analyst', 'esigning', $run, $a )['status'], 'the holder releases' );
 }
