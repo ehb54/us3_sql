@@ -2566,7 +2566,7 @@ END$$
 
 
 -- --- Run-aware version of get_report_info_by_id. tripleDropped is the run's own value when
--- --- one was recorded; otherwise the value shared by every run of the profile, marked legacy.
+-- --- one was recorded, and otherwise the value shared by every run of the profile, marked legacy.
 DROP PROCEDURE IF EXISTS get_report_info_by_id_for_run$$
 CREATE PROCEDURE get_report_info_by_id_for_run( p_personGUID    CHAR(36),
                                                 p_password      VARCHAR(80),

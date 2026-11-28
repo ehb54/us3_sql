@@ -1139,7 +1139,7 @@ ENGINE = InnoDB;
 
 -- -----------------------------------------------------
 -- Table experimentRunReservation
--- Run IDs each investigator has used. Unique per investigator; no foreign key,
+-- Run IDs each investigator has used, unique per investigator. It has no foreign key,
 -- so experiments that already share a run ID share one reservation.
 -- -----------------------------------------------------
 DROP TABLE IF EXISTS experimentRunReservation ;
