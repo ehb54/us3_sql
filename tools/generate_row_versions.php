@@ -169,6 +169,36 @@ if ( $schema === false )
   fail( "cannot read us3.sql" );
 
 $rows   = read_manifest( $manifest );
+
+// Every table us3.sql defines is either versioned or excluded with a reason.
+function schema_tables( $root, $file )
+{
+  $text = @file_get_contents( "$root/$file" );
+  if ( $text === false )
+    fail( "cannot read $file" );
+  $text   = preg_replace( '/--[^\n]*/', '', $text );
+  $tables = array();
+  preg_match_all( '/^\s*SOURCE\s+([^\s;]+)/mi', $text, $sources );
+  foreach ( $sources[1] as $source )
+    $tables = array_merge( $tables, schema_tables( $root, $source ) );
+  preg_match_all( '/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?(\w+)`?\s*\(/i', $text, $m );
+  return array_values( array_unique( array_merge( $tables, $m[1] ) ) );
+}
+
+$excluded = array();
+foreach ( read_manifest( "$root/us3_row_version_excluded.tsv" ) as $r )
+  $excluded[ $r['table'] ] = $r['reason'];
+$versioned = array_flip( manifest_tables( $rows ) );
+$unlisted  = array();
+foreach ( schema_tables( $root, 'us3.sql' ) as $t )
+  if ( ! isset( $versioned[ $t ] ) && ! isset( $excluded[ $t ] ) )
+    $unlisted[] = $t;
+foreach ( array_keys( $excluded ) as $t )
+  if ( isset( $versioned[ $t ] ) )
+    fail( "$t is both versioned and excluded" );
+if ( $unlisted )
+  fail( "add each table to us3_row_version_tables.tsv, or to us3_row_version_excluded.tsv with a reason: "
+        . implode( ', ', $unlisted ) );
 $output = array( 'triggers' => generate( $rows, $schema ),
                  'columns'  => generate_columns( $rows ) );
 
