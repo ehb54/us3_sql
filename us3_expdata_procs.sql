@@ -625,19 +625,9 @@ BEGIN
   SET @US3_LAST_ERROR = '';
 
   IF ( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
-    -- Get all associated reportID's and delete them
-    OPEN get_reports;
-    rpt_cursor: LOOP
-      FETCH get_reports INTO l_reportID;
-      IF ( l_last_row = 1 ) THEN
-         LEAVE rpt_cursor;
-      END IF;
-
-      -- Not the end of the data, so let's delete this one
-      CALL delete_report( p_personGUID, p_password, l_reportID );
-
-    END LOOP rpt_cursor;
-    CLOSE get_reports;
+    -- Delete all associated reports. The experiment permission covers them,
+    -- and only this procedure's status is returned.
+    CALL delete_report_rows( NULL, p_experimentID );
 
     -- Make sure records match if they have related tables or not
     -- Have to do it in a couple of stages because of the constraints
@@ -1325,6 +1315,7 @@ BEGIN
   DECLARE not_found      TINYINT DEFAULT 0;
   DECLARE null_field     TINYINT DEFAULT 0;
   DECLARE l_experimentID INT;
+  DECLARE l_oldExperimentID INT;
 
   DECLARE CONTINUE HANDLER FOR NOT FOUND
     SET not_found = 1;
@@ -1342,7 +1333,16 @@ BEGIN
   FROM       rawData
   WHERE      rawDataID = p_rawDataID;
 
-  IF ( verify_experiment_permission( p_personGUID, p_password, l_experimentID ) = @OK ) THEN
+  -- The edit's current raw record, so an edit cannot be moved out of an experiment the caller may not change
+  SELECT     r.experimentID
+  INTO       l_oldExperimentID
+  FROM       editedData e
+  JOIN       rawData r ON ( r.rawDataID = e.rawDataID )
+  WHERE      e.editedDataID = p_editedDataID;
+
+  IF ( ( verify_experiment_permission( p_personGUID, p_password, l_experimentID ) = @OK ) &&
+       ( l_oldExperimentID IS NULL OR
+         verify_experiment_permission( p_personGUID, p_password, l_oldExperimentID ) = @OK ) ) THEN
  
     -- This is either an admin, or a person inquiring about his own experiment
     UPDATE editedData SET

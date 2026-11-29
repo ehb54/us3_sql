@@ -31,11 +31,14 @@ BEGIN
   FROM   buffer
   WHERE  bufferID = p_bufferID;
 
+  -- Take the caller from p_personGUID, which verify_user checks below.
+  --  @US3_ID is not set yet, and the session could have set it to anything
   SELECT COUNT(*)
   INTO   count_permissions
   FROM   bufferPerson
   WHERE  bufferID = p_bufferID
-  AND    personID = @US3_ID;
+  AND    personID = ( SELECT personID FROM people
+                      WHERE  personGUID = p_personGUID );
 
   IF ( count_buffers = 0 ) THEN
     SET @US3_LAST_ERRNO = @NO_BUFFER;
@@ -687,21 +690,16 @@ CREATE PROCEDURE create_buffer_component ( p_personGUID    CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
-  DECLARE count_bufferscomps    INT;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
   SET @LAST_INSERT_ID = 0;
 
-  SELECT     COUNT(*)
-  INTO       count_bufferscomps
-  FROM       bufferComponent;
 
   IF ( verify_userlevel( p_personGUID, p_password, 2 ) = @OK ) THEN
 
       INSERT INTO bufferComponent SET
-        bufferComponentID= count_bufferscomps+1,
         description              = p_name,
         units     = p_unit,
         gradientForming        = p_grad_form,

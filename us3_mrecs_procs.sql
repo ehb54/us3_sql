@@ -31,10 +31,14 @@ BEGIN
   FROM   pcsa_modelrecs
   WHERE  mrecsID = p_mrecsID;
 
+  -- Take the caller from p_personGUID, which verify_user checks below.
+  --  @US3_ID is not set yet, and the session could have set it to anything
   SELECT COUNT(*)
   INTO   count_permissions
   FROM   pcsa_modelrecs c, editedData e, rawData r, experimentPerson p
-  WHERE  p.personID     = @US3_ID
+  WHERE  c.mrecsID      = p_mrecsID
+  AND    p.personID     = ( SELECT personID FROM people
+                            WHERE  personGUID = p_personGUID )
   AND    r.experimentID = p.experimentID
   AND    e.rawDataID    = r.rawDataID
   AND    c.editedDataID = e.editedDataID;
@@ -686,26 +690,30 @@ CREATE PROCEDURE delete_run_pcsa_recs ( p_personGUID  CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
-  DECLARE count_records INT;
-  DECLARE run_pattern VARCHAR(160);
-   
+  DECLARE l_admin TINYINT DEFAULT 0;
+
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  SET run_pattern = CONCAT( p_descr, '.%' );
-
   IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
-  
-    -- Find out if record exists for associated runID 
-    SELECT COUNT(*) INTO count_records 
-    FROM  pcsa_modelrecs
-    WHERE description LIKE run_pattern;
+    SET l_admin = ( verify_userlevel( p_personGUID, p_password, @US3_ADMIN ) = @OK );
+    SET @US3_LAST_ERRNO = @OK;
+    SET @US3_LAST_ERROR = '';
 
-    IF ( count_records > 0 ) THEN
-       DELETE FROM pcsa_modelrecs
-       WHERE description LIKE run_pattern;
-    END IF;   
+    -- p_descr is the run ID. Delete the model records of that run's edits,
+    -- in the caller's own experiments unless the caller is an administrator.
+    DELETE m
+    FROM   pcsa_modelrecs m
+    JOIN   editedData e ON ( e.editedDataID = m.editedDataID )
+    JOIN   rawData    r ON ( r.rawDataID    = e.rawDataID )
+    JOIN   experiment x ON ( x.experimentID = r.experimentID )
+    WHERE  x.runID = p_descr
+    AND    ( l_admin
+             OR EXISTS ( SELECT 1 FROM experimentPerson ep
+                         WHERE  ep.experimentID = x.experimentID
+                         AND    ep.personID = ( SELECT personID FROM people
+                                                WHERE  personGUID = p_personGUID ) ) );
 
   END IF;
 

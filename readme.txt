@@ -22,3 +22,8 @@ date it's a little more difficult, because there are some records that get
 populated in there as part of the setup process too. However, I believe I
 have scripts that can be used to refresh that too.
 
+Since 4.3.0 the procedures use tables and columns that us3.sql creates and an
+in-place upgrade adds (row versions, run ID reservations, report links). Reload
+them on an existing instance only after it has the release's schema: on an
+upgraded host, us3lims_dbutils' uslims_upgrade.php loads them, then the row-version
+triggers (us3_row_version_triggers.sql), in that order.

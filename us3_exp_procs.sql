@@ -31,11 +31,14 @@ BEGIN
   FROM   experiment
   WHERE  experimentID = p_experimentID;
 
+  -- Take the caller from p_personGUID, which verify_user checks below.
+  --  @US3_ID is not set yet, and the session could have set it to anything
   SELECT COUNT(*)
   INTO   count_permissions
   FROM   experimentPerson
   WHERE  experimentID = p_experimentID
-  AND    personID = @US3_ID;
+  AND    personID = ( SELECT personID FROM people
+                      WHERE  personGUID = p_personGUID );
 
   IF ( p_experimentID = 1 ) THEN    -- The magic ID that anyone can use temporarily
     SET count_experiments = 1;
@@ -183,6 +186,28 @@ BEGIN
 END$$
 
 -- INSERTs a new experiment with the specified information
+-- Run ID reservations: one row per investigator and run ID they have used.
+-- Releases an experiment's run ID for each of its investigators that no other
+-- of their experiments still uses.
+DROP PROCEDURE IF EXISTS release_run_reservations$$
+CREATE PROCEDURE release_run_reservations ( p_experimentID INT,
+                                            p_runID        VARCHAR(255) )
+  MODIFIES SQL DATA
+
+BEGIN
+  DELETE r
+  FROM   experimentRunReservation r
+  JOIN   experimentPerson ep ON ( ep.personID = r.personID AND ep.experimentID = p_experimentID )
+  WHERE  r.runID = p_runID
+  AND    NOT EXISTS ( SELECT 1
+                      FROM   experimentPerson ep2
+                      JOIN   experiment e2 ON ( e2.experimentID = ep2.experimentID )
+                      WHERE  ep2.personID = r.personID
+                      AND    e2.runID = p_runID
+                      AND    e2.experimentID <> p_experimentID );
+
+END$$
+
 DROP PROCEDURE IF EXISTS new_experiment$$
 CREATE PROCEDURE new_experiment ( p_personGUID   CHAR(36),
                                   p_password     VARCHAR(80),
@@ -209,8 +234,20 @@ BEGIN
   DECLARE l_count_runID  INT;
   DECLARE duplicate_key  TINYINT DEFAULT 0;
 
+  DECLARE l_reserved     TINYINT DEFAULT 0;
+
   DECLARE CONTINUE HANDLER FOR 1062
     SET duplicate_key = 1;
+
+  -- Any other error ends the call: a reservation it made is released first, so an
+  -- autocommitted save that failed does not keep the run ID
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    IF ( l_reserved = 1 ) THEN
+      DELETE FROM experimentRunReservation WHERE personID = p_ownerID AND runID = p_runID;
+    END IF;
+    RESIGNAL;
+  END;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -220,14 +257,29 @@ BEGIN
   IF ( ( verify_user( p_personGUID, p_password ) = @OK           )   &&
        ( verify_operator_permission( p_personGUID, p_password, 
           p_labID, p_instrumentID, p_operatorID ) = @OK          )   &&
-       ( check_GUID( p_personGUID, p_password, p_expGUID ) = @OK ) ) THEN
+       ( check_GUID( p_personGUID, p_password, p_expGUID ) = @OK )   &&
+       ( verify_owner_permission( p_personGUID, p_password, p_ownerID, NULL ) = @OK ) ) THEN
     -- Can't have duplicate run ID's for this investigator
     SELECT COUNT(*)
     INTO   l_count_runID
     FROM   experimentPerson p, experiment e
     WHERE  p.experimentID = e.experimentID
-    AND    e.runID = p_runID
-    AND    p.personID = @US3_ID;
+    AND e.runID = p_runID
+    AND    p.personID = p_ownerID;
+
+    IF ( l_count_runID = 0 ) THEN
+      -- The reservation's unique key serializes concurrent creates of one run ID
+      INSERT INTO experimentRunReservation SET
+        personID = p_ownerID,
+        runID    = p_runID;
+
+      IF ( duplicate_key = 1 ) THEN
+        SET l_count_runID = 1;
+      ELSE
+        SET l_reserved = 1;
+      END IF;
+
+    END IF;
 
     IF ( l_count_runID > 0 ) THEN
       SET @US3_LAST_ERRNO = @DUPFIELD;
@@ -260,6 +312,9 @@ BEGIN
       IF ( duplicate_key = 1 ) THEN
         SET @US3_LAST_ERRNO = @INSERTDUP;
         SET @US3_LAST_ERROR = "MySQL: Duplicate entry for experimentGUID field";
+
+        DELETE FROM experimentRunReservation
+        WHERE  personID = p_ownerID AND runID = p_runID;
 
       ELSE
         SET @LAST_INSERT_ID  = LAST_INSERT_ID();
@@ -303,10 +358,21 @@ CREATE PROCEDURE update_experiment ( p_personGUID   CHAR(36),
 BEGIN
   DECLARE l_count_runID  INT;
   DECLARE l_expGUID      CHAR(36);
+  DECLARE l_oldRunID     VARCHAR(80);
+  DECLARE l_renamed      TINYINT DEFAULT 0;
   DECLARE duplicate_key  TINYINT DEFAULT 0;
 
   DECLARE CONTINUE HANDLER FOR 1062
     SET duplicate_key = 1;
+
+  -- Any other error ends the call: the new run ID it reserved is released first
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    IF ( l_renamed = 1 ) THEN
+      CALL release_run_reservations( p_experimentID, p_runID );
+    END IF;
+    RESIGNAL;
+  END;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -323,8 +389,28 @@ BEGIN
     FROM   experimentPerson p, experiment e
     WHERE  p.experimentID = e.experimentID
     AND    e.runID = p_runID
-    AND    e.experimentID != p_experimentID
-    AND    p.personID = @US3_ID;
+    AND e.experimentID != p_experimentID
+    AND    p.personID IN ( SELECT personID FROM experimentPerson WHERE experimentID = p_experimentID );
+
+    -- A changed run ID is reserved for each investigator before the rename
+    SELECT runID
+    INTO   l_oldRunID
+    FROM   experiment
+    WHERE  experimentID = p_experimentID
+    FOR UPDATE;
+
+    IF ( l_count_runID = 0 AND NOT ( l_oldRunID = p_runID ) ) THEN
+      SET l_renamed = 1;
+      INSERT INTO experimentRunReservation ( personID, runID )
+        SELECT personID, p_runID
+        FROM   experimentPerson
+        WHERE  experimentID = p_experimentID;
+
+      IF ( duplicate_key = 1 ) THEN
+        SET l_count_runID = 1;
+      END IF;
+
+    END IF;
 
     IF ( l_count_runID > 0 ) THEN
       SET @US3_LAST_ERRNO = @DUPFIELD;
@@ -387,6 +473,12 @@ BEGIN
     
         END IF;
 
+      END IF;
+
+      IF ( l_renamed = 1 AND @US3_LAST_ERRNO = @OK ) THEN
+        CALL release_run_reservations( p_experimentID, l_oldRunID );
+      ELSEIF ( l_renamed = 1 ) THEN
+        CALL release_run_reservations( p_experimentID, p_runID );
       END IF;
 
     END IF;
@@ -696,13 +788,7 @@ BEGIN
     WHERE       rawData.experimentID = p_experimentID;
 
     -- Delete any associated reports
-    SELECT reportID INTO l_reportID
-    FROM   report
-    WHERE  experimentID = p_experimentID;
-
-    IF ( l_reportID > 0 ) THEN
-       CALL delete_report( p_personGUID, p_password, l_reportID );
-    END IF;
+    CALL delete_report_rows( NULL, p_experimentID );
 
     DELETE      editedData
     FROM        rawData
@@ -711,6 +797,9 @@ BEGIN
 
     DELETE FROM rawData
     WHERE       experimentID = p_experimentID;
+
+    CALL release_run_reservations( p_experimentID,
+                                   ( SELECT runID FROM experiment WHERE experimentID = p_experimentID ) );
 
     DELETE FROM experimentPerson
     WHERE experimentID = p_experimentID;
@@ -788,11 +877,7 @@ BEGIN
     -- SET no_more_requestIDs = 0;
 
     -- Delete any associated reports
-    SELECT reportID INTO l_reportID
-    FROM   report
-    WHERE  experimentID = p_experimentID;
-
-    CALL delete_report( p_personGUID, p_password, l_reportID );
+    CALL delete_report_rows( NULL, p_experimentID );
 
     DELETE      editedData
     FROM        rawData
@@ -801,6 +886,9 @@ BEGIN
 
     DELETE FROM rawData
     WHERE       experimentID = p_experimentID;
+
+    CALL release_run_reservations( p_experimentID,
+                                   ( SELECT runID FROM experiment WHERE experimentID = p_experimentID ) );
 
     DELETE FROM experimentPerson
     WHERE experimentID = p_experimentID;
@@ -948,8 +1036,6 @@ BEGIN
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
-  SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS;
-  SET @@FOREIGN_KEY_CHECKS=0;
 
   IF ( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
     INSERT INTO cell SET
@@ -957,12 +1043,13 @@ BEGIN
       name         = p_name,
       holeNumber   = p_holeNumber,
       experimentID = p_experimentID,
-      abstractCenterpieceID = p_abstractCenterpieceID,
+      -- A centerpiece the database does not know is stored as unknown
+      abstractCenterpieceID = ( SELECT abstractCenterpieceID FROM abstractCenterpiece
+                                WHERE  abstractCenterpieceID = p_abstractCenterpieceID ),
       dateUpdated  = NOW();
 
   END IF;
 
-  SET @@FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS;
 
   SELECT @US3_LAST_ERRNO AS status;
 
@@ -1043,8 +1130,6 @@ BEGIN
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
-  SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS;
-  SET @@FOREIGN_KEY_CHECKS=0;
 
   IF ( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
     INSERT INTO speedstep SET
@@ -1067,7 +1152,6 @@ BEGIN
 
   END IF;
 
-  SET @@FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS;
 
   SELECT @US3_LAST_ERRNO AS status;
 

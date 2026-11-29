@@ -49,6 +49,10 @@ BEGIN
 
   DECLARE duplicate_key TINYINT DEFAULT 0;
   DECLARE null_field    TINYINT DEFAULT 0;
+  DECLARE l_ids         TEXT;
+  DECLARE l_id          VARCHAR(32);
+  DECLARE l_linkStatus  INT DEFAULT 0;
+  DECLARE l_elsewhere   TEXT DEFAULT NULL;
 
   DECLARE CONTINUE HANDLER FOR 1062
     SET duplicate_key = 1;
@@ -82,12 +86,34 @@ BEGIN
 
     ELSE
       SET @LAST_INSERT_ID = LAST_INSERT_ID();
+      SET l_aprofileID    = @LAST_INSERT_ID;
+
+      -- Link the reports the profile's XML names. A report already linked
+      -- to another profile is left as it is and reported in reportLinkStatus.
+      SET l_ids = TRIM( REPLACE( ExtractValue( p_xml, '//@report_id' ), ',', ' ' ) );
+      WHILE ( l_ids <> '' ) DO
+        SET l_id  = SUBSTRING_INDEX( l_ids, ' ', 1 );
+        SET l_ids = TRIM( SUBSTRING( l_ids, CHAR_LENGTH( l_id ) + 1 ) );
+
+        IF ( l_id REGEXP '^[0-9]+$' ) THEN
+          UPDATE autoflowReport SET aprofileID = l_aprofileID
+          WHERE  reportID = CAST( l_id AS UNSIGNED ) AND aprofileID IS NULL;
+
+          IF ( ROW_COUNT() = 0
+               AND EXISTS ( SELECT 1 FROM autoflowReport
+                            WHERE  reportID = CAST( l_id AS UNSIGNED )
+                            AND    aprofileID <> l_aprofileID ) ) THEN
+            SET l_linkStatus = @REPORT_LINKED_ELSEWHERE;
+            SET l_elsewhere  = CONCAT_WS( ',', l_elsewhere, l_id );
+          END IF;
+        END IF;
+      END WHILE;
 
     END IF;
  
   END IF;
 
-  SELECT @US3_LAST_ERRNO AS status;
+  SELECT @US3_LAST_ERRNO AS status, l_linkStatus AS reportLinkStatus, l_elsewhere AS reportsLinkedElsewhere;
 
 END$$
 
@@ -215,18 +241,52 @@ CREATE PROCEDURE delete_aprofile ( p_personGUID  CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
-  DECLARE count_aprofiles INT;	
+  DECLARE count_aprofiles INT;
+  DECLARE l_protocolID    INT DEFAULT NULL;
+  DECLARE l_permitted     INT;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_aprofile_permission( p_personGUID, p_password, p_aprofileID ) = @OK ) THEN
+  SELECT COUNT(*)
+  INTO   count_aprofiles
+  FROM   analysisprofile
+  WHERE  aprofileID = p_aprofileID;
 
-     -- Make sure records match if they have related tables or not
-     -- Have to do it in a couple of stages because of the constraints
-     DELETE FROM aprofile
-     WHERE aprofileID = p_aprofileID;
+  -- A profile shares its GUID with its protocol, whose owners may delete it.
+  -- A profile with no protocol needs an administrator.
+  SELECT MIN( p.protocolID )
+  INTO   l_protocolID
+  FROM   analysisprofile a
+  JOIN   protocol p ON ( p.protocolGUID = a.aprofileGUID )
+  WHERE  a.aprofileID = p_aprofileID;
+
+  IF ( l_protocolID IS NULL ) THEN
+    SET l_permitted = verify_userlevel( p_personGUID, p_password, @US3_ADMIN );
+  ELSE
+    SET l_permitted = verify_protocol_permission( p_personGUID, p_password, l_protocolID );
+  END IF;
+
+  IF ( l_permitted = @OK ) THEN
+    IF ( count_aprofiles = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NOROWS;
+      SET @US3_LAST_ERROR = 'MySQL: the specified analysis profile does not exist';
+
+    ELSE
+      -- The profile's reports go with it
+      DELETE i
+      FROM   autoflowReportItem i
+      JOIN   autoflowReport r ON ( r.reportID = i.reportID )
+      WHERE  r.aprofileID = p_aprofileID;
+
+      DELETE FROM autoflowReport
+      WHERE  aprofileID = p_aprofileID;
+
+      DELETE FROM analysisprofile
+      WHERE  aprofileID = p_aprofileID;
+
+    END IF;
 
   END IF;
 

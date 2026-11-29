@@ -33,11 +33,14 @@ BEGIN
   FROM   solution
   WHERE  solutionID = p_solutionID;
 
+  -- Take the caller from p_personGUID, which verify_user checks below.
+  --  @US3_ID is not set yet, and the session could have set it to anything
   SELECT COUNT(*)
   INTO   count_permissions
   FROM   solutionPerson
   WHERE  solutionID = p_solutionID
-  AND    personID = @US3_ID;
+  AND    personID = ( SELECT personID FROM people
+                      WHERE  personGUID = p_personGUID );
 
   IF ( count_solutions = 0 ) THEN
     SET @US3_LAST_ERRNO = @NO_SOLUTION;
@@ -582,6 +585,7 @@ BEGIN
   DECLARE l_bufferID        INT;
   DECLARE l_bufferCount     INT;
   DECLARE l_bufferGUIDCount INT;
+  DECLARE l_public          INT DEFAULT 0;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -599,6 +603,22 @@ BEGIN
   WHERE  bufferID = p_bufferID
   LIMIT  1;                         -- should be exactly 1, if p_bufferID is supplied
 
+  IF ( l_bufferGUIDCount = 1 ) THEN
+    SELECT bufferID
+    INTO   l_bufferID
+    FROM   buffer
+    WHERE  bufferGUID = p_bufferGUID
+    LIMIT  1;
+  ELSE
+    SET l_bufferID = p_bufferID;
+  END IF;
+
+  -- A buffer the caller may read: public, its own, or any for an administrator
+  SELECT COUNT(*)
+  INTO   l_public
+  FROM   bufferPerson
+  WHERE  bufferID = l_bufferID AND private = 0;
+
   IF ( verify_solution_permission( p_personGUID, p_password, p_solutionID ) != @OK ) THEN
     SELECT @US3_LAST_ERRNO AS status;
 
@@ -608,25 +628,14 @@ BEGIN
 
     SELECT @US3_LAST_ERRNO AS status;
 
+  ELSEIF ( l_public = 0 AND
+           verify_buffer_permission( p_personGUID, p_password, l_bufferID ) != @OK ) THEN
+    SELECT @US3_LAST_ERRNO AS status;
+
   ELSE
-    IF ( l_bufferGUIDCount = 1 ) THEN
-      -- prefer GUID to find record
-      SELECT bufferID
-      INTO   l_bufferID
-      FROM   buffer
-      WHERE  bufferGUID = p_bufferGUID
-      LIMIT  1;
-  
-    ELSE
-      SET l_bufferID = p_bufferID;
-
-    END IF;
-
-    -- Now that we know we have a buffer, let's delete the old one
     DELETE FROM solutionBuffer
     WHERE       solutionID = p_solutionID;
 
-    -- Adding the new buffer
     INSERT INTO solutionBuffer SET
       solutionID = p_solutionID,
       bufferID   = l_bufferID;

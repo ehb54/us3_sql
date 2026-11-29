@@ -203,7 +203,10 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  -- The caller needs permission on the component the profile belongs to
+  IF ( ( p_componentType = 'Buffer'  AND verify_buffer_permission  ( p_personGUID, p_password, p_componentID ) = @OK ) OR
+       ( p_componentType = 'Analyte' AND verify_analyte_permission ( p_personGUID, p_password, p_componentID ) = @OK ) OR
+       ( p_componentType = 'Sample'  AND verify_solution_permission( p_personGUID, p_password, p_componentID ) = @OK ) ) THEN
 
     DELETE FROM extinctionProfile
     WHERE  componentID   = p_componentID

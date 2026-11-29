@@ -31,7 +31,7 @@ BEGIN
   SET @US3_LAST_ERROR = '';
   SET @LAST_INSERT_ID = 0;
  
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
  
     -- A user is creating a timestate
     --  filename is the basename of the .tmst binary file

@@ -71,6 +71,13 @@ BEGIN
   SET @INSTRUMENT_IN_USE = 553;
   SET @PROTOCOL_IN_USE   = 554;
   SET @NO_AUTOFLOW_RECORD = 555;  
+  SET @CLAIM_BUSY        = 556;  -- the stage is held by another owner's unexpired claim
+  SET @CLAIM_EXPIRED     = 557;  -- the stage is held by an expired claim
+  SET @CLAIM_LEGACY      = 558;  -- the stage holds a value with no owner, such as STARTED
+  SET @CLAIM_NOT_HELD    = 559;  -- the caller does not hold the claim
+  SET @CLAIM_BAD_STAGE   = 560;  -- unknown claim stage or action
+  SET @STATUS_CHANGED    = 561;  -- the run is not at the status the caller expected
+  SET @REPORT_LINKED_ELSEWHERE = 562;  -- a report the profile names is linked to another profile
  
   -- Some user levels
   SET @US3_USER       = 0;
@@ -306,10 +313,13 @@ BEGIN
       RETURN( @US3_LAST_ERRNO );
 
     ELSE
-      -- Successful login
-      UPDATE people
-      SET    lastLogin = NOW()
-      WHERE  personID = @US3_ID;
+      -- Successful login. Inside a coordinated unit of work lastLogin is not
+      -- written, so the caller's people row is not locked out of order.
+      IF ( COALESCE( @US3_COORDINATED, 0 ) <> 1 ) THEN
+        UPDATE people
+        SET    lastLogin = NOW()
+        WHERE  personID = @US3_ID;
+      END IF;
 
       SET @US3_LAST_ERROR = '';
       SET @US3_LAST_ERRNO = @OK;
@@ -472,10 +482,13 @@ BEGIN
       RETURN( @US3_LAST_ERRNO );
 
     ELSE
-      -- Successful login
-      UPDATE people
-      SET    lastLogin = NOW()
-      WHERE  personID  = @US3_ID;
+      -- Successful login. Inside a coordinated unit of work lastLogin is not
+      -- written, so the caller's people row is not locked out of order.
+      IF ( COALESCE( @US3_COORDINATED, 0 ) <> 1 ) THEN
+        UPDATE people
+        SET    lastLogin = NOW()
+        WHERE  personID  = @US3_ID;
+      END IF;
 
       SET @US3_LAST_ERRNO = @OK;
       SET @US3_LAST_ERROR = '';
@@ -530,6 +543,51 @@ BEGIN
   END IF;
 
   RETURN( status );
+
+END$$
+
+-- Verifies that the caller may save a record owned by p_ownerID: the caller is the
+--  owner, an administrator, or holds an operator permit for p_instrumentID (for any
+--  instrument when p_instrumentID is NULL). The procedures pass NULL, as the desktop lets an
+--  operator permitted on any instrument save for an investigator
+DROP FUNCTION IF EXISTS verify_owner_permission$$
+CREATE FUNCTION verify_owner_permission( p_personGUID   CHAR(36),
+                                         p_password     VARCHAR(80),
+                                         p_ownerID      INT,
+                                         p_instrumentID INT )
+  RETURNS INT
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_callerID INT;
+  DECLARE count_permits INT DEFAULT 0;
+
+  CALL config();
+
+  SELECT personID INTO l_callerID FROM people WHERE personGUID = p_personGUID;
+
+  SELECT COUNT(*)
+  INTO   count_permits
+  FROM   permits
+  WHERE  personID = l_callerID
+  AND    instrumentID IS NOT NULL
+  AND    ( p_instrumentID IS NULL OR instrumentID = p_instrumentID );
+
+  IF ( verify_user( p_personGUID, p_password ) != @OK ) THEN
+    RETURN( @US3_LAST_ERRNO );
+
+  ELSEIF ( l_callerID <=> p_ownerID OR count_permits > 0
+           OR verify_userlevel( p_personGUID, p_password, @US3_ADMIN ) = @OK ) THEN
+    SET @US3_LAST_ERRNO = @OK;
+    SET @US3_LAST_ERROR = '';
+
+  ELSE
+    SET @US3_LAST_ERRNO = @NOTPERMITTED;
+    SET @US3_LAST_ERROR = 'MySQL: you may not save a record for another investigator';
+
+  END IF;
+
+  RETURN( @US3_LAST_ERRNO );
 
 END$$
 
@@ -661,5 +719,7 @@ SOURCE us3_protocol_procs.sql
 SOURCE us3_aprofile_procs.sql
 SOURCE us3_autoflow_procs.sql
 SOURCE us3_refscan_procs.sql
+SOURCE us3_claim_procs.sql
+SOURCE us3_autoflow_txn_procs.sql
 
 DELIMITER ;
