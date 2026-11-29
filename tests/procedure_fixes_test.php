@@ -502,3 +502,22 @@ function test_records_for_another_investigator_need_an_administrator_or_an_opera
   assert_eq( $ok, (int) $r[0][0]['status'], 'operator of the instrument, report' );
   $app->query( "DELETE FROM permits WHERE personID = 3" );
 }
+
+function test_esign_json_keeps_characters_outside_latin1()
+{
+  $db = connect();
+  $db->set_charset( 'utf8mb4' );
+  $text = "{\"comment\":\"\u{65E5}\u{672C} \u{1F600} \u{00E4}\"}";
+  $json = array_fill( 0, 5, $text );
+  $r = call_proc( $db, 'new_gmp_review_record', 'admin', array_merge( array( 525252, 'pf-utf8' ), $json ) );
+  assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'new record' );
+  $id = (int) q1( $db, "SELECT ID FROM autoflowGMPReportEsign WHERE autoflowID = 525252" );
+  $cols = "operatorListJson, reviewersListJson, approversListJson, smeListJson, eSignStatusJson, createUpdateLogJson";
+  $r = call_proc( $db, 'update_gmp_review_record_by_admin', 'admin', array_merge( array( $id, 525252 ), array_fill( 0, 6, $text ) ) );
+  assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'admin update' );
+  assert_eq( array_fill( 0, 6, $text ), array_values( q( $db, "SELECT $cols FROM autoflowGMPReportEsign WHERE ID = $id" )[0] ), 'admin update' );
+  $signed = str_replace( 'comment', 'signed', $text );
+  $r = call_proc( $db, 'update_gmp_review_record_by_esigner', 'admin', array( $id, 525252, $signed, 'NO' ) );
+  assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'signer update' );
+  assert_eq( $signed, q1( $db, "SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = $id" ), 'signer update' );
+}

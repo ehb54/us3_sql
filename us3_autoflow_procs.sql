@@ -5865,11 +5865,11 @@ CREATE PROCEDURE  new_gmp_review_record ( p_personGUID   CHAR(36),
                                       	 p_password     VARCHAR(80),
 					 p_autoflowID   INT(11),
                                          p_autoflowName VARCHAR(300),
-                                         p_operListJson TEXT,
-                                         p_revListJson  TEXT,
-					 p_apprListJson TEXT,
-					 p_smeListJson  TEXT,
-                                         p_logJson      TEXT )
+                                         p_operListJson TEXT CHARACTER SET utf8mb4,
+                                         p_revListJson  TEXT CHARACTER SET utf8mb4,
+					 p_apprListJson TEXT CHARACTER SET utf8mb4,
+					 p_smeListJson  TEXT CHARACTER SET utf8mb4,
+                                         p_logJson      TEXT CHARACTER SET utf8mb4 )
 
   MODIFIES SQL DATA
 
@@ -5980,12 +5980,12 @@ CREATE PROCEDURE update_gmp_review_record_by_admin ( p_personGUID  CHAR(36),
                                              	     p_password      VARCHAR(80),
                                        	     	     p_eSignID       INT,
 					  	     p_autoflowID    INT,
-						     p_operListJson  TEXT,
-                                                     p_revListJson   TEXT,
-						     p_apprListJson  TEXT,
-						     p_smeListJson   TEXT,
-						     p_eSignJson     TEXT,
-						     p_logJson       TEXT )
+						     p_operListJson  TEXT CHARACTER SET utf8mb4,
+                                                     p_revListJson   TEXT CHARACTER SET utf8mb4,
+						     p_apprListJson  TEXT CHARACTER SET utf8mb4,
+						     p_smeListJson   TEXT CHARACTER SET utf8mb4,
+						     p_eSignJson     TEXT CHARACTER SET utf8mb4,
+						     p_logJson       TEXT CHARACTER SET utf8mb4 )
   MODIFIES SQL DATA  
 
 BEGIN
@@ -6029,7 +6029,7 @@ CREATE PROCEDURE update_gmp_review_record_by_esigner ( p_personGUID  CHAR(36),
                                              	     p_password      VARCHAR(80),
                                        	     	     p_eSignID       INT,
 					  	     p_autoflowID    INT,
-                                                     p_eSignJson     TEXT,
+                                                     p_eSignJson     TEXT CHARACTER SET utf8mb4,
 						     p_eSignAll      TEXT )
   MODIFIES SQL DATA  
 
