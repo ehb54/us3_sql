@@ -78,3 +78,20 @@ function test_people_last_login_alone_keeps_the_version()
   assert_true( rv_row( $db, 'people', "personID = $id" )['rowVersion'] > $before['rowVersion'],
                'a change beyond lastLogin takes a new version' );
 }
+
+// MariaDB 10.5 and later check a missing value after BEFORE INSERT triggers, so in strict mode a
+// NOT NULL enum with no default no longer takes its first value. Every such enum has that default.
+function test_enums_on_versioned_tables_keep_their_first_value_default()
+{
+  $db = connect();
+  $missing = q( $db, "SELECT CONCAT( c.TABLE_NAME, '.', c.COLUMN_NAME ) AS col FROM information_schema.COLUMNS c
+                       JOIN information_schema.TRIGGERS t ON t.TRIGGER_SCHEMA = c.TABLE_SCHEMA AND t.EVENT_OBJECT_TABLE = c.TABLE_NAME
+                        AND t.EVENT_MANIPULATION = 'INSERT' AND t.ACTION_TIMING = 'BEFORE'
+                       WHERE c.TABLE_SCHEMA = DATABASE() AND c.DATA_TYPE = 'enum' AND c.IS_NULLABLE = 'NO'
+                        AND c.COLUMN_DEFAULT IS NULL" );
+  assert_eq( array(), $missing, 'enums without a default' );
+
+  $db->query( "SET SESSION sql_mode = 'STRICT_TRANS_TABLES'" );
+  $db->query( "INSERT INTO autoflowGMPReportEsign ( autoflowID ) VALUES ( 535353 )" );
+  assert_eq( 'NO', q1( $db, "SELECT eSignStatusAll FROM autoflowGMPReportEsign WHERE ID = {$db->insert_id}" ), 'first value' );
+}
