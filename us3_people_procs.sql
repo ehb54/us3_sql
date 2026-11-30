@@ -665,7 +665,8 @@ BEGIN
            phone        = p_phone,
            email        = p_new_email,
            organization = p_organization,
-           password     = MD5(p_new_password),
+           -- A NULL or empty new password keeps the stored one
+           password     = IF( p_new_password IS NULL OR p_new_password = '', password, MD5(p_new_password) ),
            activated    = true,
            lastLogin    = NOW()
     WHERE  personID     = p_ID;

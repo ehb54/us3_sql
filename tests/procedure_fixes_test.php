@@ -235,6 +235,23 @@ function test_gmp_roles_need_an_administrator()
   assert_eq( 'APPROVER', q1( $app, 'SELECT gmpReviewerRole FROM people WHERE personID = 3' ), 'set' );
 }
 
+function test_update_person_keeps_the_password_when_the_new_one_is_null_or_empty()
+{
+  $db  = connect();
+  $app = connect( 'app' );
+  $fields = array( 3, 'analyst2', 'Test', '', '', '', '', '', 'analyst2@example.org', '' );
+  $stored = q1( $app, 'SELECT password FROM people WHERE personID = 3' );
+  foreach ( array( null, '' ) as $new )
+  {
+    $r = call_proc( $db, 'update_person', 'admin', array_merge( $fields, array( $new ) ) );
+    assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'update by an administrator' );
+    assert_eq( $stored, q1( $app, 'SELECT password FROM people WHERE personID = 3' ), 'password kept for ' . var_export( $new, true ) );
+  }
+  call_proc( $db, 'update_person', 'admin', array_merge( $fields, array( 'new-pw' ) ) );
+  assert_eq( md5( 'new-pw' ), q1( $app, 'SELECT password FROM people WHERE personID = 3' ), 'a new password is set' );
+  $app->query( "UPDATE people SET password = '$stored' WHERE personID = 3" );
+}
+
 function test_procedures_that_returned_nothing_return_a_status()
 {
   $db = connect();
