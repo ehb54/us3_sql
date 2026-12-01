@@ -4715,7 +4715,8 @@ BEGIN
 	       stopOptima, timestamp2UTC( stopOptimats ), skipOptima, timestamp2UTC( skipOptimats ),
 	       analysisCancel, createdGMPrun, timestamp2UTC( createdGMPrunts ),
 	       analysisABDE, timestamp2UTC( analysisABDEts ),
-	       analysisVelMwl, timestamp2UTC( analysisVelMwlts )
+	       analysisVelMwl, timestamp2UTC( analysisVelMwlts ),
+	       GMPreport, timestamp2UTC( GMPreportts )
       FROM     autoflowStatus 
       WHERE    ID = p_ID;
 
