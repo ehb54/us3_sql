@@ -5477,7 +5477,6 @@ CREATE PROCEDURE upload_gmpReportData_results( p_personGUID   CHAR(36),
 BEGIN
   DECLARE l_checksum     CHAR(33);
   DECLARE l_count        INT;
-  DECLARE l_stored       INT;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -5485,8 +5484,8 @@ BEGIN
 
   SET l_checksum = MD5( p_resultsData );
 
-  SELECT COUNT(*), COUNT( results )
-  INTO   l_count, l_stored
+  SELECT COUNT(*)
+  INTO   l_count
   FROM   autoflowGMPReport
   WHERE  ID = p_gmpReportID;
 
@@ -5500,19 +5499,23 @@ BEGIN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = "MySQL: No GMP Report data with that ID exists";
 
-    ELSEIF ( l_stored != 0 ) THEN
-      -- The results belong to the signed report and are written once
-      SET @US3_LAST_ERRNO = @NOTPERMITTED;
-      SET @US3_LAST_ERROR = "MySQL: The results of this GMP report are already stored";
-
-    ELSEIF ( JSON_VALID( CONVERT( p_resultsData USING utf8mb4 ) ) = 0 ) THEN
+    ELSEIF ( p_resultsData IS NULL
+             OR CONVERT( CONVERT( p_resultsData USING utf8mb4 ) USING binary ) != p_resultsData
+             OR JSON_VALID( CONVERT( p_resultsData USING utf8mb4 ) ) = 0 ) THEN
       SET @US3_LAST_ERRNO = @CONSTRAINT_FAILED;
-      SET @US3_LAST_ERROR = "MySQL: The results are not valid JSON";
+      SET @US3_LAST_ERROR = "MySQL: The results are not valid UTF-8 JSON";
 
     ELSE
+      -- The results belong to the signed report and are written once
       UPDATE autoflowGMPReport SET
         results = CONVERT( p_resultsData USING utf8mb4 )
-      WHERE  ID = p_gmpReportID;
+      WHERE  ID = p_gmpReportID
+      AND    results IS NULL;
+
+      IF ( ROW_COUNT() != 1 ) THEN
+        SET @US3_LAST_ERRNO = @NOTPERMITTED;
+        SET @US3_LAST_ERROR = "MySQL: The results of this GMP report are already stored";
+      END IF;
 
     END IF;
 
@@ -5555,7 +5558,7 @@ BEGIN
 
     SELECT @OK AS status;
 
-    SELECT results, SHA2( results, 256 )
+    SELECT CONVERT( results USING binary ), MD5( results ), SHA2( results, 256 )
     FROM   autoflowGMPReport
     WHERE  ID = p_gmpReportID;
 
