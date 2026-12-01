@@ -5589,9 +5589,10 @@ BEGIN
     ELSE
       SELECT @OK AS status;
 
-      SELECT   ID, autoflowHistoryID, autoflowHistoryName, protocolName,
-      	       timeCreated, fileNamePdf
-      FROM     autoflowGMPReport;
+      SELECT   r.ID, r.autoflowHistoryID, r.autoflowHistoryName, r.protocolName,
+      	       r.timeCreated, r.fileNamePdf, h.label
+      FROM     autoflowGMPReport r
+      LEFT JOIN autoflowHistory h ON h.ID = r.autoflowHistoryID;
      
     END IF;
 
