@@ -217,6 +217,8 @@ CREATE TABLE IF NOT EXISTS autoflowGMPReport (
   data                LONGBLOB NULL,
   fileNamePdf 	      VARCHAR(300) NULL,
   html_s              LONGBLOB  NULL,
+  -- The report's results as JSON (what JSON means from MariaDB 10.4, spelled out for 10.3)
+  results             LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL CHECK ( JSON_VALID( results ) ),
   PRIMARY KEY (ID) )
 ENGINE = InnoDB;
 
