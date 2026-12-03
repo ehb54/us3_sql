@@ -2479,6 +2479,9 @@ CREATE INDEX IF NOT EXISTS personal_access_tokens_tokenable_type_tokenable_id_in
 -- Dispatch scheduler tables (their one definition)
 SOURCE us3_dispatch.sql
 
+-- LIMS-issued reports (their one definition)
+SOURCE us3_lims_reports.sql
+
 -- Load some non-changing hardware data
 SOURCE us3_hardware_data.sql
 SOURCE us3_buffer_components.sql
