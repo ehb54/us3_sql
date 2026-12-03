@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS limsReport (
   pdfSha256         CHAR(64)     NOT NULL,
   results           LONGBLOB     NULL,
   resultsSha256     CHAR(64)     NULL,
+  plots             LONGBLOB     NULL,
   PRIMARY KEY (ID),
   UNIQUE KEY limsReport_reference (reference),
   UNIQUE KEY limsReport_requestID (requestID),
