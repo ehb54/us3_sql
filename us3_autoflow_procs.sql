@@ -6156,3 +6156,316 @@ BEGIN
 END$$
 
 
+
+
+-- ---------------------------------------------------------------------------
+-- Advanced search for GMP runs (ultrascan-tickets #1217)
+-- ---------------------------------------------------------------------------
+
+-- Store the ASCII description (line 1 of the Beckman ASCII files) of a rawData
+-- record, so that it can be searched.  Called by US_ConvertIO right after
+-- new_rawData.  Any authenticated user may call it, because the autoflow import
+-- is run by a user who need not be the owner (invID) of the experiment; to limit
+-- what that allows, it only fills a value that is still empty.
+DROP PROCEDURE IF EXISTS set_rawData_asciiDescription$$
+CREATE PROCEDURE set_rawData_asciiDescription ( p_personGUID       CHAR(36),
+                                                p_password         VARCHAR(80),
+                                                p_rawDataID        INT,
+                                                p_asciiDescription VARCHAR(240) )
+  MODIFIES SQL DATA
+
+BEGIN
+  DECLARE count_rawData  INT;
+
+  CALL config();
+  SET @US3_LAST_ERRNO = @OK;
+  SET @US3_LAST_ERROR = '';
+
+  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+
+    SELECT     COUNT(*)
+    INTO       count_rawData
+    FROM       rawData
+    WHERE      rawDataID = p_rawDataID;
+
+    IF ( count_rawData = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NOROWS;
+      SET @US3_LAST_ERROR = 'MySQL: no rows returned';
+
+    ELSE
+      UPDATE rawData
+      SET    asciiDescription = p_asciiDescription
+      WHERE  rawDataID = p_rawDataID
+      AND    ( asciiDescription IS NULL OR asciiDescription = '' );
+
+    END IF;
+
+  END IF;
+
+  SELECT @US3_LAST_ERRNO AS status;
+
+END$$
+
+
+-- Returns the GMP autoflow records matching ALL non-empty criteria
+-- (case-insensitive substring match; LIKE wildcards in the input are literal).
+--   p_history          0: search autoflow, 1: search autoflowHistory
+--   p_runName          autoflow.runName
+--   p_solName          solution name(s) in the run's protocol
+--   p_sampleComment    channel (sample) comment(s) in the run's protocol
+--   p_asciiDesc        rawData.asciiDescription (line 1 of the ASCII files)
+--   p_importComment    rawData.comment (Comments of the run import)
+--   p_label            rawData.label   (run label of the import)
+-- Result: status, then columns (ID, runName, protName, optimaName, created, status);
+-- an empty second set means no match.
+-- Note: autoflow.expID is NOT the LIMS experimentID; a run is linked to its LIMS
+-- experiment through autoflow.filename = experiment.runID (a comma-separated
+-- list of runIDs for combined IP+RI runs, hence FIND_IN_SET).
+-- (an earlier version of this feature had a search_autoflow_runs procedure)
+DROP PROCEDURE IF EXISTS search_autoflow_runs$$
+DROP PROCEDURE IF EXISTS search_autoflow_gmp$$
+CREATE PROCEDURE search_autoflow_gmp ( p_personGUID     CHAR(36),
+                                       p_password       VARCHAR(80),
+                                       p_history        TINYINT,
+                                       p_runName        VARCHAR(300),
+                                       p_solName        VARCHAR(300),
+                                       p_sampleComment  VARCHAR(300),
+                                       p_asciiDesc      VARCHAR(240),
+                                       p_importComment  VARCHAR(300),
+                                       p_label          VARCHAR(80) )
+
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_run     VARCHAR(700) DEFAULT NULL;
+  DECLARE l_sol     VARCHAR(700) DEFAULT NULL;
+  DECLARE l_sample  VARCHAR(700) DEFAULT NULL;
+  DECLARE l_ascii   VARCHAR(700) DEFAULT NULL;
+  DECLARE l_comment VARCHAR(700) DEFAULT NULL;
+  DECLARE l_label   VARCHAR(700) DEFAULT NULL;
+
+  CALL config();
+  SET @US3_LAST_ERRNO = @OK;
+  SET @US3_LAST_ERROR = '';
+
+  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+
+    -- Build the LIKE patterns; NULL means "do not filter on this field"
+    IF ( TRIM( IFNULL( p_runName, '' ) ) <> '' ) THEN
+      SET l_run = CONCAT( '%', REPLACE( REPLACE( REPLACE( TRIM( p_runName ),
+                  '\\', '\\\\' ), '%', '\\%' ), '_', '\\_' ), '%' );
+    END IF;
+
+    IF ( TRIM( IFNULL( p_solName, '' ) ) <> '' ) THEN
+      SET l_sol = CONCAT( '%', REPLACE( REPLACE( REPLACE( TRIM( p_solName ),
+                  '\\', '\\\\' ), '%', '\\%' ), '_', '\\_' ), '%' );
+    END IF;
+
+    IF ( TRIM( IFNULL( p_sampleComment, '' ) ) <> '' ) THEN
+      SET l_sample = CONCAT( '%', REPLACE( REPLACE( REPLACE( TRIM( p_sampleComment ),
+                  '\\', '\\\\' ), '%', '\\%' ), '_', '\\_' ), '%' );
+    END IF;
+
+    IF ( TRIM( IFNULL( p_asciiDesc, '' ) ) <> '' ) THEN
+      SET l_ascii = CONCAT( '%', REPLACE( REPLACE( REPLACE( TRIM( p_asciiDesc ),
+                  '\\', '\\\\' ), '%', '\\%' ), '_', '\\_' ), '%' );
+    END IF;
+
+    IF ( TRIM( IFNULL( p_importComment, '' ) ) <> '' ) THEN
+      SET l_comment = CONCAT( '%', REPLACE( REPLACE( REPLACE( TRIM( p_importComment ),
+                  '\\', '\\\\' ), '%', '\\%' ), '_', '\\_' ), '%' );
+    END IF;
+
+    IF ( TRIM( IFNULL( p_label, '' ) ) <> '' ) THEN
+      SET l_label = CONCAT( '%', REPLACE( REPLACE( REPLACE( TRIM( p_label ),
+                  '\\', '\\\\' ), '%', '\\%' ), '_', '\\_' ), '%' );
+    END IF;
+
+    SELECT @OK AS status;
+
+    IF ( p_history = 1 ) THEN
+      SELECT   a.ID, a.runName, a.protName, a.optimaName, a.created, a.status
+      FROM     autoflowHistory a
+      WHERE    a.gmpRun = 'YES'
+        AND    ( l_run IS NULL OR a.runName LIKE l_run )
+        AND    ( l_sol IS NULL OR EXISTS
+                 ( SELECT 1 FROM protocol p
+                   WHERE  p.description = a.protName
+                   AND    ExtractValue( p.xml, '//solution/@name' ) LIKE l_sol ) )
+        AND    ( l_sample IS NULL OR EXISTS
+                 ( SELECT 1 FROM protocol p
+                   WHERE  p.description = a.protName
+                   AND    ExtractValue( p.xml, '//solution/@chan_comment' ) LIKE l_sample ) )
+        AND    ( l_ascii IS NULL OR EXISTS
+                 ( SELECT 1 FROM experiment e
+                   JOIN   rawData r ON r.experimentID = e.experimentID
+                   WHERE  FIND_IN_SET( e.runID, a.filename ) > 0
+                   AND    r.asciiDescription LIKE l_ascii ) )
+        AND    ( l_comment IS NULL OR EXISTS
+                 ( SELECT 1 FROM experiment e
+                   JOIN   rawData r ON r.experimentID = e.experimentID
+                   WHERE  FIND_IN_SET( e.runID, a.filename ) > 0
+                   AND    r.comment LIKE l_comment ) )
+        AND    ( l_label IS NULL OR EXISTS
+                 ( SELECT 1 FROM experiment e
+                   JOIN   rawData r ON r.experimentID = e.experimentID
+                   WHERE  FIND_IN_SET( e.runID, a.filename ) > 0
+                   AND    r.label LIKE l_label ) )
+      ORDER BY a.ID;
+
+    ELSE
+      SELECT   a.ID, a.runName, a.protName, a.optimaName, a.created, a.status
+      FROM     autoflow a
+      WHERE    a.gmpRun = 'YES'
+        AND    a.devRecord = 'NO'
+        AND    ( l_run IS NULL OR a.runName LIKE l_run )
+        AND    ( l_sol IS NULL OR EXISTS
+                 ( SELECT 1 FROM protocol p
+                   WHERE  p.description = a.protName
+                   AND    ExtractValue( p.xml, '//solution/@name' ) LIKE l_sol ) )
+        AND    ( l_sample IS NULL OR EXISTS
+                 ( SELECT 1 FROM protocol p
+                   WHERE  p.description = a.protName
+                   AND    ExtractValue( p.xml, '//solution/@chan_comment' ) LIKE l_sample ) )
+        AND    ( l_ascii IS NULL OR EXISTS
+                 ( SELECT 1 FROM experiment e
+                   JOIN   rawData r ON r.experimentID = e.experimentID
+                   WHERE  FIND_IN_SET( e.runID, a.filename ) > 0
+                   AND    r.asciiDescription LIKE l_ascii ) )
+        AND    ( l_comment IS NULL OR EXISTS
+                 ( SELECT 1 FROM experiment e
+                   JOIN   rawData r ON r.experimentID = e.experimentID
+                   WHERE  FIND_IN_SET( e.runID, a.filename ) > 0
+                   AND    r.comment LIKE l_comment ) )
+        AND    ( l_label IS NULL OR EXISTS
+                 ( SELECT 1 FROM experiment e
+                   JOIN   rawData r ON r.experimentID = e.experimentID
+                   WHERE  FIND_IN_SET( e.runID, a.filename ) > 0
+                   AND    r.label LIKE l_label ) )
+      ORDER BY a.ID;
+
+    END IF;
+
+  ELSE
+    SELECT @US3_LAST_ERRNO AS status;
+
+  END IF;
+
+END$$
+
+
+-- Finds non-GMP runs matching ALL non-empty criteria (case-insensitive substring;
+-- LIKE wildcards in the input are literal).  Non-GMP data are the runs generated
+-- through the autoflow framework as R&D runs and the manually imported data.  The
+-- records of completed R&D runs are deleted from the autoflow tables, so only
+-- experiment and rawData remain to search: a run counts as non-GMP when its runID
+-- is in autoflow.filename of NO GMP record of autoflow or autoflowHistory
+-- (autoflow.filename = experiment.runID).  For autoflow-generated data
+-- rawData.asciiDescription holds the sample description; for manually imported
+-- Beckman ASCII data it is line 1 of the file.
+-- Administrators search all experiments; other users only their own.
+--   p_runName          experiment.runID
+--   p_solName          solution.description of the run's raw data
+--   p_asciiDesc        rawData.asciiDescription
+--   p_importComment    rawData.comment / experiment.comment
+--   p_label            rawData.label   / experiment.label
+-- Result: status, then columns (experimentID, runID, label, type, dateBegin).
+DROP PROCEDURE IF EXISTS search_runs_manual$$
+CREATE PROCEDURE search_runs_manual ( p_personGUID     CHAR(36),
+                                      p_password       VARCHAR(80),
+                                      p_runName        VARCHAR(300),
+                                      p_solName        VARCHAR(300),
+                                      p_asciiDesc      VARCHAR(240),
+                                      p_importComment  VARCHAR(300),
+                                      p_label          VARCHAR(80) )
+
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_run     VARCHAR(700) DEFAULT NULL;
+  DECLARE l_sol     VARCHAR(700) DEFAULT NULL;
+  DECLARE l_ascii   VARCHAR(700) DEFAULT NULL;
+  DECLARE l_comment VARCHAR(700) DEFAULT NULL;
+  DECLARE l_label   VARCHAR(700) DEFAULT NULL;
+  DECLARE l_all     TINYINT DEFAULT 0;
+
+  CALL config();
+  SET @US3_LAST_ERRNO = @OK;
+  SET @US3_LAST_ERROR = '';
+
+  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+
+    -- Administrators see all experiments, other users only their own
+    IF ( verify_userlevel( p_personGUID, p_password, @US3_ADMIN ) = @OK ) THEN
+      SET l_all = 1;
+    END IF;
+
+    -- verify_userlevel may have changed the error state; this is not an error
+    SET @US3_LAST_ERRNO = @OK;
+    SET @US3_LAST_ERROR = '';
+
+    IF ( TRIM( IFNULL( p_runName, '' ) ) <> '' ) THEN
+      SET l_run = CONCAT( '%', REPLACE( REPLACE( REPLACE( TRIM( p_runName ),
+                  '\\', '\\\\' ), '%', '\\%' ), '_', '\\_' ), '%' );
+    END IF;
+
+    IF ( TRIM( IFNULL( p_solName, '' ) ) <> '' ) THEN
+      SET l_sol = CONCAT( '%', REPLACE( REPLACE( REPLACE( TRIM( p_solName ),
+                  '\\', '\\\\' ), '%', '\\%' ), '_', '\\_' ), '%' );
+    END IF;
+
+    IF ( TRIM( IFNULL( p_asciiDesc, '' ) ) <> '' ) THEN
+      SET l_ascii = CONCAT( '%', REPLACE( REPLACE( REPLACE( TRIM( p_asciiDesc ),
+                  '\\', '\\\\' ), '%', '\\%' ), '_', '\\_' ), '%' );
+    END IF;
+
+    IF ( TRIM( IFNULL( p_importComment, '' ) ) <> '' ) THEN
+      SET l_comment = CONCAT( '%', REPLACE( REPLACE( REPLACE( TRIM( p_importComment ),
+                  '\\', '\\\\' ), '%', '\\%' ), '_', '\\_' ), '%' );
+    END IF;
+
+    IF ( TRIM( IFNULL( p_label, '' ) ) <> '' ) THEN
+      SET l_label = CONCAT( '%', REPLACE( REPLACE( REPLACE( TRIM( p_label ),
+                  '\\', '\\\\' ), '%', '\\%' ), '_', '\\_' ), '%' );
+    END IF;
+
+    SELECT @OK AS status;
+
+    SELECT   e.experimentID, e.runID, e.label, e.type, e.dateBegin
+    FROM     experiment e
+    WHERE    ( l_all = 1 OR EXISTS
+               ( SELECT 1 FROM experimentPerson ep
+                 WHERE  ep.experimentID = e.experimentID
+                 AND    ep.personID     = @US3_ID ) )
+      AND    NOT EXISTS
+             ( SELECT 1 FROM autoflow a
+               WHERE  a.gmpRun = 'YES' AND FIND_IN_SET( e.runID, a.filename ) > 0 )
+      AND    NOT EXISTS
+             ( SELECT 1 FROM autoflowHistory a
+               WHERE  a.gmpRun = 'YES' AND FIND_IN_SET( e.runID, a.filename ) > 0 )
+      AND    ( l_run IS NULL OR e.runID LIKE l_run )
+      AND    ( l_sol IS NULL OR EXISTS
+               ( SELECT 1 FROM rawData r
+                 JOIN   solution s ON s.solutionID = r.solutionID
+                 WHERE  r.experimentID = e.experimentID
+                 AND    s.description LIKE l_sol ) )
+      AND    ( l_ascii IS NULL OR EXISTS
+               ( SELECT 1 FROM rawData r
+                 WHERE  r.experimentID = e.experimentID
+                 AND    r.asciiDescription LIKE l_ascii ) )
+      AND    ( l_comment IS NULL OR e.comment LIKE l_comment OR EXISTS
+               ( SELECT 1 FROM rawData r
+                 WHERE  r.experimentID = e.experimentID
+                 AND    r.comment LIKE l_comment ) )
+      AND    ( l_label IS NULL OR e.label LIKE l_label OR EXISTS
+               ( SELECT 1 FROM rawData r
+                 WHERE  r.experimentID = e.experimentID
+                 AND    r.label LIKE l_label ) )
+    ORDER BY e.dateBegin DESC, e.experimentID DESC;
+
+  ELSE
+    SELECT @US3_LAST_ERRNO AS status;
+
+  END IF;
+
+END$$
