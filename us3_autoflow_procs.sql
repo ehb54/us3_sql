@@ -6164,7 +6164,9 @@ END$$
 
 -- Store the ASCII description (line 1 of the Beckman ASCII files) of a rawData
 -- record, so that it can be searched.  Called by US_ConvertIO right after
--- new_rawData.
+-- new_rawData.  Any authenticated user may call it, because the autoflow import
+-- is run by a user who need not be the owner (invID) of the experiment; to limit
+-- what that allows, it only fills a value that is still empty.
 DROP PROCEDURE IF EXISTS set_rawData_asciiDescription$$
 CREATE PROCEDURE set_rawData_asciiDescription ( p_personGUID       CHAR(36),
                                                 p_password         VARCHAR(80),
@@ -6174,32 +6176,27 @@ CREATE PROCEDURE set_rawData_asciiDescription ( p_personGUID       CHAR(36),
 
 BEGIN
   DECLARE count_rawData  INT;
-  DECLARE l_experimentID INT;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  SELECT     COUNT(*)
-  INTO       count_rawData
-  FROM       rawData
-  WHERE      rawDataID = p_rawDataID;
+  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
 
-  IF ( count_rawData = 0 ) THEN
-    SET @US3_LAST_ERRNO = @NOROWS;
-    SET @US3_LAST_ERROR = 'MySQL: no rows returned';
+    SELECT     COUNT(*)
+    INTO       count_rawData
+    FROM       rawData
+    WHERE      rawDataID = p_rawDataID;
 
-  ELSE
-    SELECT experimentID
-    INTO   l_experimentID
-    FROM   rawData
-    WHERE  rawDataID = p_rawDataID
-    LIMIT  1;
+    IF ( count_rawData = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NOROWS;
+      SET @US3_LAST_ERROR = 'MySQL: no rows returned';
 
-    IF ( verify_experiment_permission( p_personGUID, p_password, l_experimentID ) = @OK ) THEN
+    ELSE
       UPDATE rawData
       SET    asciiDescription = p_asciiDescription
-      WHERE  rawDataID = p_rawDataID;
+      WHERE  rawDataID = p_rawDataID
+      AND    ( asciiDescription IS NULL OR asciiDescription = '' );
 
     END IF;
 
@@ -6210,10 +6207,8 @@ BEGIN
 END$$
 
 
--- Returns the autoflow records (data generated through the autoflow framework)
--- matching ALL non-empty criteria
+-- Returns the GMP autoflow records matching ALL non-empty criteria
 -- (case-insensitive substring match; LIKE wildcards in the input are literal).
---   p_gmpRun           'YES': GMP runs, 'NO': non-GMP (R&D) runs, both have a protocol
 --   p_history          0: search autoflow, 1: search autoflowHistory
 --   p_runName          autoflow.runName
 --   p_solName          solution name(s) in the run's protocol
@@ -6226,10 +6221,11 @@ END$$
 -- Note: autoflow.expID is NOT the LIMS experimentID; a run is linked to its LIMS
 -- experiment through autoflow.filename = experiment.runID (a comma-separated
 -- list of runIDs for combined IP+RI runs, hence FIND_IN_SET).
+-- (an earlier version of this feature had a search_autoflow_runs procedure)
 DROP PROCEDURE IF EXISTS search_autoflow_runs$$
-CREATE PROCEDURE search_autoflow_runs ( p_personGUID     CHAR(36),
+DROP PROCEDURE IF EXISTS search_autoflow_gmp$$
+CREATE PROCEDURE search_autoflow_gmp ( p_personGUID     CHAR(36),
                                        p_password       VARCHAR(80),
-                                       p_gmpRun         VARCHAR(3),
                                        p_history        TINYINT,
                                        p_runName        VARCHAR(300),
                                        p_solName        VARCHAR(300),
@@ -6290,7 +6286,7 @@ BEGIN
     IF ( p_history = 1 ) THEN
       SELECT   a.ID, a.runName, a.protName, a.optimaName, a.created, a.status
       FROM     autoflowHistory a
-      WHERE    a.gmpRun = p_gmpRun
+      WHERE    a.gmpRun = 'YES'
         AND    ( l_run IS NULL OR a.runName LIKE l_run )
         AND    ( l_sol IS NULL OR EXISTS
                  ( SELECT 1 FROM protocol p
@@ -6320,7 +6316,7 @@ BEGIN
     ELSE
       SELECT   a.ID, a.runName, a.protName, a.optimaName, a.created, a.status
       FROM     autoflow a
-      WHERE    a.gmpRun = p_gmpRun
+      WHERE    a.gmpRun = 'YES'
         AND    a.devRecord = 'NO'
         AND    ( l_run IS NULL OR a.runName LIKE l_run )
         AND    ( l_sol IS NULL OR EXISTS
@@ -6358,38 +6354,19 @@ BEGIN
 END$$
 
 
--- GMP runs only (used by the Advanced search of the GMP lists): same as
--- search_autoflow_runs with p_gmpRun = 'YES'
-DROP PROCEDURE IF EXISTS search_autoflow_gmp$$
-CREATE PROCEDURE search_autoflow_gmp ( p_personGUID     CHAR(36),
-                                       p_password       VARCHAR(80),
-                                       p_history        TINYINT,
-                                       p_runName        VARCHAR(300),
-                                       p_solName        VARCHAR(300),
-                                       p_sampleComment  VARCHAR(300),
-                                       p_asciiDesc      VARCHAR(240),
-                                       p_importComment  VARCHAR(300),
-                                       p_label          VARCHAR(80) )
-
-  READS SQL DATA
-
-BEGIN
-  CALL search_autoflow_runs( p_personGUID, p_password, 'YES', p_history,
-                             p_runName, p_solName, p_sampleComment,
-                             p_asciiDesc, p_importComment, p_label );
-END$$
-
-
--- Finds manually imported runs matching ALL non-empty criteria (case-insensitive
--- substring; LIKE wildcards in the input are literal).  A run is "manual" when
--- its runID is in autoflow.filename of NO record of autoflow or autoflowHistory
--- (autoflow.filename = experiment.runID); runs generated through the autoflow
--- framework (GMP or R&D) are found by search_autoflow_runs.  Manually imported
--- runs have no protocol, so there is no sample description to search.
+-- Finds non-GMP runs matching ALL non-empty criteria (case-insensitive substring;
+-- LIKE wildcards in the input are literal).  Non-GMP data are the runs generated
+-- through the autoflow framework as R&D runs and the manually imported data.  The
+-- records of completed R&D runs are deleted from the autoflow tables, so only
+-- experiment and rawData remain to search: a run counts as non-GMP when its runID
+-- is in autoflow.filename of NO GMP record of autoflow or autoflowHistory
+-- (autoflow.filename = experiment.runID).  For autoflow-generated data
+-- rawData.asciiDescription holds the sample description; for manually imported
+-- Beckman ASCII data it is line 1 of the file.
 -- Administrators search all experiments; other users only their own.
 --   p_runName          experiment.runID
 --   p_solName          solution.description of the run's raw data
---   p_asciiDesc        rawData.asciiDescription (line 1 of the Beckman ASCII files)
+--   p_asciiDesc        rawData.asciiDescription
 --   p_importComment    rawData.comment / experiment.comment
 --   p_label            rawData.label   / experiment.label
 -- Result: status, then columns (experimentID, runID, label, type, dateBegin).
@@ -6462,10 +6439,10 @@ BEGIN
                  AND    ep.personID     = @US3_ID ) )
       AND    NOT EXISTS
              ( SELECT 1 FROM autoflow a
-               WHERE  FIND_IN_SET( e.runID, a.filename ) > 0 )
+               WHERE  a.gmpRun = 'YES' AND FIND_IN_SET( e.runID, a.filename ) > 0 )
       AND    NOT EXISTS
              ( SELECT 1 FROM autoflowHistory a
-               WHERE  FIND_IN_SET( e.runID, a.filename ) > 0 )
+               WHERE  a.gmpRun = 'YES' AND FIND_IN_SET( e.runID, a.filename ) > 0 )
       AND    ( l_run IS NULL OR e.runID LIKE l_run )
       AND    ( l_sol IS NULL OR EXISTS
                ( SELECT 1 FROM rawData r
