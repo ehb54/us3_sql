@@ -6210,8 +6210,10 @@ BEGIN
 END$$
 
 
--- Returns the IDs of the GMP autoflow records matching ALL non-empty criteria
+-- Returns the autoflow records (data generated through the autoflow framework)
+-- matching ALL non-empty criteria
 -- (case-insensitive substring match; LIKE wildcards in the input are literal).
+--   p_gmpRun           'YES': GMP runs, 'NO': non-GMP (R&D) runs, both have a protocol
 --   p_history          0: search autoflow, 1: search autoflowHistory
 --   p_runName          autoflow.runName
 --   p_solName          solution name(s) in the run's protocol
@@ -6224,9 +6226,10 @@ END$$
 -- Note: autoflow.expID is NOT the LIMS experimentID; a run is linked to its LIMS
 -- experiment through autoflow.filename = experiment.runID (a comma-separated
 -- list of runIDs for combined IP+RI runs, hence FIND_IN_SET).
-DROP PROCEDURE IF EXISTS search_autoflow_gmp$$
-CREATE PROCEDURE search_autoflow_gmp ( p_personGUID     CHAR(36),
+DROP PROCEDURE IF EXISTS search_autoflow_runs$$
+CREATE PROCEDURE search_autoflow_runs ( p_personGUID     CHAR(36),
                                        p_password       VARCHAR(80),
+                                       p_gmpRun         VARCHAR(3),
                                        p_history        TINYINT,
                                        p_runName        VARCHAR(300),
                                        p_solName        VARCHAR(300),
@@ -6287,7 +6290,7 @@ BEGIN
     IF ( p_history = 1 ) THEN
       SELECT   a.ID, a.runName, a.protName, a.optimaName, a.created, a.status
       FROM     autoflowHistory a
-      WHERE    a.gmpRun = 'YES'
+      WHERE    a.gmpRun = p_gmpRun
         AND    ( l_run IS NULL OR a.runName LIKE l_run )
         AND    ( l_sol IS NULL OR EXISTS
                  ( SELECT 1 FROM protocol p
@@ -6317,7 +6320,7 @@ BEGIN
     ELSE
       SELECT   a.ID, a.runName, a.protName, a.optimaName, a.created, a.status
       FROM     autoflow a
-      WHERE    a.gmpRun = 'YES'
+      WHERE    a.gmpRun = p_gmpRun
         AND    a.devRecord = 'NO'
         AND    ( l_run IS NULL OR a.runName LIKE l_run )
         AND    ( l_sol IS NULL OR EXISTS
@@ -6355,15 +6358,37 @@ BEGIN
 END$$
 
 
--- Finds runs that are NOT GMP runs (e.g. imported manually) matching ALL non-empty
--- criteria (case-insensitive substring; LIKE wildcards in the input are literal).
--- A run counts as GMP when its runID is in autoflow.filename of a GMP record of
--- autoflow or autoflowHistory (autoflow.filename = experiment.runID).
+-- GMP runs only (used by the Advanced search of the GMP lists): same as
+-- search_autoflow_runs with p_gmpRun = 'YES'
+DROP PROCEDURE IF EXISTS search_autoflow_gmp$$
+CREATE PROCEDURE search_autoflow_gmp ( p_personGUID     CHAR(36),
+                                       p_password       VARCHAR(80),
+                                       p_history        TINYINT,
+                                       p_runName        VARCHAR(300),
+                                       p_solName        VARCHAR(300),
+                                       p_sampleComment  VARCHAR(300),
+                                       p_asciiDesc      VARCHAR(240),
+                                       p_importComment  VARCHAR(300),
+                                       p_label          VARCHAR(80) )
+
+  READS SQL DATA
+
+BEGIN
+  CALL search_autoflow_runs( p_personGUID, p_password, 'YES', p_history,
+                             p_runName, p_solName, p_sampleComment,
+                             p_asciiDesc, p_importComment, p_label );
+END$$
+
+
+-- Finds manually imported runs matching ALL non-empty criteria (case-insensitive
+-- substring; LIKE wildcards in the input are literal).  A run is "manual" when
+-- its runID is in autoflow.filename of NO record of autoflow or autoflowHistory
+-- (autoflow.filename = experiment.runID); runs generated through the autoflow
+-- framework (GMP or R&D) are found by search_autoflow_runs.  Manually imported
+-- runs have no protocol, so there is no sample description to search.
 -- Administrators search all experiments; other users only their own.
 --   p_runName          experiment.runID
 --   p_solName          solution.description of the run's raw data
---   p_sampleComment    channel comment(s) of the run's protocol, if it has one
---                      (experiment.protocolGUID = protocol.protocolGUID)
 --   p_asciiDesc        rawData.asciiDescription (line 1 of the Beckman ASCII files)
 --   p_importComment    rawData.comment / experiment.comment
 --   p_label            rawData.label   / experiment.label
@@ -6373,7 +6398,6 @@ CREATE PROCEDURE search_runs_manual ( p_personGUID     CHAR(36),
                                       p_password       VARCHAR(80),
                                       p_runName        VARCHAR(300),
                                       p_solName        VARCHAR(300),
-                                      p_sampleComment  VARCHAR(300),
                                       p_asciiDesc      VARCHAR(240),
                                       p_importComment  VARCHAR(300),
                                       p_label          VARCHAR(80) )
@@ -6383,7 +6407,6 @@ CREATE PROCEDURE search_runs_manual ( p_personGUID     CHAR(36),
 BEGIN
   DECLARE l_run     VARCHAR(700) DEFAULT NULL;
   DECLARE l_sol     VARCHAR(700) DEFAULT NULL;
-  DECLARE l_sample  VARCHAR(700) DEFAULT NULL;
   DECLARE l_ascii   VARCHAR(700) DEFAULT NULL;
   DECLARE l_comment VARCHAR(700) DEFAULT NULL;
   DECLARE l_label   VARCHAR(700) DEFAULT NULL;
@@ -6414,11 +6437,6 @@ BEGIN
                   '\\', '\\\\' ), '%', '\\%' ), '_', '\\_' ), '%' );
     END IF;
 
-    IF ( TRIM( IFNULL( p_sampleComment, '' ) ) <> '' ) THEN
-      SET l_sample = CONCAT( '%', REPLACE( REPLACE( REPLACE( TRIM( p_sampleComment ),
-                  '\\', '\\\\' ), '%', '\\%' ), '_', '\\_' ), '%' );
-    END IF;
-
     IF ( TRIM( IFNULL( p_asciiDesc, '' ) ) <> '' ) THEN
       SET l_ascii = CONCAT( '%', REPLACE( REPLACE( REPLACE( TRIM( p_asciiDesc ),
                   '\\', '\\\\' ), '%', '\\%' ), '_', '\\_' ), '%' );
@@ -6444,20 +6462,16 @@ BEGIN
                  AND    ep.personID     = @US3_ID ) )
       AND    NOT EXISTS
              ( SELECT 1 FROM autoflow a
-               WHERE  a.gmpRun = 'YES' AND FIND_IN_SET( e.runID, a.filename ) > 0 )
+               WHERE  FIND_IN_SET( e.runID, a.filename ) > 0 )
       AND    NOT EXISTS
              ( SELECT 1 FROM autoflowHistory a
-               WHERE  a.gmpRun = 'YES' AND FIND_IN_SET( e.runID, a.filename ) > 0 )
+               WHERE  FIND_IN_SET( e.runID, a.filename ) > 0 )
       AND    ( l_run IS NULL OR e.runID LIKE l_run )
       AND    ( l_sol IS NULL OR EXISTS
                ( SELECT 1 FROM rawData r
                  JOIN   solution s ON s.solutionID = r.solutionID
                  WHERE  r.experimentID = e.experimentID
                  AND    s.description LIKE l_sol ) )
-      AND    ( l_sample IS NULL OR EXISTS
-               ( SELECT 1 FROM protocol p
-                 WHERE  p.protocolGUID = e.protocolGUID
-                 AND    ExtractValue( p.xml, '//solution/@chan_comment' ) LIKE l_sample ) )
       AND    ( l_ascii IS NULL OR EXISTS
                ( SELECT 1 FROM rawData r
                  WHERE  r.experimentID = e.experimentID
