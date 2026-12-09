@@ -661,7 +661,9 @@ BEGIN
            phone        = p_phone,
            email        = p_new_email,
            organization = p_organization,
-           password     = MD5(p_new_password),
+           -- A PAM account's password is not used to sign in, so it is kept:
+           -- it stays unusable ('__invalid__') or what it was before PAM.
+           password     = IF( authenticatePAM = 1, password, MD5(p_new_password) ),
            activated    = true,
            lastLogin    = NOW()
     WHERE  personID     = p_ID;
