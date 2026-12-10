@@ -929,6 +929,8 @@ account_update: BEGIN
   DECLARE duplicate_key TINYINT DEFAULT 0;
   DECLARE missing     TINYINT DEFAULT 0;
   DECLARE bad_instrument TINYINT DEFAULT 0;
+  DECLARE bad_pam     TINYINT DEFAULT 0;
+  DECLARE l_old_pam   VARCHAR(63);
 
   DECLARE CONTINUE HANDLER FOR SQLSTATE '45000' SET refused = 1;
   DECLARE CONTINUE HANDLER FOR 1062 SET duplicate_key = 1;
@@ -942,13 +944,16 @@ account_update: BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  SELECT userlevel, email, TRIM( CONCAT( COALESCE( fname, '' ), ' ', COALESCE( lname, '' ) ) )
-  INTO   l_old_level, l_email, l_name
+  SELECT userlevel, email, TRIM( CONCAT( COALESCE( fname, '' ), ' ', COALESCE( lname, '' ) ) ), userNamePAM
+  INTO   l_old_level, l_email, l_name, l_old_pam
   FROM   people
   WHERE  personID = p_target;
 
   IF ( l_old_level IS NULL ) THEN
     SET missing = 1;
+  ELSEIF ( p_set_pam = 1 AND NOT ( p_user_pam <=> l_old_pam ) AND us3_pam_name_ok( p_user_pam ) = 0 ) THEN
+    -- A new PAM name is what the host later puts in CREATE USER, GRANT and DROP USER: refuse an unusable one
+    SET bad_pam = 1;
   ELSE
     SET @US3_ACTOR_ID = l_actor;
 
@@ -1041,7 +1046,7 @@ account_update: BEGIN
 
   IF ( refused = 1 ) THEN
     SET l_status = @NOTPERMITTED;
-  ELSEIF ( bad_instrument = 1 ) THEN
+  ELSEIF ( bad_instrument = 1 OR bad_pam = 1 ) THEN
     SET l_status = @CONSTRAINT_FAILED;
   ELSEIF ( duplicate_key = 1 ) THEN
     SET l_status = @INSERTDUP;
@@ -1089,6 +1094,10 @@ account_create: BEGIN
   SET l_actor = us3_session_actor( p_token );
   IF ( l_actor IS NULL ) THEN
     SELECT @NOTPERMITTED AS status, 0 AS personID;
+    LEAVE account_create;
+  END IF;
+  IF ( p_set_pam = 1 AND us3_pam_name_ok( p_user_pam ) = 0 ) THEN
+    SELECT @CONSTRAINT_FAILED AS status, 0 AS personID;
     LEAVE account_create;
   END IF;
   SET @US3_ACTOR_ID = l_actor;
