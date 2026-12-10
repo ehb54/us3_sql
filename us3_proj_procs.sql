@@ -597,7 +597,10 @@ END$$
 
 -- DELETEs an project, plus information in related tables
 --  Refuses while any experiment is linked to the project, since deleting
---  the project would set projectID to NULL in all of those experiments
+--  the project would set projectID to NULL in all of those experiments.
+--  The project row is locked first, as the project save locks it, so an experiment cannot link
+--  to the project while this checks. Outside a transaction this routine owns its own;
+--  inside one it joins it and leaves the commit to the caller.
 DROP PROCEDURE IF EXISTS delete_project$$
 CREATE PROCEDURE delete_project ( p_personGUID  CHAR(36),
                                   p_password    VARCHAR(80),
@@ -606,6 +609,16 @@ CREATE PROCEDURE delete_project ( p_personGUID  CHAR(36),
 
 BEGIN
   DECLARE count_linked INT;
+  DECLARE l_present    INT;
+  DECLARE l_own        TINYINT DEFAULT 0;
+
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    IF l_own = 1 THEN
+      ROLLBACK;
+    END IF;
+    RESIGNAL;
+  END;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -613,12 +626,27 @@ BEGIN
 
   IF ( verify_project_permission( p_personGUID, p_password, p_projectID ) = @OK ) THEN
 
-    -- Find out if any experiment is linked to this project first
+    IF ( @@in_transaction = 0 ) THEN
+      START TRANSACTION;
+      SET l_own = 1;
+    END IF;
+
+    SELECT COUNT(*) INTO l_present
+    FROM project
+    WHERE projectID = p_projectID
+    FOR UPDATE;
+
+    -- Find out if any experiment is linked to this project (read after the lock)
     SELECT COUNT(*) INTO count_linked
     FROM experiment
-    WHERE projectID = p_projectID;
+    WHERE projectID = p_projectID
+    FOR UPDATE;
 
-    IF ( count_linked = 0 ) THEN
+    IF ( l_present = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NO_PROJECT;
+      SET @US3_LAST_ERROR = 'MySQL: the specified project does not exist';
+
+    ELSEIF ( count_linked = 0 ) THEN
 
       DELETE FROM projectPerson
       WHERE projectID = p_projectID;
@@ -633,9 +661,13 @@ BEGIN
 
     END IF;
 
+    IF ( l_own = 1 ) THEN
+      COMMIT;
+      SET l_own = 0;
+    END IF;
+
   END IF;
 
   SELECT @US3_LAST_ERRNO AS status;
 
 END$$
-

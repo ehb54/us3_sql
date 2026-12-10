@@ -753,6 +753,7 @@ SOURCE us3_hardware_procs.sql
 SOURCE us3_solution_procs.sql
 SOURCE us3_solution_save_procs.sql
 SOURCE us3_buffer_save_procs.sql
+SOURCE us3_project_save_procs.sql
 SOURCE us3_spectrum_procs.sql
 SOURCE us3_model_procs.sql
 SOURCE us3_mrecs_procs.sql

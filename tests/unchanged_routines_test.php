@@ -22,6 +22,9 @@ function changed_routines()
     'delete_buffer', 'delete_analyte',
     // Atomic buffer save
     'buffer_save_core', 'save_buffer', 'save_buffer_in_import', 'buffer_save_capabilities',
+    // Atomic project save and the delete that shares its lock
+    'project_save_core', 'save_project', 'save_project_in_import', 'project_save_capabilities',
+    'get_project_experiments', 'delete_project',
     // Sign-in session tokens and the person edit that verifies before comparing
     'update_person', 'check_user_password', 'confirm_password', 'create_session', 'create_session_for',
     'end_session', 'renew_session',
