@@ -389,6 +389,19 @@ function runtime_db()
   return new mysqli( cfg( 'host' ), 'us3t_rt', 'rt-pw', $name, cfg( 'port' ) );
 }
 
+// A live sign-in for a person: the row account_session_open writes, made as the loader so the tests
+// can name any person, including ones that must be refused.
+function token_for( $personID, $hours = 12 )
+{
+  $token = bin2hex( random_bytes( 24 ) );
+  $root  = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  $root->query( "INSERT INTO account_session ( tokenHash, personID, created_at_utc, expires_at_utc )
+                 VALUES ( SHA2( '$token', 256 ), " . (int) $personID . ", UTC_TIMESTAMP(), UTC_TIMESTAMP() + INTERVAL $hours HOUR )" );
+  $root->close();
+  return $token;
+}
+
 function try_sql( $db, $sql )
 {
   try
@@ -410,7 +423,7 @@ function acct_update( $db, $actor, $target, $over = array(), $instruments = null
     'country' => $r['country'], 'phone' => $r['phone'], 'email' => $r['email'],
     'activated' => (int) $r['activated'], 'enabled' => (int) $r['account_enabled'], 'userlevel' => (int) $r['userlevel'],
     'advancelevel' => (int) $r['advancelevel'], 'cluster' => $r['clusterAuthorizations'] ), $over );
-  $args = array( $actor, $target, $v['lname'], $v['fname'], $v['organization'], $v['address'], $v['city'], $v['state'],
+  $args = array( is_int( $actor ) ? token_for( $actor ) : $actor, $target, $v['lname'], $v['fname'], $v['organization'], $v['address'], $v['city'], $v['state'],
     $v['zip'], $v['country'], $v['phone'], $v['email'], $v['activated'], $v['enabled'], $v['userlevel'],
     $v['advancelevel'], $v['cluster'], isset( $v['gmp'] ) ? 1 : 0, $v['gmp'] ?? null,
     isset( $v['pam'] ) ? 1 : 0, $v['pam'] ?? 0, $v['pamname'] ?? null, $instruments );
@@ -446,7 +459,7 @@ function test_the_runtime_account_cannot_write_authority_columns_or_the_audit_tr
   assert_eq( 1, acct_row( 102 )['userlevel'], 'the account is unchanged' );
   $rt->query( 'SET @US3_ACTOR_ID = NULL' );
   assert_eq( null, try_sql( $rt, "UPDATE people SET phone = '12', email = 'new102@example.org' WHERE personID = 102" ), 'contact edit is allowed' );
-  assert_eq( null, try_sql( $rt, "UPDATE people SET password = MD5( 'x' ), lastLogin = NOW() WHERE personID = 102" ), 'password and last login are allowed' );
+  assert_eq( null, try_sql( $rt, "UPDATE people SET lastLogin = NOW() WHERE personID = 102" ), 'last login is allowed' );
   assert_eq( null, try_sql( $rt, 'INSERT INTO permits ( personID, collaboratorID ) VALUES ( 102, 103 )' ), 'a collaborator row is allowed' );
 }
 
@@ -483,16 +496,16 @@ function test_role_changes_through_the_runtime_account_need_a_real_active_actor_
   assert_eq( 2, count( audit_rows( 102 ) ), 'and wrote no audit row' );
 
   // Create and delete
-  $r = multi( $rt, "CALL account_create( 101, 'N', 'M', 'o', 'a', 'c', 's', 'z', 'k', 'p', 'created@example.org', 'created@example.org', 0, NULL, 0, 0 )" );
+  $r = multi( $rt, "CALL account_create( '" . token_for( 101 ) . "', 'N', 'M', 'o', 'a', 'c', 's', 'z', 'k', 'p', 'created@example.org', 'created@example.org', 0, NULL, 0, 0 )" );
   assert_eq( $ok, (int) $r[0][0]['status'] );
   $new = (int) $r[0][0]['personID'];
   assert_eq( 1, acct_row( $new )['userlevel'], 'created as a registered user' );
   assert_eq( 'CREATE', audit_rows( $new )[0]['action'] );
   assert_eq( 101, audit_rows( $new )[0]['changed_by_personID'] );
-  assert_eq( $ok, (int) multi( $rt, "CALL account_delete( 101, $new, '' )" )[0][0]['status'] );
+  assert_eq( $ok, (int) multi( $rt, "CALL account_delete( '" . token_for( 101 ) . "', $new, '' )" )[0][0]['status'] );
   assert_eq( 'DELETE', audit_rows( $new )[1]['action'] );
-  assert_eq( $no, (int) multi( $rt, 'CALL account_delete( 101, 101, \'\' )' )[0][0]['status'], 'no self-delete' );
-  assert_eq( $no, (int) multi( $rt, "CALL account_delete( 101, 103, 'u103@example.org' )" )[0][0]['status'], 'protected address' );
+  assert_eq( $no, (int) multi( $rt, 'CALL account_delete( \'' . token_for( 101 ) . '\', 101, \'\' )' )[0][0]['status'], 'no self-delete' );
+  assert_eq( $no, (int) multi( $rt, "CALL account_delete( '" . token_for( 101 ) . "', 103, 'u103@example.org' )" )[0][0]['status'], 'protected address' );
 }
 
 function permit_fixture()
@@ -701,4 +714,131 @@ function test_provisioning_an_account_administrator_without_an_actor_is_audited_
   assert_eq( 1, count( audit_rows( 311 ) ), 'a new account administrator is recorded' );
   assert_eq( null, audit_rows( 311 )[0]['changed_by_personID'] );
   assert_eq( array(), audit_rows( 312 ), 'a plain registration is not' );
+}
+
+
+// ---------------------------------------------------------------------------
+// Sign-in tokens
+// ---------------------------------------------------------------------------
+
+function test_the_runtime_account_cannot_read_or_write_the_sign_in_table()
+{
+  acct_fixture();
+  $rt = runtime_db();
+  foreach ( array( 'SELECT * FROM account_session', "DELETE FROM account_session",
+                   "INSERT INTO account_session ( tokenHash, personID, created_at_utc, expires_at_utc ) VALUES ( 'x', 101, NOW(), NOW() )" ) as $sql )
+  {
+    $err = try_sql( $rt, $sql );
+    assert_true( $err !== null && preg_match( '/denied/i', $err ), "$sql: " . var_export( $err, true ) );
+  }
+}
+
+function test_account_changes_need_a_live_token_and_an_id_alone_acts_as_nobody()
+{
+  acct_fixture();
+  $rt = runtime_db();
+  $no = config_code( 'NOTPERMITTED' );
+  // A person's ID, or a made-up token, is not an identity
+  foreach ( array( '101', '', str_repeat( 'a', 48 ), bin2hex( random_bytes( 24 ) ) ) as $fake )
+  {
+    assert_eq( $no, acct_update( $rt, $fake, 102, array( 'phone' => '1' ) ), "token '$fake'" );
+  }
+  assert_eq( $no, (int) multi( $rt, "CALL account_create( 'x', 'N', 'M', 'o', 'a', 'c', 's', 'z', 'k', 'p', 'tok@example.org', 'tok@example.org', 0, NULL, 0, 0 )" )[0][0]['status'] );
+  assert_eq( $no, (int) multi( $rt, "CALL account_delete( '101', 102, '' )" )[0][0]['status'] );
+  assert_true( acct_row( 102 )['phone'] !== '1', 'nothing changed' );
+  assert_eq( 0, (int) q( connect( 'app' ), "SELECT COUNT(*) c FROM people WHERE email = 'tok@example.org'" )[0]['c'] );
+
+  // A token for one person does not act as another, and expired or closed tokens do nothing
+  $t101 = token_for( 101 );
+  assert_eq( config_code( 'OK' ), acct_update( $rt, $t101, 102, array( 'phone' => '2' ) ) );
+  $expired = token_for( 101, -1 );
+  assert_eq( $no, acct_update( $rt, $expired, 102, array( 'phone' => '3' ) ), 'expired' );
+  multi( $rt, "CALL account_session_close( '$t101' )" );
+  assert_eq( $no, acct_update( $rt, $t101, 102, array( 'phone' => '4' ) ), 'closed' );
+  assert_eq( '2', acct_row( 102 )['phone'] );
+
+  // A token stops working when its person is disabled or no longer active
+  $t108 = token_for( 108 );
+  assert_eq( config_code( 'OK' ), acct_update( $rt, $t108, 102, array( 'phone' => '5' ) ) );
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  $root->query( 'UPDATE people SET account_enabled = 0 WHERE personID = 108' );
+  assert_eq( $no, acct_update( $rt, $t108, 102, array( 'phone' => '6' ) ), 'disabled' );
+  $root->query( 'UPDATE people SET account_enabled = 1, activated = 0 WHERE personID = 108' );
+  assert_eq( $no, acct_update( $rt, $t108, 102, array( 'phone' => '7' ) ), 'not activated' );
+  $root->close();
+  assert_eq( '5', acct_row( 102 )['phone'] );
+}
+
+function test_the_audit_names_the_person_the_token_belongs_to()
+{
+  acct_fixture();
+  $rt = runtime_db();
+  $t = token_for( 101 );
+  assert_eq( config_code( 'OK' ), acct_update( $rt, $t, 102, array( 'userlevel' => 2 ) ) );
+  $a = audit_rows( 102 );
+  assert_eq( 101, (int) $a[0]['changed_by_personID'] );
+  // Naming a different actor in the session variable changes nothing: the procedure resolves it
+  $rt->query( 'SET @US3_ACTOR_ID = 106' );
+  assert_eq( config_code( 'OK' ), acct_update( $rt, $t, 102, array( 'userlevel' => 3 ) ) );
+  $a = audit_rows( 102 );
+  assert_eq( 101, (int) $a[ count( $a ) - 1 ]['changed_by_personID'] );
+}
+
+function test_signing_in_checks_the_credential_in_the_database()
+{
+  acct_fixture();
+  $rt = runtime_db();
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  $root->query( "UPDATE people SET password = MD5( 'pw-one' ), email = 'one101@example.org', authenticatePAM = 0 WHERE personID = 101" );
+  $root->query( "UPDATE people SET authenticatePAM = 1, email = 'pam103@example.org' WHERE personID = 103" );
+  $ok = config_code( 'OK' );
+  $no = config_code( 'NOTPERMITTED' );
+  $tok = bin2hex( random_bytes( 24 ) );
+  $md5 = md5( 'pw-one' );
+
+  assert_eq( $no, (int) multi( $rt, "CALL account_session_open( '$tok', 'one101@example.org', '" . md5( 'wrong' ) . "' )" )[0][0]['status'], 'wrong password' );
+  assert_eq( $no, (int) multi( $rt, "CALL account_session_open( 'short', 'one101@example.org', '$md5' )" )[0][0]['status'], 'short token' );
+  assert_eq( $no, (int) multi( $rt, "CALL account_session_open( '$tok', 'one101@example.org', '' )" )[0][0]['status'], 'empty password' );
+  assert_eq( $no, acct_update( $rt, $tok, 102, array( 'phone' => '9' ) ), 'no session was made' );
+
+  $r = multi( $rt, "CALL account_session_open( '$tok', 'one101@example.org', '$md5' )" );
+  assert_eq( $ok, (int) $r[0][0]['status'] );
+  assert_eq( 101, (int) $r[0][0]['personID'] );
+  assert_eq( $ok, acct_update( $rt, $tok, 102, array( 'phone' => '9' ) ), 'the new session acts as person 101' );
+
+  // A PAM account cannot sign in with a stored password, and the PAM path refuses a non-PAM account
+  assert_eq( $no, (int) multi( $rt, "CALL account_session_open( '" . bin2hex( random_bytes( 24 ) ) . "', 'pam103@example.org', '" . md5( 'x' ) . "' )" )[0][0]['status'], 'PAM account by password' );
+  assert_eq( $no, (int) multi( $rt, "CALL account_session_open_pam( '" . bin2hex( random_bytes( 24 ) ) . "', 101 )" )[0][0]['status'], 'PAM path for a non-PAM account' );
+  $pamtok = bin2hex( random_bytes( 24 ) );
+  assert_eq( $ok, (int) multi( $rt, "CALL account_session_open_pam( '$pamtok', 103 )" )[0][0]['status'] );
+  $root->query( 'UPDATE people SET account_enabled = 0 WHERE personID = 103' );
+  assert_eq( $no, (int) multi( $rt, "CALL account_session_open_pam( '" . bin2hex( random_bytes( 24 ) ) . "', 103 )" )[0][0]['status'], 'disabled PAM account' );
+  $root->close();
+}
+
+function test_passwords_change_only_through_procedures()
+{
+  acct_fixture();
+  $rt = runtime_db();
+  $ok = config_code( 'OK' );
+  $no = config_code( 'NOTPERMITTED' );
+  $err = try_sql( $rt, "UPDATE people SET password = MD5( 'owned' ) WHERE personID = 105" );
+  assert_true( $err !== null && preg_match( '/denied/i', $err ), 'direct password write refused' );
+
+  $t = token_for( 103 );
+  assert_eq( $ok, (int) multi( $rt, "CALL account_set_password( '$t', '" . md5( 'mine' ) . "' )" )[0][0]['status'] );
+  assert_eq( md5( 'mine' ), acct_row( 103 )['password'] );
+  assert_eq( 1, count( array_filter( audit_rows( 103 ), function ( $r ) { return $r['action'] === 'UPDATE' && (int) $r['changed_by_personID'] === 103; } ) ), 'audited with the person' );
+  assert_eq( $no, (int) multi( $rt, "CALL account_set_password( 'nothing-nothing-nothing-nothing-nothing', '" . md5( 'x' ) . "' )" )[0][0]['status'], 'no sign-in' );
+  assert_eq( $no, (int) multi( $rt, "CALL account_set_password( '$t', '' )" )[0][0]['status'], 'empty' );
+  assert_eq( md5( 'mine' ), acct_row( 103 )['password'] );
+
+  // The forgotten-password page: an activated account by its address
+  $email = acct_row( 104 )['email'];
+  assert_eq( $ok, (int) multi( $rt, "CALL account_reset_password( '$email', '" . md5( 'reset' ) . "' )" )[0][0]['status'] );
+  assert_eq( md5( 'reset' ), acct_row( 104 )['password'] );
+  assert_eq( 'password reset by email', audit_rows( 104 )[0]['notes'] );
+  assert_eq( $no, (int) multi( $rt, "CALL account_reset_password( 'nobody@example.org', '" . md5( 'x' ) . "' )" )[0][0]['status'] );
 }

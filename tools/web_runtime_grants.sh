@@ -4,8 +4,9 @@
 #
 # The account may read and write every table of the instance database, except that it
 #   - cannot insert, delete or change the authority columns of people (role, status, activation,
-#     reviewer role, cluster authorizations, PAM identity, GUID): the account_* procedures do that,
-#     after checking the signed-in person's authority;
+#     reviewer role, cluster authorizations, PAM identity, GUID) or the password: the account_* procedures do
+#     that, after checking the signed-in person's authority;
+#   - has no privilege on account_session, which holds the sign-in tokens;
 #   - can only read and add rows to people_audit, never change or remove them;
 #   - can add collaborator rows to permits but not instrument rows (the account_update procedure does).
 # It holds no DDL privilege and no privilege on other databases. EXECUTE covers the procedures.
@@ -19,7 +20,9 @@ for t in $TABLES; do
   case "$t" in
     people)
       echo "GRANT SELECT ON \`$DB\`.\`people\` TO $ACCT;"
-      echo "GRANT UPDATE (fname, lname, address, city, state, zip, country, phone, organization, email, password, lastLogin) ON \`$DB\`.\`people\` TO $ACCT;" ;;
+      echo "GRANT UPDATE (fname, lname, address, city, state, zip, country, phone, organization, email, lastLogin) ON \`$DB\`.\`people\` TO $ACCT;" ;;
+    account_session)
+      ;;   # reached only through the account_session_* and account_* procedures
     people_audit)
       echo "GRANT SELECT, INSERT ON \`$DB\`.\`people_audit\` TO $ACCT;" ;;
     permits)

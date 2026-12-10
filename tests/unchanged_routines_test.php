@@ -33,7 +33,7 @@ function changed_routines()
     'delete_report_rows', 'delete_report', 'delete_rawData', 'update_instrument_select_by_id',
     'verify_owner_permission', 'new_report', 'new_project2', 'new_protocol',
     'new_gmp_review_record', 'update_gmp_review_record_by_admin', 'update_gmp_review_record_by_esigner',
-    'update_person', 'new_person', 'us3_people_authorize', 'us3_people_audit', 'account_update', 'account_create', 'account_delete', 'account_register', 'account_activate',
+    'update_person', 'new_person', 'us3_people_authorize', 'us3_people_audit', 'account_update', 'account_create', 'account_delete', 'account_register', 'account_activate', 'account_session_open', 'account_session_open_pam', 'account_session_close', 'account_set_password', 'account_reset_password', 'us3_session_actor',
     // Permission checks that take the caller from p_personGUID, which this branch builds on
     'delete_person', 'verify_analyte_permission', 'verify_buffer_permission', 'verify_experiment_permission',
     'verify_model_permission', 'verify_mrecs_permission', 'verify_noise_permission', 'verify_project_permission',

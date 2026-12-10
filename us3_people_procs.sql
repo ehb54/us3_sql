@@ -805,7 +805,7 @@ END$$
 -- Instrument permits are authority over scientific equipment, so their change follows the same
 -- rule as the other authority fields.
 DROP PROCEDURE IF EXISTS account_update$$
-CREATE PROCEDURE account_update( p_actor        INT,
+CREATE PROCEDURE account_update( p_token        VARCHAR(128),
                                  p_target       INT,
                                  p_lname        VARCHAR(30),
                                  p_fname        VARCHAR(30),
@@ -830,7 +830,8 @@ CREATE PROCEDURE account_update( p_actor        INT,
                                  p_instruments  VARCHAR(2000) )
   MODIFIES SQL DATA
 
-BEGIN
+account_update: BEGIN
+  DECLARE l_actor INT DEFAULT NULL;
   DECLARE l_status    INT DEFAULT 0;
   DECLARE l_old_level INT DEFAULT NULL;
   DECLARE l_rest      VARCHAR(2000);
@@ -848,6 +849,11 @@ BEGIN
   DECLARE CONTINUE HANDLER FOR 1062 SET duplicate_key = 1;
 
   CALL config();
+  SET l_actor = us3_session_actor( p_token );
+  IF ( l_actor IS NULL ) THEN
+    SELECT @NOTPERMITTED AS status;
+    LEAVE account_update;
+  END IF;
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
@@ -859,7 +865,7 @@ BEGIN
   IF ( l_old_level IS NULL ) THEN
     SET missing = 1;
   ELSE
-    SET @US3_ACTOR_ID = p_actor;
+    SET @US3_ACTOR_ID = l_actor;
 
     -- Work out the permit change first, so a refusal leaves the account untouched
     IF ( p_instruments IS NOT NULL ) THEN
@@ -893,7 +899,7 @@ BEGIN
 
       IF ( l_changed = 1 ) THEN
         -- Instrument permits are authority fields: a person never changes their own, a Data manager changes none
-        CALL us3_people_authorize( 'UPDATE', p_actor, p_target, l_old_level, l_old_level, 0, 0, 0, 0, 0, 1 );
+        CALL us3_people_authorize( 'UPDATE', l_actor, p_target, l_old_level, l_old_level, 0, 0, 0, 0, 0, 1 );
       END IF;
     END IF;
 
@@ -953,7 +959,7 @@ END$$
 -- Creates a registered user (level 1) the administrator has already vetted: activated, with an unusable
 -- password until the person sets one. Returns the status and the new personID.
 DROP PROCEDURE IF EXISTS account_create$$
-CREATE PROCEDURE account_create( p_actor        INT,
+CREATE PROCEDURE account_create( p_token        VARCHAR(128),
                                  p_lname        VARCHAR(30),
                                  p_fname        VARCHAR(30),
                                  p_organization VARCHAR(45),
@@ -971,7 +977,8 @@ CREATE PROCEDURE account_create( p_actor        INT,
                                  p_auth_pam     TINYINT )
   MODIFIES SQL DATA
 
-BEGIN
+account_create: BEGIN
+  DECLARE l_actor INT DEFAULT NULL;
   DECLARE l_status INT DEFAULT 0;
   DECLARE l_id     INT DEFAULT 0;
   DECLARE refused  TINYINT DEFAULT 0;
@@ -981,7 +988,12 @@ BEGIN
   DECLARE CONTINUE HANDLER FOR 1062 SET duplicate_key = 1;
 
   CALL config();
-  SET @US3_ACTOR_ID = p_actor;
+  SET l_actor = us3_session_actor( p_token );
+  IF ( l_actor IS NULL ) THEN
+    SELECT @NOTPERMITTED AS status, 0 AS personID;
+    LEAVE account_create;
+  END IF;
+  SET @US3_ACTOR_ID = l_actor;
 
   INSERT INTO people SET
          lname           = p_lname,
@@ -1015,12 +1027,13 @@ END$$
 
 -- Deletes one account unless its email is in the colon-separated protected list
 DROP PROCEDURE IF EXISTS account_delete$$
-CREATE PROCEDURE account_delete( p_actor     INT,
+CREATE PROCEDURE account_delete( p_token     VARCHAR(128),
                                  p_target    INT,
                                  p_protected VARCHAR(2000) )
   MODIFIES SQL DATA
 
-BEGIN
+account_delete: BEGIN
+  DECLARE l_actor INT DEFAULT NULL;
   DECLARE l_status  INT DEFAULT 0;
   DECLARE l_email   VARCHAR(63) DEFAULT NULL;
   DECLARE l_deleted INT DEFAULT 0;
@@ -1029,6 +1042,11 @@ BEGIN
   DECLARE CONTINUE HANDLER FOR SQLSTATE '45000' SET refused = 1;
 
   CALL config();
+  SET l_actor = us3_session_actor( p_token );
+  IF ( l_actor IS NULL ) THEN
+    SELECT @NOTPERMITTED AS status;
+    LEAVE account_delete;
+  END IF;
   SELECT email INTO l_email FROM people WHERE personID = p_target;
 
   IF ( l_email IS NULL ) THEN
@@ -1036,13 +1054,169 @@ BEGIN
   ELSEIF ( p_protected IS NOT NULL AND FIND_IN_SET( l_email, REPLACE( p_protected, ':', ',' ) ) > 0 ) THEN
     SET l_status = @NOTPERMITTED;
   ELSE
-    SET @US3_ACTOR_ID = p_actor;
+    SET @US3_ACTOR_ID = l_actor;
     DELETE FROM people WHERE personID = p_target;
     SET l_deleted = ROW_COUNT();
     SET @US3_ACTOR_ID = NULL;
     SET l_status = IF( refused = 1, @NOTPERMITTED, IF( l_deleted = 1, @OK, @NO_PERSON ) );
   END IF;
   SELECT l_status AS status;
+END$$
+
+
+-- Sign-in tokens. The web tier makes a random token when a person signs in and keeps it in the PHP
+-- session; the database keeps only its SHA-256. An account_* procedure that changes accounts takes the
+-- token and acts as the person it belongs to: a request that cannot show a live token for a person
+-- cannot act as that person, whatever ID it names. The web account has no privilege on the table.
+
+DROP FUNCTION IF EXISTS us3_session_actor$$
+CREATE FUNCTION us3_session_actor( p_token VARCHAR(128) )
+  RETURNS INT
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_id INT DEFAULT NULL;
+  DECLARE CONTINUE HANDLER FOR NOT FOUND SET l_id = NULL;
+
+  IF ( p_token IS NULL OR CHAR_LENGTH( p_token ) < 32 ) THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT s.personID INTO l_id
+  FROM   account_session s
+  JOIN   people p ON p.personID = s.personID
+  WHERE  s.tokenHash = SHA2( p_token, 256 )
+    AND  s.expires_at_utc > UTC_TIMESTAMP()
+    AND  p.activated = 1
+    AND  p.account_enabled = 1;
+
+  RETURN l_id;
+END$$
+
+-- Opens a sign-in for an account with its own password. The database checks the password hash itself,
+-- the same comparison the login page makes; the token is the caller's own random value (32 or more
+-- characters). Returns the status and the person.
+DROP PROCEDURE IF EXISTS account_session_open$$
+CREATE PROCEDURE account_session_open( p_token    VARCHAR(128),
+                                       p_email    VARCHAR(63),
+                                       p_password VARCHAR(80) )
+  MODIFIES SQL DATA
+
+BEGIN
+  DECLARE l_id INT DEFAULT NULL;
+  DECLARE CONTINUE HANDLER FOR NOT FOUND SET l_id = NULL;
+
+  CALL config();
+  IF ( p_token IS NULL OR CHAR_LENGTH( p_token ) < 32 OR p_password IS NULL OR p_password = '' ) THEN
+    SELECT @NOTPERMITTED AS status, 0 AS personID;
+  ELSE
+    SELECT personID INTO l_id
+    FROM   people
+    WHERE  email = p_email AND password = p_password AND authenticatePAM = 0
+      AND  activated = 1 AND account_enabled = 1;
+
+    IF ( l_id IS NULL ) THEN
+      SELECT @NOTPERMITTED AS status, 0 AS personID;
+    ELSE
+      DELETE FROM account_session WHERE expires_at_utc <= UTC_TIMESTAMP();
+      INSERT INTO account_session ( tokenHash, personID, created_at_utc, expires_at_utc )
+      VALUES ( SHA2( p_token, 256 ), l_id, UTC_TIMESTAMP(), UTC_TIMESTAMP() + INTERVAL 12 HOUR );
+      SELECT @OK AS status, l_id AS personID;
+    END IF;
+  END IF;
+END$$
+
+-- Opens a sign-in for an account the web tier has just authenticated through PAM. The database cannot
+-- check a PAM credential, so this trusts the web tier, but only for accounts that are set to PAM.
+DROP PROCEDURE IF EXISTS account_session_open_pam$$
+CREATE PROCEDURE account_session_open_pam( p_token    VARCHAR(128),
+                                           p_personID INT )
+  MODIFIES SQL DATA
+
+BEGIN
+  DECLARE l_id INT DEFAULT NULL;
+  DECLARE CONTINUE HANDLER FOR NOT FOUND SET l_id = NULL;
+
+  CALL config();
+  IF ( p_token IS NULL OR CHAR_LENGTH( p_token ) < 32 ) THEN
+    SELECT @NOTPERMITTED AS status, 0 AS personID;
+  ELSE
+    SELECT personID INTO l_id
+    FROM   people
+    WHERE  personID = p_personID AND authenticatePAM = 1 AND activated = 1 AND account_enabled = 1;
+
+    IF ( l_id IS NULL ) THEN
+      SELECT @NOTPERMITTED AS status, 0 AS personID;
+    ELSE
+      DELETE FROM account_session WHERE expires_at_utc <= UTC_TIMESTAMP();
+      INSERT INTO account_session ( tokenHash, personID, created_at_utc, expires_at_utc )
+      VALUES ( SHA2( p_token, 256 ), l_id, UTC_TIMESTAMP(), UTC_TIMESTAMP() + INTERVAL 12 HOUR );
+      SELECT @OK AS status, l_id AS personID;
+    END IF;
+  END IF;
+END$$
+
+DROP PROCEDURE IF EXISTS account_session_close$$
+CREATE PROCEDURE account_session_close( p_token VARCHAR(128) )
+  MODIFIES SQL DATA
+
+BEGIN
+  CALL config();
+  DELETE FROM account_session WHERE tokenHash = SHA2( p_token, 256 );
+  SELECT @OK AS status;
+END$$
+
+-- A person changes their own password. The value is the hash the login page compares.
+DROP PROCEDURE IF EXISTS account_set_password$$
+CREATE PROCEDURE account_set_password( p_token    VARCHAR(128),
+                                       p_password VARCHAR(80) )
+  MODIFIES SQL DATA
+
+BEGIN
+  DECLARE l_actor INT DEFAULT NULL;
+  DECLARE l_email VARCHAR(63) DEFAULT NULL;
+  DECLARE l_name  VARCHAR(80) DEFAULT NULL;
+  DECLARE CONTINUE HANDLER FOR NOT FOUND SET l_email = NULL;
+
+  CALL config();
+  SET l_actor = us3_session_actor( p_token );
+  IF ( l_actor IS NULL OR p_password IS NULL OR p_password = '' ) THEN
+    SELECT @NOTPERMITTED AS status;
+  ELSE
+    SELECT email, TRIM( CONCAT( COALESCE( fname, '' ), ' ', COALESCE( lname, '' ) ) ) INTO l_email, l_name
+    FROM   people WHERE personID = l_actor;
+    UPDATE people SET password = p_password WHERE personID = l_actor;
+    SET @US3_ACTOR_ID = l_actor;
+    CALL us3_people_audit( l_actor, l_email, l_name, 'UPDATE', NULL, NULL );
+    SET @US3_ACTOR_ID = NULL;
+    SELECT @OK AS status;
+  END IF;
+END$$
+
+-- The forgotten-password page sets a new password for an activated account by its email address,
+-- and mails the new value to that address. There is no sign-in to name, so the audit row says so.
+DROP PROCEDURE IF EXISTS account_reset_password$$
+CREATE PROCEDURE account_reset_password( p_email    VARCHAR(63),
+                                         p_password VARCHAR(80) )
+  MODIFIES SQL DATA
+
+BEGIN
+  DECLARE l_id   INT DEFAULT NULL;
+  DECLARE l_name VARCHAR(80) DEFAULT NULL;
+  DECLARE CONTINUE HANDLER FOR NOT FOUND SET l_id = NULL;
+
+  CALL config();
+  SELECT personID, TRIM( CONCAT( COALESCE( fname, '' ), ' ', COALESCE( lname, '' ) ) ) INTO l_id, l_name
+  FROM   people WHERE email = p_email AND activated = 1;
+
+  IF ( l_id IS NULL OR p_password IS NULL OR p_password = '' ) THEN
+    SELECT @NOTPERMITTED AS status;
+  ELSE
+    UPDATE people SET password = p_password WHERE personID = l_id;
+    INSERT INTO people_audit ( personID, user_email, user_name, action, notes, created_at, created_at_utc )
+    VALUES ( l_id, p_email, l_name, 'UPDATE', 'password reset by email', UTC_TIMESTAMP(), 1 );
+    SELECT @OK AS status;
+  END IF;
 END$$
 
 -- Self-registration: a registered user (level 1) who must still activate by the emailed code
