@@ -33,6 +33,24 @@ BEGIN
   RETURN 300;
 END$$
 
+-- The server's real UTC time.  UTC_TIMESTAMP() follows a caller's SET timestamp and
+-- SYSDATE() follows the caller's time_zone, so read SYSDATE() with the zone pinned to
+-- UTC and put the caller's zone back.
+DROP FUNCTION IF EXISTS claim_clock_utc$$
+CREATE FUNCTION claim_clock_utc()
+  RETURNS DATETIME
+  NOT DETERMINISTIC NO SQL
+BEGIN
+  DECLARE l_zone VARCHAR(64) DEFAULT @@session.time_zone;
+  DECLARE l_now  DATETIME;
+
+  SET @@session.time_zone = '+00:00';
+  SET l_now = SYSDATE();
+  SET @@session.time_zone = l_zone;
+
+  RETURN l_now;
+END$$
+
 DROP FUNCTION IF EXISTS claim_stage_valid$$
 CREATE FUNCTION claim_stage_valid( p_stage VARCHAR(32) )
   RETURNS TINYINT
@@ -65,7 +83,7 @@ CREATE FUNCTION claim_is_expired( p_value TEXT )
   RETURNS TINYINT
   NOT DETERMINISTIC NO SQL
 BEGIN
-  RETURN CAST( JSON_UNQUOTE( JSON_EXTRACT( p_value, '$.expires' ) ) AS DATETIME ) <= UTC_TIMESTAMP();
+  RETURN CAST( JSON_UNQUOTE( JSON_EXTRACT( p_value, '$.expires' ) ) AS DATETIME ) <= claim_clock_utc();
 END$$
 
 DROP FUNCTION IF EXISTS claim_owner$$
@@ -160,6 +178,7 @@ BEGIN
   DECLARE l_value  TEXT;
   DECLARE l_found  TINYINT DEFAULT 0;
   DECLARE l_holder TEXT    DEFAULT NULL;
+  DECLARE l_clock  DATETIME;
   DECLARE l_now    VARCHAR(19);
   DECLARE l_exp    VARCHAR(19);
   DECLARE l_person INT;
@@ -200,8 +219,9 @@ BEGIN
       SET @US3_LAST_ERROR = CONCAT( 'MySQL: no ', p_stage, ' stage row for ', p_key );
 
     ELSE
-      SET l_now    = DATE_FORMAT( UTC_TIMESTAMP(), '%Y-%m-%d %H:%i:%s' );
-      SET l_exp    = DATE_FORMAT( UTC_TIMESTAMP() + INTERVAL claim_lifetime_seconds() SECOND,
+      SET l_clock  = claim_clock_utc();
+      SET l_now    = DATE_FORMAT( l_clock, '%Y-%m-%d %H:%i:%s' );
+      SET l_exp    = DATE_FORMAT( l_clock + INTERVAL claim_lifetime_seconds() SECOND,
                                   '%Y-%m-%d %H:%i:%s' );
       SET l_person = NULLIF( COALESCE( @US3_ACTING_ID, @US3_ID ), 0 );
 
