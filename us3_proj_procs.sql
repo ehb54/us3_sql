@@ -31,11 +31,14 @@ BEGIN
   FROM   project
   WHERE  projectID = p_projectID;
 
+  -- Take the caller from p_personGUID, which verify_user checks below.
+  --  @US3_ID is not set yet, and the session could have set it to anything
   SELECT COUNT(*)
   INTO   count_permissions
   FROM   projectPerson
   WHERE  projectID = p_projectID
-  AND    personID = @US3_ID;
+  AND    personID = ( SELECT personID FROM people
+                      WHERE  personGUID = p_personGUID );
 
   IF ( count_projects = 0 ) THEN
     SET @US3_LAST_ERRNO = @NO_PROJECT;
@@ -224,7 +227,8 @@ BEGIN
   SET @LAST_INSERT_ID = 0;
  
   IF ( ( verify_user( p_personGUID, p_password ) = @OK               )   &&
-       ( check_GUID( p_personGUID, p_password, p_projectGUID ) = @OK ) ) THEN
+       ( check_GUID( p_personGUID, p_password, p_projectGUID ) = @OK )   &&
+       ( verify_owner_permission( p_personGUID, p_password, p_ownerID, NULL ) = @OK ) ) THEN
     INSERT INTO project SET
       projectGUID      = p_projectGUID,
       goals            = p_goals,

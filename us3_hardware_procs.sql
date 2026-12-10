@@ -1443,6 +1443,40 @@ BEGIN
 END$$
 
 -- UPDATEs an existing instrument: set unselected
+-- Makes one instrument its lab's selected instrument, in one statement.
+-- update_instrument_set_selected and _unselected match on the unindexed name.
+DROP PROCEDURE IF EXISTS update_instrument_select_by_id$$
+CREATE PROCEDURE update_instrument_select_by_id ( p_personGUID   CHAR(36),
+                                                  p_password     VARCHAR(80),
+                                                  p_instrumentID INT )
+  MODIFIES SQL DATA
+
+BEGIN
+  DECLARE l_labID INT DEFAULT NULL;
+
+  CALL config();
+  SET @US3_LAST_ERRNO = @OK;
+  SET @US3_LAST_ERROR = '';
+
+  IF ( verify_userlevel( p_personGUID, p_password, @US3_ADMIN ) = @OK ) THEN
+    SELECT labID INTO l_labID FROM instrument WHERE instrumentID = p_instrumentID;
+
+    IF ( l_labID IS NULL ) THEN
+      SET @US3_LAST_ERRNO = @NOROWS;
+      SET @US3_LAST_ERROR = 'MySQL: no instrument with that ID exists';
+
+    ELSE
+      UPDATE instrument SET selected = ( instrumentID = p_instrumentID )
+      WHERE  labID = l_labID;
+
+    END IF;
+
+  END IF;
+
+  SELECT @US3_LAST_ERRNO AS status;
+
+END$$
+
 DROP PROCEDURE IF EXISTS update_instrument_set_unselected$$
 CREATE PROCEDURE update_instrument_set_unselected ( p_personGUID    CHAR(36),
                                      p_password      VARCHAR(80),
