@@ -956,6 +956,7 @@ CREATE PROCEDURE delete_HPCRequest ( p_personGUID   CHAR(36),
 BEGIN
   DECLARE l_investigatorGUID CHAR(36);
   DECLARE l_method           ENUM('2DSA','2DSA_MW','GA','GA_MW','GA_SC','DMGA','PCSA');
+  DECLARE l_allowed          TINYINT DEFAULT 0;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -977,6 +978,17 @@ BEGIN
   IF ( ( verify_userlevel( p_personGUID, p_password, @US3_ADMIN ) = @OK ) ||
        ( ( verify_user( p_personGUID, p_password ) = @OK ) &&
          ( l_investigatorGUID = p_personGUID )           )              ) THEN
+    SET l_allowed = 1;
+  END IF;
+
+  -- A request the dispatcher has not finished with is kept
+  IF ( l_allowed = 1 AND EXISTS ( SELECT 1 FROM dispatch_request
+                                  WHERE  HPCAnalysisRequestID = p_requestID
+                                  AND    state NOT IN ( 'CLOSED', 'FAILED', 'EXPIRED', 'CANCELLED' ) ) ) THEN
+    SET l_allowed = 0;
+  END IF;
+
+  IF ( l_allowed = 1 ) THEN
   
     -- Make sure records match if they have related tables or not
     -- Have to do it in a couple of stages because of the constraints
@@ -1046,10 +1058,8 @@ BEGIN
     DELETE FROM HPCAnalysisRequest
     WHERE       HPCAnalysisRequestID = p_requestID;
 
-  ELSEIF ( ( verify_userlevel( p_personGUID, p_password, @US3_ADMIN ) != @OK ) &&
-           ( ( verify_user( p_personGUID, p_password ) != @OK ) ||
-             ( l_investigatorGUID = p_personGUID )           )              ) THEN
-    
+  ELSE
+
     SET @US3_LAST_ERRNO = @NOTPERMITTED;
     SET @US3_LAST_ERROR = 'MySQL: you do not have permission to delete this analysis';
 

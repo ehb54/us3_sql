@@ -40,6 +40,8 @@ function changed_routines()
     'delete_person', 'verify_analyte_permission', 'verify_buffer_permission', 'verify_experiment_permission',
     'verify_model_permission', 'verify_mrecs_permission', 'verify_noise_permission', 'verify_project_permission',
     'verify_protocol_permission', 'verify_report_permission', 'verify_solution_permission',
+    // Slice 3: HPC and dispatch
+    'us3_person_authority', 'dispatch_person_authority', 'us3_job_participant', 'job_cancel_decision', 'job_view_scope', 'job_submit_authorize', 'account_effective_level', 'delete_HPCRequest',
   );
 }
 
