@@ -1209,12 +1209,11 @@ function test_s1_invalid_requests_are_refused_without_a_write()
     'create without a buffer'     => array( null, $mut( $create, function ( &$b ) { $b['constituents'] = (object) array(); } ) ),
     'amount not text'             => array( null, $mut( $create, function ( &$b ) { $b['constituents'] = (object) array( 'buffer_guid' => s1_ids()['B1'], 'upsert' => array( array( 'analyte_guid' => s1_ids()['A1'], 'amount' => 0.5 ) ) ); } ) ),
     'amount not decimal'          => array( null, $mut( $create, function ( &$b ) { $b['constituents'] = (object) array( 'buffer_guid' => s1_ids()['B1'], 'upsert' => array( array( 'analyte_guid' => s1_ids()['A1'], 'amount' => '0x10' ) ) ); } ) ),
-    'amount zero'                 => array( null, $mut( $create, function ( &$b ) { $b['constituents'] = (object) array( 'buffer_guid' => s1_ids()['B1'], 'upsert' => array( array( 'analyte_guid' => s1_ids()['A1'], 'amount' => '0' ) ) ); } ) ),
     'amount negative'             => array( null, $mut( $create, function ( &$b ) { $b['constituents'] = (object) array( 'buffer_guid' => s1_ids()['B1'], 'upsert' => array( array( 'analyte_guid' => s1_ids()['A1'], 'amount' => '-1' ) ) ); } ) ),
     'amount out of range'         => array( null, $mut( $create, function ( &$b ) { $b['constituents'] = (object) array( 'buffer_guid' => s1_ids()['B1'], 'upsert' => array( array( 'analyte_guid' => s1_ids()['A1'], 'amount' => '1e99' ) ) ); } ) ),
     'description empty'           => array( null, $mut( $create, function ( &$b ) { $b['fields'] = (object) array( 'description' => '  ', 'common_vbar20' => 0.7, 'storage_temp' => 4, 'notes' => 'n' ); } ) ),
     'description too long'        => array( null, $mut( $create, function ( &$b ) { $b['fields'] = (object) array( 'description' => str_repeat( 'x', 81 ), 'common_vbar20' => 0.7, 'storage_temp' => 4, 'notes' => 'n' ); } ) ),
-    'vbar out of range'           => array( null, $mut( $create, function ( &$b ) { $b['fields'] = (object) array( 'description' => 'x', 'common_vbar20' => 11, 'storage_temp' => 4, 'notes' => 'n' ); } ) ),
+    'vbar negative'               => array( null, $mut( $create, function ( &$b ) { $b['fields'] = (object) array( 'description' => 'x', 'common_vbar20' => -0.1, 'storage_temp' => 4, 'notes' => 'n' ); } ) ),
     'vbar as text'                => array( null, $mut( $create, function ( &$b ) { $b['fields'] = (object) array( 'description' => 'x', 'common_vbar20' => '0.7', 'storage_temp' => 4, 'notes' => 'n' ); } ) ),
     'bad intent'                  => array( null, $mut( $create, function ( &$b ) { $b['intent'] = 'update'; } ) ),
     'bad GUID'                    => array( null, $mut( $create, function ( &$b ) { $b['solution_guid'] = 'not-a-guid'; } ) ),
@@ -1252,4 +1251,139 @@ function test_s1_invalid_requests_are_refused_without_a_write()
     assert_eq( $c[2], s1_save( $db, 'alice', uuid(), $c[0], $c[1] )['outcome'], $label );
     assert_eq( $before, s1_state(), "$label: durable state unchanged" );
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Zero amounts: the desktop amount control starts at 0 and saves it as entered
+// ---------------------------------------------------------------------------------------------
+
+function test_s1_a_zero_amount_is_kept_next_to_a_positive_one()
+{
+  s1_seed();
+  $db   = s1_connect();
+  $ids  = s1_ids();
+  $guid = uuid();
+  $row  = s1_save( $db, 'alice', uuid(), null, s1_create_body( $guid, array( 'constituents' => (object) array( 'buffer_guid' => $ids['B1'],
+            'upsert' => array( array( 'analyte_guid' => $ids['A1'], 'amount' => '0' ), array( 'analyte_guid' => $ids['A2'], 'amount' => '0.5' ) ) ) ) ) );
+  assert_eq( 'SAVED', $row['outcome'], 'zero and positive amounts save' );
+  $s = s1_solution( $guid );
+  assert_eq( array( 0.0, s1_float( '0.5' ) ), array_map( function ( $a ) { return (float) $a['amount_exact']; }, $s['analytes'] ), 'both stored' );
+  // Editing the zero amount to a positive one, and back, round-trips
+  $e = s1_save( $db, 'alice', uuid(), $row['revision'], s1_edit_body( $guid, array(), array( 'upsert' => array( array( 'analyte_guid' => $ids['A2'], 'amount' => '0' ) ) ) ) );
+  assert_eq( 'SAVED', $e['outcome'], 'positive to zero' );
+  assert_eq( array( 0.0, 0.0 ), array_map( function ( $a ) { return (float) $a['amount_exact']; }, s1_solution( $guid )['analytes'] ), 'stored zeros' );
+}
+
+// ---------------------------------------------------------------------------------------------
+// The retry digest covers every entry, whatever the session's group_concat_max_len
+// ---------------------------------------------------------------------------------------------
+
+function test_s1_the_request_digest_does_not_depend_on_group_concat_max_len()
+{
+  s1_seed();
+  $f = s1_connect( 'fixture' );
+  $ids = s1_ids();
+  // Many analytes, so a short group_concat limit would cut the sorted list
+  $up = array();
+  for ( $i = 10; $i < 40; $i++ )
+  {
+    $g = sprintf( '00000000-0000-4000-8000-0000000a%04d', $i );
+    $f->query( "INSERT INTO analyte ( analyteID, analyteGUID, description ) VALUES ( $i, '$g', 'x$i' )" );
+    $f->query( "INSERT INTO analytePerson ( analyteID, personID ) VALUES ( $i, 2 )" );
+    $up[] = array( 'analyte_guid' => $g, 'amount' => '1' );
+  }
+  $db = s1_connect();
+  $db->query( 'SET SESSION group_concat_max_len = 100' );
+  $key  = uuid();
+  $guid = uuid();
+  $mk   = function ( $list ) use ( $guid, $ids ) { return s1_create_body( $guid, array( 'constituents' => (object) array( 'buffer_guid' => $ids['B1'], 'upsert' => $list ) ) ); };
+  $body = $mk( $up );
+  $one  = s1_save( $db, 'alice', $key, null, $body );
+  assert_eq( 'SAVED', $one['outcome'], 'save' );
+  $state = s1_state();
+
+  // Change only the last entry of the sorted list
+  $l2 = $up; $l2[29]['amount'] = '2';
+  assert_eq( 'KEY_CONFLICT', s1_save( $db, 'alice', $key, null, $mk( $l2 ) )['outcome'], 'a change in the last upsert entry is a conflict' );
+  $l3 = $up; $l3[0]['amount'] = '2';
+  assert_eq( 'KEY_CONFLICT', s1_save( $db, 'alice', $key, null, $mk( $l3 ) )['outcome'], 'a change in the first entry is a conflict' );
+  $again = s1_save( $db, 'alice', $key, null, $body );
+  assert_eq( 'REPLAYED', $again['outcome'], 'the original request still replays' );
+  assert_eq( array( $one['solution_id'], $one['revision'] ), array( $again['solution_id'], $again['revision'] ), 'original receipt' );
+  assert_eq( $state, s1_state(), 'stored state unchanged by the conflicts' );
+
+  // The same for the remove list of an edit
+  $rm = array_map( function ( $a ) { return $a['analyte_guid']; }, $up );
+  $ekey  = uuid();
+  $edit  = s1_edit_body( $guid, array(), array( 'remove' => array_slice( $rm, 0, 29 ) ) );
+  $saved = s1_save( $db, 'alice', $ekey, $one['revision'], $edit );
+  assert_eq( 'SAVED', $saved['outcome'], 'edit removes 29' );
+  $edit2 = s1_edit_body( $guid, array(), array( 'remove' => array_slice( $rm, 0, 28 ) ) );
+  assert_eq( 'KEY_CONFLICT', s1_save( $db, 'alice', $ekey, $one['revision'], $edit2 )['outcome'], 'a shorter remove list is a conflict' );
+}
+
+// ---------------------------------------------------------------------------------------------
+// A real deadlock inside an import ends the whole transaction
+// ---------------------------------------------------------------------------------------------
+
+function test_s1_a_deadlock_in_an_import_reports_transaction_lost_and_leaves_the_connection_clean()
+{
+  $ids = s1_ids();
+  for ( $attempt = 0; $attempt < 6; $attempt++ )
+  {
+    s1_seed();
+    $a = s1_connect();               // the importer
+    $x = s1_connect( 'fixture' );    // the competing session
+    $a->query( 'SET @US3_COORDINATED = 7' );
+    $a->query( 'SET @US3_ACTING_ID = 2' );
+    $x->query( 'START TRANSACTION' );
+    // Make X the heavier transaction, so InnoDB picks the importer as the victim
+    // InnoDB counts a transaction that touched a MyISAM table as heavier; the importer has (the observation
+    // tables), so the competitor must have too for its size to decide the victim
+    $x->query( "INSERT INTO s1_obs ( conn_id, sql_login, tbl, op ) VALUES ( 0, 'competitor', 'none', 'I' )" );
+    $x->query( "UPDATE analyte SET description = CONCAT( description, 'x' ) WHERE analyteID BETWEEN 2 AND 6" );
+    for ( $i = 0; $i < 200; $i++ )
+      $x->query( "INSERT INTO lab ( labGUID, name ) VALUES ( UUID(), 'weight$i' )" );
+
+    $a->query( 'START TRANSACTION' );
+    // The save locks buffer 1, then analyte 1, then analyte 2, where it waits for X
+    s1_async( $a, s1_save_sql( $a, 'alice', uuid(), null, s1_create_body( uuid() ), 'save_solution_in_import' ) );
+    usleep( 1000000 );
+    $dead = false;
+    try
+    {
+      $x->query( 'SELECT bufferID FROM buffer WHERE bufferID = 1 FOR UPDATE' );   // closes the cycle
+    }
+    catch ( mysqli_sql_exception $e )
+    {
+      $dead = true;                  // X was the victim; try again
+    }
+    $rows = s1_reap( $a );
+    $x->query( 'ROLLBACK' );
+    if ( $dead || $rows[0]['outcome'] !== 'TRANSACTION_LOST' )
+    {
+      $why = ( $dead ? 'competitor was the victim' : 'importer outcome ' . $rows[0]['outcome'] ) . "; ";
+      $a->query( 'ROLLBACK' );
+      continue;
+    }
+    assert_eq( 'TRANSACTION_LOST', $rows[0]['outcome'], 'the importer is told its whole transaction is gone' );
+    assert_eq( 0, (int) q1( $a, 'SELECT @@in_transaction' ), 'InnoDB ended the transaction' );
+    assert_eq( 7, (int) q1( $a, 'SELECT @US3_COORDINATED' ), 'the coordination state is restored' );
+    assert_eq( 2, (int) q1( $a, 'SELECT @US3_ACTING_ID' ), 'the acting person is restored' );
+    assert_eq( null, q1( $a, 'SELECT @s1_verified_actor' ), 'the attribution mirror is cleared' );
+    assert_eq( 1213, (int) q1( $a, 'SELECT @US3_LAST_ERRNO' ), 'the original deadlock error is kept' );
+    assert_eq( 0, s1_count( 'SELECT COUNT(*) FROM operationRecord' ) + s1_count( 'SELECT COUNT(*) FROM solution WHERE solutionID > 2' ), 'nothing committed' );
+
+    // The same connection then serves another person, attributed to that person
+    $a->query( 'SET @US3_ACTING_ID = NULL' );
+    $f = s1_connect( 'fixture' );
+    $f->query( 'TRUNCATE TABLE s1_obs' );
+    $row = s1_save( $a, 'carol', uuid(), null, s1_body( 'create', uuid(), 3, array( 'description' => 'c', 'common_vbar20' => 0.7, 'storage_temp' => null, 'notes' => null ),
+                    array( 'buffer_guid' => $ids['B3'], 'upsert' => array( array( 'analyte_guid' => $ids['A4'], 'amount' => '2' ) ) ) ) );
+    assert_eq( 'SAVED', $row['outcome'], 'the next person saves on the same connection' );
+    foreach ( s1_obs() as $o )
+      assert_eq( 3, (int) $o['actor'], "{$o['tbl']} {$o['op']} carries the new person" );
+    return;
+  }
+  throw new TestFailure( 'could not make the importer the deadlock victim in 6 attempts (last: ' . ( $why ?? '?' ) . ')' );
 }

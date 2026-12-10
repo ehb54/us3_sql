@@ -31,6 +31,8 @@ DELIMITER $$
 --   CONSTITUENT_NOT_FOUND  buffer or analyte does not exist (or is ambiguous)
 --   CONSTITUENT_NOT_PERMITTED  the caller may not use the buffer or analyte
 --   WRITE_FAILED           a database error; the changes of this save were rolled back
+--   TRANSACTION_LOST       import mode only: the database ended the caller's whole transaction
+--                          (a deadlock), so the importer must restart the entire import
 DROP PROCEDURE IF EXISTS solution_save_core$$
 CREATE PROCEDURE solution_save_core( p_mode             VARCHAR(10),
                                      p_personGUID       CHAR(36),
@@ -92,29 +94,44 @@ main: BEGIN
   DECLARE f_notes_set    TINYINT DEFAULT 0;
   DECLARE f_notes        LONGTEXT CHARACTER SET utf8mb4;
   DECLARE l_intent       VARCHAR(8);
+  DECLARE l_last_g       CHAR(36);
+  DECLARE l_g            CHAR(36);
+  DECLARE l_t            VARCHAR(40);
   DECLARE l_pending      VARCHAR(32) DEFAULT NULL;
   DECLARE l_pending_msg  VARCHAR(100) DEFAULT NULL;
   DECLARE l_up_count     INT DEFAULT 0;
   DECLARE l_rm_count     INT DEFAULT 0;
 
-  -- Any database error: undo this call's writes, report it, and leave nothing open.
-  -- A caller's own transaction is rolled back only as far as this call's savepoint.
+  -- Any database error: restore the session, then undo this call's writes and report it.
+  -- A caller's own transaction is rolled back only as far as this call's savepoint. If InnoDB
+  -- already ended the whole transaction (a deadlock), the savepoint is gone: the outcome is
+  -- TRANSACTION_LOST and the importer must restart the entire import.
   DECLARE EXIT HANDLER FOR SQLEXCEPTION
   BEGIN
-    GET DIAGNOSTICS CONDITION 1 @US3_LAST_ERRNO = MYSQL_ERRNO, @US3_LAST_ERROR = MESSAGE_TEXT;
-    IF l_sp = 1 THEN
-      ROLLBACK TO SAVEPOINT s1_solution_save;
-    ELSEIF l_own = 1 THEN
-      ROLLBACK;
-    END IF;
-    DROP TEMPORARY TABLE IF EXISTS s1_up;
-    DROP TEMPORARY TABLE IF EXISTS s1_rm;
+    DECLARE l_lost  TINYINT DEFAULT 0;
+    DECLARE l_errno INT;
+    GET DIAGNOSTICS CONDITION 1 l_errno = MYSQL_ERRNO, @US3_LAST_ERROR = MESSAGE_TEXT;
+    SET @US3_LAST_ERRNO = l_errno;
     SET @US3_COORDINATED = l_prev_coord;
     SET @US3_ACTING_ID = l_prev_acting;
     SET @s1_verified_actor = NULL;
     SET @s1_stage = NULL;
-    SELECT 'WRITE_FAILED' AS outcome, NULL AS solution_id, NULL AS solution_guid,
-           NULL AS revision;
+    DROP TEMPORARY TABLE IF EXISTS s1_up;
+    DROP TEMPORARY TABLE IF EXISTS s1_rm;
+    IF l_sp = 1 THEN
+      IF l_errno = 1213 THEN
+        SET l_lost = 1;
+      ELSE
+        BEGIN
+          DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SET l_lost = 1;
+          ROLLBACK TO SAVEPOINT s1_solution_save;
+        END;
+      END IF;
+    ELSEIF l_own = 1 THEN
+      ROLLBACK;
+    END IF;
+    SELECT IF( l_lost = 1, 'TRANSACTION_LOST', 'WRITE_FAILED' ) AS outcome, NULL AS solution_id,
+           NULL AS solution_guid, NULL AS revision;
   END;
 
   CALL config();
@@ -278,8 +295,8 @@ main: BEGIN
         LEAVE body;
       END IF;
       SET f_vbar = JSON_VALUE( l_fields, '$.common_vbar20' ) + 0e0;
-      IF ( f_vbar < 0 OR f_vbar > 10 ) THEN
-        SET @US3_LAST_ERROR = 'common_vbar20 must be between 0 and 10';
+      IF ( f_vbar < 0 ) THEN
+        SET @US3_LAST_ERROR = 'common_vbar20 must not be negative';
         LEAVE body;
       END IF;
     END IF;
@@ -290,8 +307,8 @@ main: BEGIN
         SET f_temp = NULL;
       ELSEIF ( l_type IN ( 'INTEGER', 'DOUBLE' ) ) THEN
         SET l_value = JSON_VALUE( l_fields, '$.storage_temp' ) + 0e0;
-        IF ( l_value < -273.15 OR l_value > 200 ) THEN
-          SET @US3_LAST_ERROR = 'storage_temp must be between -273.15 and 200';
+        IF ( ABS( l_value ) > 3e38 ) THEN
+          SET @US3_LAST_ERROR = 'storage_temp is out of range';
           LEAVE body;
         END IF;
         SET f_temp = l_value;
@@ -381,8 +398,9 @@ main: BEGIN
         END IF;
         SET l_text  = JSON_VALUE( l_item, '$.amount' );
         SET l_value = l_text + 0e0;
-        IF ( l_value <= 0 OR l_value > 1e9 ) THEN
-          SET @US3_LAST_ERROR = CONCAT( 'upsert entry ', l_i, ' amount must be above 0 and at most 1e9' );
+        -- Zero is kept: the desktop amount control starts at 0 and saves it as entered
+        IF ( l_value < 0 OR l_value > 1e9 ) THEN
+          SET @US3_LAST_ERROR = CONCAT( 'upsert entry ', l_i, ' amount must be from 0 to 1e9' );
           LEAVE body;
         END IF;
         SET l_dup = 0;
@@ -455,12 +473,29 @@ main: BEGIN
                              IF( f_vbar_set = 1,  CONCAT( 'N', f_vbar ), '~' ),
                              IF( f_temp_set = 1,  IF( f_temp IS NULL, 'Z', CONCAT( 'N', f_temp ) ), '~' ),
                              IF( f_notes_set = 1, IF( f_notes IS NULL, 'Z', CONCAT( 'S', JSON_QUOTE( f_notes ) ) ), '~' ),
-                             COALESCE( l_buffer_guid, '~' ),
-                             COALESCE( ( SELECT GROUP_CONCAT( CONCAT( guid, '=', amount_txt ) ORDER BY guid SEPARATOR ',' )
-                                         FROM s1_up ), '' ),
-                             COALESCE( ( SELECT GROUP_CONCAT( guid ORDER BY guid SEPARATOR ',' )
-                                         FROM s1_rm ), '' ) );
+                             COALESCE( l_buffer_guid, '~' ) );
     SET l_sha = SHA2( l_canon, 256 );
+    -- The sorted lists are folded in one entry at a time, so the digest covers every entry
+    -- whatever the session's group_concat_max_len is
+    SET l_last_g = '';
+    fold_up: LOOP
+      SELECT MIN( guid ) INTO l_g FROM s1_up WHERE guid > l_last_g;
+      IF ( l_g IS NULL ) THEN
+        LEAVE fold_up;
+      END IF;
+      SELECT amount_txt INTO l_t FROM s1_up WHERE guid = l_g;
+      SET l_sha = SHA2( CONCAT( l_sha, '|U|', l_g, '=', l_t ), 256 );
+      SET l_last_g = l_g;
+    END LOOP fold_up;
+    SET l_last_g = '';
+    fold_rm: LOOP
+      SELECT MIN( guid ) INTO l_g FROM s1_rm WHERE guid > l_last_g;
+      IF ( l_g IS NULL ) THEN
+        LEAVE fold_rm;
+      END IF;
+      SET l_sha = SHA2( CONCAT( l_sha, '|R|', l_g ), 256 );
+      SET l_last_g = l_g;
+    END LOOP fold_rm;
 
     -- ---- Resolve references (re-checked under lock below) ----
     -- A refusal here is held back until the request key is claimed: a retry of a request that
