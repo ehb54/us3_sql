@@ -921,6 +921,61 @@ BEGIN
   RETURN l_status;
 END$$
 
+-- Whether every component a protocol names may be shown to the actor. The protocol names its solutions by
+-- description (protocol.solution1 and solution2); the XML is not parsed. A name resolves to the solutions
+-- an owner of the protocol holds, or to every solution of that name when no owner holds one. Each such
+-- solution, its buffer and its analytes must be owned by the actor, the investigator or an owner of the
+-- protocol (the owner's own share discloses those), or the actor must pass access_can_reuse (public buffer
+-- or an active reuse grant). A component with no owner row cannot be shown to be disclosable.
+DROP FUNCTION IF EXISTS us3_protocol_disclosure_ok$$
+CREATE FUNCTION us3_protocol_disclosure_ok( p_actor INT, p_investigatorID INT, p_protocolID INT )
+  RETURNS TINYINT
+  NOT DETERMINISTIC
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_blocked INT DEFAULT 0;
+
+  SELECT COUNT(*) INTO l_blocked
+  FROM ( SELECT 'solution' AS ctype, s.solutionID AS cid
+         FROM   solution s JOIN protocol p ON s.description IN ( p.solution1, p.solution2 )
+         WHERE  p.protocolID = p_protocolID
+           AND  ( EXISTS ( SELECT 1 FROM solutionPerson sp JOIN protocolPerson pp ON pp.personID = sp.personID
+                           WHERE  sp.solutionID = s.solutionID AND pp.protocolID = p_protocolID )
+                  OR NOT EXISTS ( SELECT 1 FROM solution s2
+                                  JOIN   solutionPerson sp2 ON sp2.solutionID = s2.solutionID
+                                  JOIN   protocolPerson pp2 ON pp2.personID = sp2.personID AND pp2.protocolID = p_protocolID
+                                  WHERE  s2.description = s.description ) )
+         UNION
+         SELECT 'buffer', sb.bufferID
+         FROM   solution s JOIN protocol p ON s.description IN ( p.solution1, p.solution2 )
+                JOIN solutionBuffer sb ON sb.solutionID = s.solutionID
+         WHERE  p.protocolID = p_protocolID
+           AND  ( EXISTS ( SELECT 1 FROM solutionPerson sp JOIN protocolPerson pp ON pp.personID = sp.personID
+                           WHERE  sp.solutionID = s.solutionID AND pp.protocolID = p_protocolID )
+                  OR NOT EXISTS ( SELECT 1 FROM solution s2
+                                  JOIN   solutionPerson sp2 ON sp2.solutionID = s2.solutionID
+                                  JOIN   protocolPerson pp2 ON pp2.personID = sp2.personID AND pp2.protocolID = p_protocolID
+                                  WHERE  s2.description = s.description ) )
+         UNION
+         SELECT 'analyte', sa.analyteID
+         FROM   solution s JOIN protocol p ON s.description IN ( p.solution1, p.solution2 )
+                JOIN solutionAnalyte sa ON sa.solutionID = s.solutionID
+         WHERE  p.protocolID = p_protocolID
+           AND  ( EXISTS ( SELECT 1 FROM solutionPerson sp JOIN protocolPerson pp ON pp.personID = sp.personID
+                           WHERE  sp.solutionID = s.solutionID AND pp.protocolID = p_protocolID )
+                  OR NOT EXISTS ( SELECT 1 FROM solution s2
+                                  JOIN   solutionPerson sp2 ON sp2.solutionID = s2.solutionID
+                                  JOIN   protocolPerson pp2 ON pp2.personID = sp2.personID AND pp2.protocolID = p_protocolID
+                                  WHERE  s2.description = s.description ) ) ) c
+  WHERE  COALESCE( us3_component_owner( c.ctype, c.cid ), 0 ) NOT IN ( p_actor, p_investigatorID )
+    AND  NOT EXISTS ( SELECT 1 FROM protocolPerson pp
+                      WHERE  pp.protocolID = p_protocolID AND pp.personID = us3_component_owner( c.ctype, c.cid ) )
+    AND  access_can_reuse( p_actor, c.ctype, c.cid ) = 0;
+
+  RETURN ( l_blocked = 0 );
+END$$
+
 -- The acceptance of a run: checks, in one transaction, that the caller may run this protocol for this
 -- investigator now, that the protocol is the one the caller reviewed (digest), and stores its content
 -- as evidence. A repeat of the same submission with the same digest returns the first result.
@@ -982,6 +1037,13 @@ access_run_accept: BEGIN
     LEAVE access_run_accept;
   END IF;
 
+  -- A shared or delegated run discloses the protocol's components to the caller: those owned by a third
+  -- party need a reuse grant or must be public. The refusal names nothing.
+  IF ( l_basis <> 'owner' AND us3_protocol_disclosure_ok( l_actor, p_investigatorID, p_protocolID ) = 0 ) THEN
+    SELECT @NOTPERMITTED AS status, 0 AS acceptID;
+    LEAVE access_run_accept;
+  END IF;
+
   -- The protocol the caller reviewed must be the one stored now
   IF ( SHA2( l_xml, 256 ) <> p_digest ) THEN
     SELECT @STATUS_CHANGED AS status, 0 AS acceptID;
@@ -1024,4 +1086,102 @@ get_accepted_run_input: BEGIN
   SELECT @OK AS status;
   SELECT acceptID, submissionID, protocolID, protocolGUID, protocol_xml, digest, accepted_by, investigatorID, basis, accepted_at_utc
   FROM   access_accepted_run WHERE acceptID = p_acceptID;
+END$$
+
+-- Whether a delegate may attach data to an experiment now: a recorded import binds the experiment to an
+-- accepted delegated run of this operator, and the delegation behind it is still active.
+DROP FUNCTION IF EXISTS access_run_import_open$$
+CREATE FUNCTION access_run_import_open( p_operatorID INT, p_experimentID INT )
+  RETURNS TINYINT
+  NOT DETERMINISTIC
+  READS SQL DATA
+
+BEGIN
+  RETURN EXISTS ( SELECT 1
+                  FROM   access_run_import i JOIN access_accepted_run a ON a.acceptID = i.acceptID
+                  WHERE  i.experimentID = p_experimentID AND i.operatorID = p_operatorID
+                    AND  a.basis = 'delegation'
+                    AND  access_delegation_active( i.investigatorID, i.operatorID, a.protocolID ) = 1 );
+END$$
+
+-- The run-bound import for a delegated run. The caller must be the delegate who accepted the run, the
+-- delegation must still be active, the experiment must be the investigator's own, run on an instrument the
+-- caller holds a permit for, and hold no data yet. One import per accepted run: a repeat for the same
+-- experiment returns the first result (also after the delegation ended), any other is refused. This records
+-- and authorizes the binding; it does not write the data.
+DROP PROCEDURE IF EXISTS access_run_import$$
+CREATE PROCEDURE access_run_import( p_personGUID CHAR(36), p_password VARCHAR(80), p_acceptID INT, p_experimentID INT )
+  MODIFIES SQL DATA
+
+access_run_import: BEGIN
+  DECLARE l_actor  INT DEFAULT NULL;
+  DECLARE l_by     INT DEFAULT NULL;
+  DECLARE l_inv    INT DEFAULT NULL;
+  DECLARE l_prot   INT DEFAULT NULL;
+  DECLARE l_basis  VARCHAR(12) DEFAULT NULL;
+  DECLARE l_prev   INT DEFAULT NULL;
+  DECLARE l_prevx  INT DEFAULT NULL;
+  DECLARE l_instr  INT DEFAULT NULL;
+  DECLARE l_deleg  INT DEFAULT NULL;
+  DECLARE l_new    INT DEFAULT 0;
+  DECLARE l_now    DATETIME;
+  DECLARE duplicate_key TINYINT DEFAULT 0;
+  DECLARE CONTINUE HANDLER FOR 1062 SET duplicate_key = 1;
+
+  CALL config();
+  IF ( verify_user( p_personGUID, p_password ) != @OK ) THEN
+    SELECT @US3_LAST_ERRNO AS status, 0 AS importID;
+    LEAVE access_run_import;
+  END IF;
+  SET l_actor = @US3_ID;
+
+  SELECT accepted_by, investigatorID, protocolID, basis INTO l_by, l_inv, l_prot, l_basis
+  FROM   access_accepted_run WHERE acceptID = p_acceptID;
+  IF ( l_by IS NULL OR l_by <> l_actor OR l_basis <> 'delegation' ) THEN
+    SELECT @NOTPERMITTED AS status, 0 AS importID;
+    LEAVE access_run_import;
+  END IF;
+
+  -- A repeat of the import already made: the first result, kept as evidence after revocation
+  SELECT importID, experimentID INTO l_prev, l_prevx FROM access_run_import WHERE acceptID = p_acceptID;
+  IF ( l_prev IS NOT NULL ) THEN
+    IF ( l_prevx = p_experimentID ) THEN
+      SELECT @OK AS status, l_prev AS importID;
+    ELSE
+      SELECT @INSERTDUP AS status, 0 AS importID;
+    END IF;
+    LEAVE access_run_import;
+  END IF;
+
+  -- A new import needs the delegation now
+  IF ( access_delegation_active( l_inv, l_actor, l_prot ) = 0 ) THEN
+    SELECT @NOTPERMITTED AS status, 0 AS importID;
+    LEAVE access_run_import;
+  END IF;
+
+  SELECT instrumentID INTO l_instr FROM experiment WHERE experimentID = p_experimentID AND operatorID = l_actor;
+  IF ( l_instr IS NULL
+       OR NOT EXISTS ( SELECT 1 FROM experimentPerson WHERE experimentID = p_experimentID AND personID = l_inv )
+       OR NOT EXISTS ( SELECT 1 FROM permits WHERE personID = l_actor AND instrumentID = l_instr )
+       OR EXISTS ( SELECT 1 FROM rawData WHERE experimentID = p_experimentID ) ) THEN
+    SELECT @NOTPERMITTED AS status, 0 AS importID;
+    LEAVE access_run_import;
+  END IF;
+
+  SET l_now = us3_utc_now();
+  SELECT MAX( delegationID ) INTO l_deleg FROM run_delegation
+  WHERE  investigatorID = l_inv AND operatorID = l_actor AND protocolID = l_prot
+    AND  revoked_at_utc IS NULL AND valid_from_utc <= l_now AND ( valid_until_utc IS NULL OR valid_until_utc > l_now );
+
+  INSERT INTO access_run_import ( acceptID, experimentID, operatorID, investigatorID, delegationID, imported_at_utc )
+  VALUES ( p_acceptID, p_experimentID, l_actor, l_inv, l_deleg, l_now );
+  IF ( duplicate_key = 1 ) THEN
+    SELECT @INSERTDUP AS status, 0 AS importID;
+    LEAVE access_run_import;
+  END IF;
+  SET l_new = LAST_INSERT_ID();
+  CALL us3_access_audit( 'RUN_IMPORT', l_actor, 'protocol', l_prot, NULL,
+                         JSON_OBJECT( 'importID', l_new, 'acceptID', p_acceptID, 'experimentID', p_experimentID,
+                                      'investigatorID', l_inv, 'delegationID', l_deleg ), NULL );
+  SELECT @OK AS status, l_new AS importID;
 END$$

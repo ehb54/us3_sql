@@ -38,3 +38,4 @@ run_delegation	access administration state, written only by the access procedure
 component_reuse_grant	access administration state, written only by the access procedures and audited in access_audit
 access_audit	access administration state, written only by the access procedures and audited in access_audit
 access_accepted_run	access administration state, written only by the access procedures and audited in access_audit
+access_run_import	access administration state, written only by the access procedures and audited in access_audit

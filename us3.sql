@@ -2714,6 +2714,23 @@ CREATE TABLE IF NOT EXISTS access_accepted_run (
   INDEX ndx_access_accepted_run_people (accepted_by, investigatorID) )
 ENGINE = InnoDB;
 
+DROP TABLE IF EXISTS access_run_import ;
+
+-- The one import of experiment data a delegate made for a delegated, accepted run. Kept as evidence, so it
+-- has no foreign key to the experiment; no procedure changes or deletes a row.
+CREATE TABLE IF NOT EXISTS access_run_import (
+  importID        INT NOT NULL AUTO_INCREMENT,
+  acceptID        INT NOT NULL,
+  experimentID    INT NOT NULL,
+  operatorID      INT NOT NULL,
+  investigatorID  INT NOT NULL,
+  delegationID    INT NULL,
+  imported_at_utc DATETIME NOT NULL,
+  PRIMARY KEY (importID),
+  UNIQUE KEY uq_access_run_import_accept (acceptID),
+  UNIQUE KEY uq_access_run_import_experiment (experimentID) )
+ENGINE = InnoDB;
+
 -- Row-version sequence, operation records and columns, after the data above
 SOURCE us3_row_versions.sql
 

@@ -8,7 +8,7 @@ function access_reset()
   acct_fixture();
   $root = connect( 'root' );
   $root->select_db( cfg( 'db' ) );
-  foreach ( array( 'protocol_run_grant', 'run_delegation', 'component_reuse_grant', 'access_accepted_run', 'access_group_member', 'access_group',
+  foreach ( array( 'access_run_import', 'protocol_run_grant', 'run_delegation', 'component_reuse_grant', 'access_accepted_run', 'access_group_member', 'access_group',
                    'access_policy_override', 'access_policy_revision', 'access_entitlement', 'access_audit' ) as $t )
     $root->query( "DELETE FROM $t" );
   $root->close();
@@ -96,7 +96,7 @@ function test_the_runtime_account_cannot_write_access_tables_directly()
   access_reset();
   $rt = runtime_db();
   foreach ( array( 'access_entitlement', 'access_group', 'access_group_member', 'access_policy_override', 'access_policy_revision',
-                   'access_policy_baseline', 'protocol_run_grant', 'run_delegation', 'component_reuse_grant', 'access_audit' ) as $t )
+                   'access_policy_baseline', 'protocol_run_grant', 'run_delegation', 'component_reuse_grant', 'access_accepted_run', 'access_run_import', 'access_audit' ) as $t )
   {
     assert_true( try_sql( $rt, "DELETE FROM $t" ) !== null, "no delete on $t" );
     assert_true( try_sql( $rt, "UPDATE $t SET revoked_at_utc = NULL" ) !== null || $t === 'x', "no update on $t" );
@@ -424,4 +424,179 @@ function test_the_institution_policy_decides_who_adds_buffer_components_among_le
   assert_eq( 0, $add( 106, 4 ), 'a host operator is not governed by the editable cells' );
   access_entitle( -3, -1 );
   assert_eq( 0, $add( 103, 5 ), 'at expiry the baseline applies again' );
+}
+
+// Protocol 9001 (owner Alice 104) names solution 'solA' (9201, Alice's), which uses buffer 9101 owned by
+// $buffer_owner with the given private flag, and optionally analyte 9301 owned by $analyte_owner.
+function disclosure_fixture( $buffer_owner, $private, $analyte_owner = null )
+{
+  $p = access_protocol( 104 );
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  foreach ( array( 'solutionBuffer', 'solutionAnalyte', 'solutionPerson', 'solution' ) as $t )
+    $root->query( "DELETE FROM $t" );
+  $root->query( 'DELETE FROM bufferPerson WHERE bufferID = 9101' );
+  $root->query( 'DELETE FROM buffer WHERE bufferID = 9101' );
+  $root->query( 'DELETE FROM analytePerson WHERE analyteID = 9301' );
+  $root->query( 'DELETE FROM analyte WHERE analyteID = 9301' );
+  $root->query( "UPDATE protocol SET solution1 = 'solA' WHERE protocolID = $p" );
+  $root->query( "INSERT INTO solution ( solutionID, solutionGUID, description ) VALUES ( 9201, UUID(), 'solA' )" );
+  $root->query( 'INSERT INTO solutionPerson ( solutionID, personID ) VALUES ( 9201, 104 )' );
+  $root->query( "INSERT INTO buffer ( bufferID, bufferGUID, description ) VALUES ( 9101, UUID(), 'b' )" );
+  $root->query( "INSERT INTO bufferPerson ( bufferID, personID, private ) VALUES ( 9101, $buffer_owner, $private )" );
+  $root->query( 'INSERT INTO solutionBuffer ( solutionID, bufferID ) VALUES ( 9201, 9101 )' );
+  if ( $analyte_owner !== null )
+  {
+    $root->query( "INSERT INTO analyte ( analyteID, analyteGUID, description ) VALUES ( 9301, UUID(), 'a' )" );
+    $root->query( "INSERT INTO analytePerson ( analyteID, personID ) VALUES ( 9301, $analyte_owner )" );
+    $root->query( 'INSERT INTO solutionAnalyte ( solutionID, analyteID, amount ) VALUES ( 9201, 9301, 1 )' );
+  }
+  $root->close();
+  return $p;
+}
+
+function test_a_shared_run_is_accepted_only_when_every_third_party_component_may_be_disclosed()
+{
+  access_reset();
+  access_entitle();
+  $d = hash( 'sha256', '<x/>' );
+  // Carol (105) owns a private buffer in Alice's (104) solution; Bob (103) is the recipient
+  $p = disclosure_fixture( 105, 1 );
+  assert_eq( 0, astatus( 'access_run_grant_create', 104, array( $p, 103 ) ), 'shared with Bob' );
+  $r = accept_call( 103, $p, 103, 'dis-1', $d );
+  assert_eq( 0 + config_code( 'NOTPERMITTED' ), (int) $r['status'], 'a private third-party buffer blocks the share run' );
+  assert_eq( 0, (int) q1( connect( 'app' ), 'SELECT COUNT(*) FROM access_accepted_run' ), 'and nothing is accepted' );
+  assert_eq( 0, (int) q1( connect( 'app' ), "SELECT us3_protocol_disclosure_ok( 103, 103, $p )" ), 'the check itself reports the block' );
+  assert_eq( 0, astatus( 'access_component_grant_create', 105, array( 'buffer', 9101, 103 ) ), 'Carol grants Bob reuse' );
+  assert_eq( 0, (int) accept_call( 103, $p, 103, 'dis-2', $d )['status'], 'with the grant the run is accepted' );
+  access_entitle( -3, -1 );
+  assert_true( (int) accept_call( 103, $p, 103, 'dis-3', $d )['status'] !== 0, 'at expiry the grant stops authorizing' );
+  access_entitle();
+  $acts = access_audit_actions();
+  assert_true( in_array( 'RUN_ACCEPT', $acts ), 'the accepted run is audited' );
+
+  // A public buffer needs no grant
+  access_reset();
+  access_entitle();
+  $p = disclosure_fixture( 105, 0 );
+  assert_eq( 0, astatus( 'access_run_grant_create', 104, array( $p, 103 ) ), 'shared again' );
+  assert_eq( 0, (int) accept_call( 103, $p, 103, 'dis-4', $d )['status'], 'a public buffer is disclosed' );
+
+  // A private third-party analyte blocks too, and a delegated run is checked the same way
+  access_reset();
+  access_entitle();
+  $p = disclosure_fixture( 104, 1, 105 );
+  assert_eq( 0, astatus( 'access_delegation_create', 104, array( 103, $p, null ) ), 'Alice delegates to Bob' );
+  assert_true( (int) accept_call( 103, $p, 104, 'dis-5', $d )['status'] !== 0, 'a private third-party analyte blocks the delegated run' );
+  assert_eq( 0, astatus( 'access_component_grant_create', 105, array( 'analyte', 9301, 103 ) ), 'Carol grants reuse of the analyte' );
+  assert_eq( 0, (int) accept_call( 103, $p, 104, 'dis-6', $d )['status'], 'now it is accepted' );
+
+  // The owner running their own protocol is not a disclosure
+  access_reset();
+  access_entitle();
+  $p = disclosure_fixture( 105, 1 );
+  assert_eq( 0, (int) accept_call( 104, $p, 104, 'dis-7', $d )['status'], 'the owner runs their own protocol' );
+}
+
+function import_fixture()
+{
+  $p = access_protocol( 104 );
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  $root->query( 'SET FOREIGN_KEY_CHECKS = 0' );
+  foreach ( array( 'rawData', 'experimentPerson', 'experiment', 'permits' ) as $t )
+    $root->query( "DELETE FROM $t" . ( $t === 'permits' ? ' WHERE personID >= 101' : '' ) );
+  foreach ( array( 9401 => 103, 9402 => 103, 9403 => 105 ) as $e => $op )
+  {
+    $root->query( "INSERT INTO experiment ( experimentID, runID, instrumentID, operatorID, dateBegin ) VALUES ( $e, 'run$e', 9501, $op, CURDATE() )" );
+    $root->query( "INSERT INTO experimentPerson ( experimentID, personID ) VALUES ( $e, 104 )" );
+  }
+  $root->query( 'INSERT INTO permits ( personID, instrumentID ) VALUES ( 103, 9501 )' );
+  $root->query( 'SET FOREIGN_KEY_CHECKS = 1' );
+  $root->close();
+  return $p;
+}
+
+function import_call( $who, $accept, $experiment )
+{
+  return multi( connect( 'app' ), "CALL access_run_import( '" . acct_guid( $who ) . "', '" . acct_pw( $who ) . "', $accept, $experiment )" )[0][0];
+}
+
+function test_a_delegate_imports_once_for_a_delegated_run_and_only_while_the_delegation_lasts()
+{
+  access_reset();
+  access_entitle();
+  $p = import_fixture();
+  $d = hash( 'sha256', '<x/>' );
+  // An owner run and a share run are not delegated runs
+  $own = (int) accept_call( 104, $p, 104, 'imp-own', $d )['acceptID'];
+  assert_true( (int) import_call( 104, $own, 9401 )['status'] !== 0, 'an owner acceptance has no delegated import' );
+  assert_eq( 0, astatus( 'access_delegation_create', 104, array( 103, $p, null ) ), 'Alice delegates to Bob' );
+  $a = (int) accept_call( 103, $p, 104, 'imp-1', $d )['acceptID'];
+  assert_true( $a > 0, 'Bob accepted the delegated run' );
+  assert_true( (int) import_call( 102, $a, 9401 )['status'] !== 0, 'someone else cannot import against it' );
+  assert_true( (int) import_call( 104, $a, 9401 )['status'] !== 0, 'nor can the investigator through this path' );
+  assert_true( (int) import_call( 103, 987654, 9401 )['status'] !== 0, 'an unknown acceptance is refused' );
+  assert_true( (int) import_call( 103, $a, 9403 )['status'] !== 0, 'an experiment of another operator is refused' );
+  assert_true( (int) import_call( 103, $a, 987654 )['status'] !== 0, 'an unknown experiment is refused' );
+  assert_eq( 0, (int) q1( connect( 'app' ), "SELECT access_run_import_open( 103, 9401 )" ), 'nothing is open before the import' );
+  $r = import_call( 103, $a, 9401 );
+  assert_eq( 0, (int) $r['status'], 'Bob imports for the delegated run' );
+  assert_eq( 1, (int) q1( connect( 'app' ), "SELECT access_run_import_open( 103, 9401 )" ), 'the bound experiment is open to him' );
+  assert_eq( 0, (int) q1( connect( 'app' ), "SELECT access_run_import_open( 103, 9402 )" ), 'another experiment is not' );
+  assert_eq( 0, (int) q1( connect( 'app' ), "SELECT access_run_import_open( 102, 9401 )" ), 'nor to someone else' );
+  assert_eq( $r['importID'], import_call( 103, $a, 9401 )['importID'], 'a repeat returns the first result' );
+  assert_true( (int) import_call( 103, $a, 9402 )['status'] !== 0, 'a second import against the same acceptance is refused' );
+  assert_eq( 1, (int) q1( connect( 'app' ), 'SELECT COUNT(*) FROM access_run_import' ), 'one import row' );
+  // A second acceptance cannot reuse the experiment
+  $a2 = (int) accept_call( 103, $p, 104, 'imp-2', $d )['acceptID'];
+  assert_true( (int) import_call( 103, $a2, 9401 )['status'] !== 0, 'one experiment binds to one acceptance' );
+  // Revocation ends the open binding for new writes and refuses a new import, but keeps the evidence
+  $deleg = (int) q1( connect( 'app' ), 'SELECT delegationID FROM run_delegation' );
+  assert_eq( 0, astatus( 'access_delegation_revoke', 104, array( $deleg ) ), 'Alice revokes' );
+  assert_eq( 0, (int) q1( connect( 'app' ), "SELECT access_run_import_open( 103, 9401 )" ), 'the binding no longer authorizes writes' );
+  assert_true( (int) import_call( 103, $a2, 9402 )['status'] !== 0, 'a new import after revocation is refused' );
+  assert_eq( 0, (int) import_call( 103, $a, 9401 )['status'], 'a repeat still reports the recorded import' );
+  assert_eq( 1, (int) q1( connect( 'app' ), 'SELECT COUNT(*) FROM access_run_import' ), 'the evidence is kept' );
+  assert_eq( 1, count( array_keys( access_audit_actions(), 'RUN_IMPORT' ) ), 'one import is audited' );
+}
+
+function test_a_delegated_import_needs_the_instrument_permit_an_empty_experiment_and_an_entitlement()
+{
+  access_reset();
+  access_entitle();
+  $p = import_fixture();
+  $d = hash( 'sha256', '<x/>' );
+  assert_eq( 0, astatus( 'access_delegation_create', 104, array( 103, $p, null ) ), 'delegated' );
+  $a = (int) accept_call( 103, $p, 104, 'imp-p1', $d )['acceptID'];
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  $root->query( 'DELETE FROM permits WHERE personID = 103' );
+  assert_true( (int) import_call( 103, $a, 9401 )['status'] !== 0, 'without the instrument permit it is refused' );
+  $root->query( 'INSERT INTO permits ( personID, instrumentID ) VALUES ( 103, 9501 )' );
+  $root->query( 'SET FOREIGN_KEY_CHECKS = 0' );
+  $root->query( "INSERT INTO rawData ( rawDataGUID, experimentID, solutionID, channelID ) VALUES ( UUID(), 9401, 1, 1 )" );
+  $root->query( 'SET FOREIGN_KEY_CHECKS = 1' );
+  assert_true( (int) import_call( 103, $a, 9401 )['status'] !== 0, 'an experiment that already holds data is refused' );
+  $root->query( 'SET FOREIGN_KEY_CHECKS = 0' );
+  $root->query( 'DELETE FROM rawData WHERE experimentID = 9401' );
+  $root->query( 'SET FOREIGN_KEY_CHECKS = 1' );
+  access_entitle( -3, -1 );
+  assert_true( (int) import_call( 103, $a, 9401 )['status'] !== 0, 'without a valid entitlement a new import is refused' );
+  access_entitle();
+  assert_eq( 0, (int) import_call( 103, $a, 9401 )['status'], 'with everything in place it succeeds' );
+  $root->close();
+}
+
+function test_a_shared_protocol_is_not_found_through_the_name_listing()
+{
+  access_reset();
+  access_entitle();
+  $p = access_protocol( 104 );
+  assert_eq( 0, astatus( 'access_run_grant_create', 104, array( $p, 103 ) ), 'shared with Bob' );
+  $app = connect( 'app' );
+  $own = multi( $app, "CALL get_protocol_desc( '" . acct_guid( 103 ) . "', '" . acct_pw( 103 ) . "', 103 )" );
+  assert_true( ! isset( $own[1] ) || count( $own[1] ) === 0, 'the own-protocol listing the desktop matches names against does not include it' );
+  $other = multi( $app, "CALL get_protocol_desc( '" . acct_guid( 103 ) . "', '" . acct_pw( 103 ) . "', 104 )" );
+  assert_true( (int) $other[0][0]['status'] !== 0, 'and the owner\'s listing is closed to the recipient' );
 }
