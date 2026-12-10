@@ -544,20 +544,26 @@ END$$
 
 -- Account authority (4.3 accounts slice).
 --
--- The people table's AFTER triggers below call us3_people_authorize() whenever a connection has
--- declared who is acting, in @US3_ACTOR_ID. The procedures here set it from the verified caller; the
--- LIMS pages set it from the signed-in person. The triggers run AFTER the row change and refuse by
--- SIGNAL, which rolls the statement back; they are not BEFORE triggers because the row-version
--- preflight rejects any other BEFORE INSERT/UPDATE trigger on a versioned table. The actor's level is read from people on every
--- operation, never taken from the caller. A write that declares no actor is not checked in this
--- release and is audited when it changes a role or status (see people_au_authz_audit).
+-- The rules live in us3_people_authorize(), called by the people table's AFTER triggers whenever
+-- @US3_ACTOR_ID is set. The account_* procedures below set it from their p_actor argument after
+-- reading that account's level, status and role from people on every call, and clear it afterwards.
+-- The desktop *_person procedures set it from the verified caller.
+--
+-- The runtime accounts of the LIMS web application hold no direct write on the authority columns
+-- of people (see tools/web_runtime_grants.sh), so a writer on those accounts reaches them only
+-- through these procedures; the triggers stay as a second check and cover the accounts that still
+-- hold full privileges (installation, upgrade, provisioning).
 --
 --   Actor level   May change                                   Role ceiling   Targets
---   0, 4, 5       contact fields, email, PAM link, status      0:3  4,5:4      0: levels 0-3. 4, 5: 0-5
+--   0, 4, 5       contact fields, email, other fields, status  0:3  4,5:4      0: levels 0-3. 4: 0-5. 5: any
 --   3             contact fields only                          none           levels 0-3
---   any           own contact fields, email, password          never own role or status, never own delete
+--   any           own contact fields, email, password          never own role, status or other fields
 --   Level 5 accounts: only a level 5 actor changes their role or status or deletes them.
 --   Nobody grants level 5. Nobody changes another account's password or GUID.
+-- "Other fields": advancelevel, reviewer role, cluster authorizations, PAM identity, username.
+-- The triggers run AFTER the row change and refuse by SIGNAL, which rolls the statement back; they are
+-- not BEFORE triggers because the row-version preflight rejects any other BEFORE INSERT/UPDATE
+-- trigger on a versioned table.
 DROP PROCEDURE IF EXISTS us3_people_authorize$$
 CREATE PROCEDURE us3_people_authorize( p_op          VARCHAR(8),
                                        p_actor_id    INT,
@@ -568,6 +574,7 @@ CREATE PROCEDURE us3_people_authorize( p_op          VARCHAR(8),
                                        p_status_chg  TINYINT,
                                        p_cred_chg    TINYINT,
                                        p_contact_chg TINYINT,
+                                       p_email_chg   TINYINT,
                                        p_other_chg   TINYINT )
   READS SQL DATA
 
@@ -599,6 +606,9 @@ BEGIN
     IF ( p_role_chg = 1 OR p_status_chg = 1 ) THEN
       SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'us3 account authority: own role and status cannot be changed';
     END IF;
+    IF ( p_other_chg = 1 ) THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'us3 account authority: own reviewer, cluster, PAM and level fields cannot be changed';
+    END IF;
     IF ( p_op = 'DELETE' ) THEN
       SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'us3 account authority: own account cannot be deleted';
     END IF;
@@ -619,7 +629,7 @@ BEGIN
       SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'us3 account authority: target outside the acting level';
     END IF;
 
-    IF ( a_level = 3 AND ( p_role_chg = 1 OR p_status_chg = 1 OR p_other_chg = 1 OR p_op = 'DELETE' ) ) THEN
+    IF ( a_level = 3 AND ( p_role_chg = 1 OR p_status_chg = 1 OR p_email_chg = 1 OR p_other_chg = 1 OR p_op = 'DELETE' ) ) THEN
       SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'us3 account authority: this level may edit contact fields only';
     END IF;
 
@@ -640,7 +650,7 @@ DROP TRIGGER IF EXISTS people_ai_authz$$
 CREATE TRIGGER people_ai_authz AFTER INSERT ON people FOR EACH ROW
 BEGIN
   IF ( @US3_ACTOR_ID IS NOT NULL ) THEN
-    CALL us3_people_authorize( 'INSERT', @US3_ACTOR_ID, 0, NULL, NEW.userlevel, 1, 0, 0, 0, 0 );
+    CALL us3_people_authorize( 'INSERT', @US3_ACTOR_ID, 0, NULL, NEW.userlevel, 1, 0, 0, 0, 0, 0 );
   END IF;
 END$$
 
@@ -651,24 +661,29 @@ BEGIN
   DECLARE l_status  TINYINT;
   DECLARE l_cred    TINYINT;
   DECLARE l_contact TINYINT;
+  DECLARE l_email   TINYINT;
   DECLARE l_other   TINYINT;
 
   IF ( @US3_ACTOR_ID IS NOT NULL ) THEN
+    IF ( NOT ( NEW.personGUID <=> OLD.personGUID ) ) THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'us3 account authority: the GUID of an account cannot be changed';
+    END IF;
     SET l_role    = NOT ( NEW.userlevel <=> OLD.userlevel );
     SET l_status  = NOT ( NEW.account_enabled <=> OLD.account_enabled AND NEW.activated <=> OLD.activated );
-    SET l_cred    = NOT ( NEW.password <=> OLD.password AND NEW.personGUID <=> OLD.personGUID );
+    SET l_cred    = NOT ( NEW.password <=> OLD.password );
     SET l_contact = NOT ( NEW.fname <=> OLD.fname AND NEW.lname <=> OLD.lname AND NEW.address <=> OLD.address
                           AND NEW.city <=> OLD.city AND NEW.state <=> OLD.state AND NEW.zip <=> OLD.zip
                           AND NEW.country <=> OLD.country AND NEW.phone <=> OLD.phone
                           AND NEW.organization <=> OLD.organization );
-    SET l_other   = NOT ( NEW.email <=> OLD.email AND NEW.username <=> OLD.username
+    SET l_email   = NOT ( NEW.email <=> OLD.email );
+    SET l_other   = NOT ( NEW.username <=> OLD.username
                           AND NEW.clusterAuthorizations <=> OLD.clusterAuthorizations
                           AND NEW.advancelevel <=> OLD.advancelevel AND NEW.gmpReviewerRole <=> OLD.gmpReviewerRole
                           AND NEW.authenticatePAM <=> OLD.authenticatePAM AND NEW.userNamePAM <=> OLD.userNamePAM );
 
-    IF ( l_role + l_status + l_cred + l_contact + l_other > 0 ) THEN
+    IF ( l_role + l_status + l_cred + l_contact + l_email + l_other > 0 ) THEN
       CALL us3_people_authorize( 'UPDATE', @US3_ACTOR_ID, OLD.personID, OLD.userlevel, NEW.userlevel,
-                                 l_role, l_status, l_cred, l_contact, l_other );
+                                 l_role, l_status, l_cred, l_contact, l_email, l_other );
     END IF;
   END IF;
 END$$
@@ -677,13 +692,13 @@ DROP TRIGGER IF EXISTS people_ad_authz$$
 CREATE TRIGGER people_ad_authz AFTER DELETE ON people FOR EACH ROW
 BEGIN
   IF ( @US3_ACTOR_ID IS NOT NULL ) THEN
-    CALL us3_people_authorize( 'DELETE', @US3_ACTOR_ID, OLD.personID, OLD.userlevel, NULL, 0, 0, 0, 0, 0 );
+    CALL us3_people_authorize( 'DELETE', @US3_ACTOR_ID, OLD.personID, OLD.userlevel, NULL, 0, 0, 0, 0, 0, 0 );
   END IF;
 END$$
 
--- Audit of role, status, creation and deletion for writers that do not write people_audit themselves
--- (the desktop procedures and direct SQL). The LIMS editor sets @US3_AUDIT_BY_APP while it writes its own row.
--- A statement the triggers refuse is rolled back whole, so a refusal leaves no row here.
+-- Audit of every role, status, authority-field, creation and deletion change, written by the
+-- database for every writer. It cannot be switched off from the connection. A statement the
+-- triggers refuse is rolled back whole, so a refusal leaves no row here.
 DROP PROCEDURE IF EXISTS us3_people_audit$$
 CREATE PROCEDURE us3_people_audit( p_target_id INT,
                                    p_email     VARCHAR(63),
@@ -698,22 +713,20 @@ BEGIN
   DECLARE a_name  VARCHAR(80) DEFAULT NULL;
   DECLARE CONTINUE HANDLER FOR NOT FOUND SET a_email = NULL;
 
-  IF ( COALESCE( @US3_AUDIT_BY_APP, 0 ) <> 1 ) THEN
-    IF ( @US3_ACTOR_ID IS NOT NULL ) THEN
-      SELECT email, TRIM( CONCAT( COALESCE( fname, '' ), ' ', COALESCE( lname, '' ) ) )
-      INTO   a_email, a_name
-      FROM   people
-      WHERE  personID = @US3_ACTOR_ID;
-    END IF;
-
-    INSERT INTO people_audit
-         ( personID, user_email, user_name, changed_by_personID, changed_by_email, changed_by_name,
-           action, old_values, new_values, notes, created_at, created_at_utc )
-    VALUES
-         ( p_target_id, p_email, p_name, @US3_ACTOR_ID, a_email, a_name,
-           p_action, p_old, p_new,
-           IF( @US3_ACTOR_ID IS NULL, 'no acting account declared', NULL ), UTC_TIMESTAMP(), 1 );
+  IF ( @US3_ACTOR_ID IS NOT NULL ) THEN
+    SELECT email, TRIM( CONCAT( COALESCE( fname, '' ), ' ', COALESCE( lname, '' ) ) )
+    INTO   a_email, a_name
+    FROM   people
+    WHERE  personID = @US3_ACTOR_ID;
   END IF;
+
+  INSERT INTO people_audit
+       ( personID, user_email, user_name, changed_by_personID, changed_by_email, changed_by_name,
+         action, old_values, new_values, notes, created_at, created_at_utc )
+  VALUES
+       ( p_target_id, p_email, p_name, @US3_ACTOR_ID, a_email, a_name,
+         p_action, p_old, p_new,
+         IF( @US3_ACTOR_ID IS NULL, 'no acting account declared', NULL ), UTC_TIMESTAMP(), 1 );
 END$$
 
 DROP TRIGGER IF EXISTS people_ai_authz_audit$$
@@ -722,8 +735,12 @@ BEGIN
   IF ( @US3_ACTOR_ID IS NOT NULL OR NEW.userlevel > 1 ) THEN
     CALL us3_people_audit( NEW.personID, NEW.email, TRIM( CONCAT( COALESCE( NEW.fname, '' ), ' ', COALESCE( NEW.lname, '' ) ) ),
                            'CREATE', NULL,
-                           CONCAT( '{"userlevel":', NEW.userlevel, ',"activated":', NEW.activated,
-                                   ',"account_enabled":', NEW.account_enabled, '}' ) );
+                           JSON_OBJECT( 'lname', NEW.lname, 'fname', NEW.fname, 'organization', NEW.organization,
+                                        'email', NEW.email, 'activated', NEW.activated,
+                                        'account_enabled', NEW.account_enabled, 'userlevel', NEW.userlevel,
+                                        'advancelevel', NEW.advancelevel, 'clusterAuthorizations', NEW.clusterAuthorizations,
+                                        'gmpReviewerRole', NEW.gmpReviewerRole, 'authenticatePAM', NEW.authenticatePAM,
+                                        'userNamePAM', NEW.userNamePAM ) );
   END IF;
 END$$
 
@@ -736,17 +753,27 @@ BEGIN
     SET l_action = IF( NEW.account_enabled = 1, 'ACCOUNT_ENABLE', 'ACCOUNT_DISABLE' );
   ELSEIF ( NOT ( NEW.userlevel <=> OLD.userlevel ) ) THEN
     SET l_action = 'USERLEVEL_CHANGE';
-  ELSEIF ( NOT ( NEW.activated <=> OLD.activated ) AND NEW.activated = 0 ) THEN
+  ELSEIF ( NOT ( NEW.activated <=> OLD.activated AND NEW.advancelevel <=> OLD.advancelevel
+                 AND NEW.gmpReviewerRole <=> OLD.gmpReviewerRole
+                 AND NEW.clusterAuthorizations <=> OLD.clusterAuthorizations
+                 AND NEW.authenticatePAM <=> OLD.authenticatePAM AND NEW.userNamePAM <=> OLD.userNamePAM
+                 AND NEW.username <=> OLD.username ) ) THEN
     SET l_action = 'UPDATE';
   END IF;
 
   IF ( l_action IS NOT NULL ) THEN
     CALL us3_people_audit( NEW.personID, NEW.email, TRIM( CONCAT( COALESCE( NEW.fname, '' ), ' ', COALESCE( NEW.lname, '' ) ) ),
                            l_action,
-                           CONCAT( '{"userlevel":', OLD.userlevel, ',"activated":', OLD.activated,
-                                   ',"account_enabled":', OLD.account_enabled, '}' ),
-                           CONCAT( '{"userlevel":', NEW.userlevel, ',"activated":', NEW.activated,
-                                   ',"account_enabled":', NEW.account_enabled, '}' ) );
+                           JSON_OBJECT( 'userlevel', OLD.userlevel, 'activated', OLD.activated,
+                                        'account_enabled', OLD.account_enabled, 'advancelevel', OLD.advancelevel,
+                                        'gmpReviewerRole', OLD.gmpReviewerRole,
+                                        'clusterAuthorizations', OLD.clusterAuthorizations,
+                                        'authenticatePAM', OLD.authenticatePAM, 'userNamePAM', OLD.userNamePAM ),
+                           JSON_OBJECT( 'userlevel', NEW.userlevel, 'activated', NEW.activated,
+                                        'account_enabled', NEW.account_enabled, 'advancelevel', NEW.advancelevel,
+                                        'gmpReviewerRole', NEW.gmpReviewerRole,
+                                        'clusterAuthorizations', NEW.clusterAuthorizations,
+                                        'authenticatePAM', NEW.authenticatePAM, 'userNamePAM', NEW.userNamePAM ) );
   END IF;
 END$$
 
@@ -755,9 +782,326 @@ CREATE TRIGGER people_ad_authz_audit AFTER DELETE ON people FOR EACH ROW
 BEGIN
   CALL us3_people_audit( OLD.personID, OLD.email, TRIM( CONCAT( COALESCE( OLD.fname, '' ), ' ', COALESCE( OLD.lname, '' ) ) ),
                          'DELETE',
-                         CONCAT( '{"userlevel":', OLD.userlevel, ',"activated":', OLD.activated,
-                                 ',"account_enabled":', OLD.account_enabled, '}' ),
+                         JSON_OBJECT( 'lname', OLD.lname, 'fname', OLD.fname, 'organization', OLD.organization,
+                                      'email', OLD.email, 'activated', OLD.activated,
+                                      'account_enabled', OLD.account_enabled, 'userlevel', OLD.userlevel,
+                                      'advancelevel', OLD.advancelevel, 'clusterAuthorizations', OLD.clusterAuthorizations,
+                                      'gmpReviewerRole', OLD.gmpReviewerRole, 'authenticatePAM', OLD.authenticatePAM,
+                                      'userNamePAM', OLD.userNamePAM ),
                          NULL );
+END$$
+
+-- The LIMS account editor's write path. Each procedure takes the signed-in person's ID, which the
+-- page reads from its verified session (never from the request), and returns a status row:
+-- @OK, @NOTPERMITTED, @INSERTDUP, @NO_PERSON. Authority is decided by the triggers above.
+
+-- Updates one account. p_instruments is a colon-separated list of instrument IDs, or NULL to leave
+-- the instrument permits alone; only instrument permits are replaced, never collaborator rows.
+-- Instrument permits are authority over scientific equipment, so their change follows the same
+-- rule as the other authority fields.
+DROP PROCEDURE IF EXISTS account_update$$
+CREATE PROCEDURE account_update( p_actor        INT,
+                                 p_target       INT,
+                                 p_lname        VARCHAR(30),
+                                 p_fname        VARCHAR(30),
+                                 p_organization VARCHAR(45),
+                                 p_address      VARCHAR(255),
+                                 p_city         VARCHAR(30),
+                                 p_state        VARCHAR(20),
+                                 p_zip          VARCHAR(10),
+                                 p_country      VARCHAR(64),
+                                 p_phone        VARCHAR(24),
+                                 p_email        VARCHAR(63),
+                                 p_activated    TINYINT,
+                                 p_enabled      TINYINT,
+                                 p_userlevel    INT,
+                                 p_advancelevel TINYINT,
+                                 p_cluster      VARCHAR(255),
+                                 p_set_gmp      TINYINT,
+                                 p_gmp          VARCHAR(12),
+                                 p_set_pam      TINYINT,
+                                 p_auth_pam     TINYINT,
+                                 p_user_pam     VARCHAR(63),
+                                 p_instruments  VARCHAR(2000) )
+  MODIFIES SQL DATA
+
+BEGIN
+  DECLARE l_status    INT DEFAULT 0;
+  DECLARE l_old_level INT DEFAULT NULL;
+  DECLARE l_rest      VARCHAR(2000);
+  DECLARE l_id        VARCHAR(20);
+  DECLARE l_old_inst  VARCHAR(2000) DEFAULT '';
+  DECLARE l_new_inst  VARCHAR(2000) DEFAULT '';
+  DECLARE l_changed   TINYINT DEFAULT 0;
+  DECLARE l_name      VARCHAR(80);
+  DECLARE l_email     VARCHAR(63);
+  DECLARE refused     TINYINT DEFAULT 0;
+  DECLARE duplicate_key TINYINT DEFAULT 0;
+  DECLARE missing     TINYINT DEFAULT 0;
+
+  DECLARE CONTINUE HANDLER FOR SQLSTATE '45000' SET refused = 1;
+  DECLARE CONTINUE HANDLER FOR 1062 SET duplicate_key = 1;
+
+  CALL config();
+  SET @US3_LAST_ERRNO = @OK;
+  SET @US3_LAST_ERROR = '';
+
+  SELECT userlevel, email, TRIM( CONCAT( COALESCE( fname, '' ), ' ', COALESCE( lname, '' ) ) )
+  INTO   l_old_level, l_email, l_name
+  FROM   people
+  WHERE  personID = p_target;
+
+  IF ( l_old_level IS NULL ) THEN
+    SET missing = 1;
+  ELSE
+    SET @US3_ACTOR_ID = p_actor;
+
+    -- Work out the permit change first, so a refusal leaves the account untouched
+    IF ( p_instruments IS NOT NULL ) THEN
+      SELECT COALESCE( GROUP_CONCAT( DISTINCT instrumentID ORDER BY instrumentID SEPARATOR ':' ), '' )
+      INTO   l_old_inst
+      FROM   permits
+      WHERE  personID = p_target AND instrumentID IS NOT NULL AND collaboratorID IS NULL;
+
+      SET l_rest     = p_instruments;
+      SET l_new_inst = '';
+      WHILE ( l_rest <> '' ) DO
+        SET l_id   = SUBSTRING_INDEX( l_rest, ':', 1 );
+        SET l_rest = IF( LOCATE( ':', l_rest ) > 0, SUBSTRING( l_rest, LOCATE( ':', l_rest ) + 1 ), '' );
+        IF ( l_id REGEXP '^[0-9]+$' AND FIND_IN_SET( CAST( CAST( l_id AS UNSIGNED ) AS CHAR ), REPLACE( l_new_inst, ':', ',' ) ) = 0 ) THEN
+          SET l_new_inst = CONCAT_WS( ':', NULLIF( l_new_inst, '' ), CAST( CAST( l_id AS UNSIGNED ) AS CHAR ) );
+        END IF;
+      END WHILE;
+
+      -- Changed when the sizes differ or a requested ID is not already permitted
+      SET l_changed = ( CHAR_LENGTH( l_new_inst ) - CHAR_LENGTH( REPLACE( l_new_inst, ':', '' ) )
+                        <> CHAR_LENGTH( l_old_inst ) - CHAR_LENGTH( REPLACE( l_old_inst, ':', '' ) )
+                        OR ( l_new_inst = '' ) <> ( l_old_inst = '' ) );
+      SET l_rest = l_new_inst;
+      WHILE ( l_changed = 0 AND l_rest <> '' ) DO
+        SET l_id   = SUBSTRING_INDEX( l_rest, ':', 1 );
+        SET l_rest = IF( LOCATE( ':', l_rest ) > 0, SUBSTRING( l_rest, LOCATE( ':', l_rest ) + 1 ), '' );
+        IF ( FIND_IN_SET( l_id, REPLACE( l_old_inst, ':', ',' ) ) = 0 ) THEN
+          SET l_changed = 1;
+        END IF;
+      END WHILE;
+
+      IF ( l_changed = 1 ) THEN
+        -- Instrument permits are authority fields: a person never changes their own, a Data manager changes none
+        CALL us3_people_authorize( 'UPDATE', p_actor, p_target, l_old_level, l_old_level, 0, 0, 0, 0, 0, 1 );
+      END IF;
+    END IF;
+
+    IF ( refused = 0 ) THEN
+      UPDATE people SET
+             lname                 = p_lname,
+             fname                 = p_fname,
+             organization          = p_organization,
+             address               = p_address,
+             city                  = p_city,
+             state                 = p_state,
+             zip                   = p_zip,
+             country               = p_country,
+             phone                 = p_phone,
+             email                 = p_email,
+             activated             = p_activated,
+             account_enabled       = p_enabled,
+             userlevel             = p_userlevel,
+             advancelevel          = p_advancelevel,
+             clusterAuthorizations = p_cluster,
+             gmpReviewerRole       = IF( p_set_gmp = 1, p_gmp, gmpReviewerRole ),
+             authenticatePAM       = IF( p_set_pam = 1, p_auth_pam, authenticatePAM ),
+             userNamePAM           = IF( p_set_pam = 1, p_user_pam, userNamePAM )
+      WHERE  personID = p_target;
+    END IF;
+
+    IF ( refused = 0 AND duplicate_key = 0 AND l_changed = 1 ) THEN
+      DELETE FROM permits
+      WHERE  personID = p_target AND instrumentID IS NOT NULL AND collaboratorID IS NULL;
+      SET l_rest = l_new_inst;
+      WHILE ( l_rest <> '' ) DO
+        SET l_id   = SUBSTRING_INDEX( l_rest, ':', 1 );
+        SET l_rest = IF( LOCATE( ':', l_rest ) > 0, SUBSTRING( l_rest, LOCATE( ':', l_rest ) + 1 ), '' );
+        INSERT INTO permits ( personID, instrumentID ) VALUES ( p_target, CAST( l_id AS UNSIGNED ) );
+      END WHILE;
+      CALL us3_people_audit( p_target, l_email, l_name, 'UPDATE',
+                             JSON_OBJECT( 'instrumentPermissions', l_old_inst ),
+                             JSON_OBJECT( 'instrumentPermissions', l_new_inst ) );
+    END IF;
+
+    SET @US3_ACTOR_ID = NULL;
+  END IF;
+
+  IF ( refused = 1 ) THEN
+    SET l_status = @NOTPERMITTED;
+  ELSEIF ( duplicate_key = 1 ) THEN
+    SET l_status = @INSERTDUP;
+  ELSEIF ( missing = 1 ) THEN
+    SET l_status = @NO_PERSON;
+  ELSE
+    SET l_status = @OK;
+  END IF;
+  SET @US3_LAST_ERRNO = l_status;
+  SELECT l_status AS status;
+END$$
+
+-- Creates a registered user (level 1) the administrator has already vetted: activated, with an unusable
+-- password until the person sets one. Returns the status and the new personID.
+DROP PROCEDURE IF EXISTS account_create$$
+CREATE PROCEDURE account_create( p_actor        INT,
+                                 p_lname        VARCHAR(30),
+                                 p_fname        VARCHAR(30),
+                                 p_organization VARCHAR(45),
+                                 p_address      VARCHAR(255),
+                                 p_city         VARCHAR(30),
+                                 p_state        VARCHAR(20),
+                                 p_zip          VARCHAR(10),
+                                 p_country      VARCHAR(64),
+                                 p_phone        VARCHAR(24),
+                                 p_email        VARCHAR(63),
+                                 p_user_pam     VARCHAR(63),
+                                 p_set_gmp      TINYINT,
+                                 p_gmp          VARCHAR(12),
+                                 p_set_pam      TINYINT,
+                                 p_auth_pam     TINYINT )
+  MODIFIES SQL DATA
+
+BEGIN
+  DECLARE l_status INT DEFAULT 0;
+  DECLARE l_id     INT DEFAULT 0;
+  DECLARE refused  TINYINT DEFAULT 0;
+  DECLARE duplicate_key TINYINT DEFAULT 0;
+
+  DECLARE CONTINUE HANDLER FOR SQLSTATE '45000' SET refused = 1;
+  DECLARE CONTINUE HANDLER FOR 1062 SET duplicate_key = 1;
+
+  CALL config();
+  SET @US3_ACTOR_ID = p_actor;
+
+  INSERT INTO people SET
+         lname           = p_lname,
+         fname           = p_fname,
+         personGUID      = UUID(),
+         organization    = p_organization,
+         address         = p_address,
+         city            = p_city,
+         state           = p_state,
+         zip             = p_zip,
+         country         = p_country,
+         phone           = p_phone,
+         email           = p_email,
+         userlevel       = 1,
+         advancelevel    = 0,
+         activated       = 1,
+         userNamePAM     = p_user_pam,
+         password        = '__invalid__',
+         signup          = NOW(),
+         gmpReviewerRole = IF( p_set_gmp = 1, p_gmp, 'NONE' ),
+         authenticatePAM = IF( p_set_pam = 1, p_auth_pam, 0 );
+
+  IF ( refused = 0 AND duplicate_key = 0 ) THEN
+    SET l_id = LAST_INSERT_ID();
+  END IF;
+  SET @US3_ACTOR_ID = NULL;
+
+  SET l_status = IF( refused = 1, @NOTPERMITTED, IF( duplicate_key = 1, @INSERTDUP, @OK ) );
+  SELECT l_status AS status, l_id AS personID;
+END$$
+
+-- Deletes one account unless its email is in the colon-separated protected list
+DROP PROCEDURE IF EXISTS account_delete$$
+CREATE PROCEDURE account_delete( p_actor     INT,
+                                 p_target    INT,
+                                 p_protected VARCHAR(2000) )
+  MODIFIES SQL DATA
+
+BEGIN
+  DECLARE l_status  INT DEFAULT 0;
+  DECLARE l_email   VARCHAR(63) DEFAULT NULL;
+  DECLARE l_deleted INT DEFAULT 0;
+  DECLARE refused   TINYINT DEFAULT 0;
+
+  DECLARE CONTINUE HANDLER FOR SQLSTATE '45000' SET refused = 1;
+
+  CALL config();
+  SELECT email INTO l_email FROM people WHERE personID = p_target;
+
+  IF ( l_email IS NULL ) THEN
+    SET l_status = @NO_PERSON;
+  ELSEIF ( p_protected IS NOT NULL AND FIND_IN_SET( l_email, REPLACE( p_protected, ':', ',' ) ) > 0 ) THEN
+    SET l_status = @NOTPERMITTED;
+  ELSE
+    SET @US3_ACTOR_ID = p_actor;
+    DELETE FROM people WHERE personID = p_target;
+    SET l_deleted = ROW_COUNT();
+    SET @US3_ACTOR_ID = NULL;
+    SET l_status = IF( refused = 1, @NOTPERMITTED, IF( l_deleted = 1, @OK, @NO_PERSON ) );
+  END IF;
+  SELECT l_status AS status;
+END$$
+
+-- Self-registration: a registered user (level 1) who must still activate by the emailed code
+DROP PROCEDURE IF EXISTS account_register$$
+CREATE PROCEDURE account_register( p_guid         CHAR(36),
+                                   p_lname        VARCHAR(30),
+                                   p_fname        VARCHAR(30),
+                                   p_organization VARCHAR(45),
+                                   p_address      VARCHAR(255),
+                                   p_city         VARCHAR(30),
+                                   p_state        VARCHAR(20),
+                                   p_zip          VARCHAR(10),
+                                   p_country      VARCHAR(64),
+                                   p_phone        VARCHAR(24),
+                                   p_email        VARCHAR(63),
+                                   p_password     VARCHAR(80),
+                                   p_set_gmp      TINYINT )
+  MODIFIES SQL DATA
+
+BEGIN
+  DECLARE l_status INT DEFAULT 0;
+  DECLARE l_id     INT DEFAULT 0;
+  DECLARE duplicate_key TINYINT DEFAULT 0;
+
+  DECLARE CONTINUE HANDLER FOR 1062 SET duplicate_key = 1;
+
+  CALL config();
+  INSERT INTO people SET
+         personGUID      = p_guid,
+         lname           = p_lname,
+         fname           = p_fname,
+         organization    = p_organization,
+         address         = p_address,
+         city            = p_city,
+         state           = p_state,
+         zip             = p_zip,
+         country         = p_country,
+         phone           = p_phone,
+         email           = p_email,
+         password        = p_password,
+         userlevel       = 1,
+         activated       = 0,
+         userNamePAM     = p_email,
+         signup          = NOW(),
+         gmpReviewerRole = IF( p_set_gmp = 1, 'NONE', 'NONE' );
+  IF ( duplicate_key = 0 ) THEN
+    SET l_id = LAST_INSERT_ID();
+  END IF;
+  SET l_status = IF( duplicate_key = 1, @INSERTDUP, @OK );
+  SELECT l_status AS status, l_id AS personID;
+END$$
+
+-- Activation by the emailed code: only the person holding the code, only once, only while enabled.
+-- Returns the number of accounts activated (0 or 1).
+DROP PROCEDURE IF EXISTS account_activate$$
+CREATE PROCEDURE account_activate( p_personID INT,
+                                   p_code     VARCHAR(80) )
+  MODIFIES SQL DATA
+
+BEGIN
+  CALL config();
+  UPDATE people SET activated = 1
+  WHERE  personID = p_personID AND password = p_code AND activated = 0 AND account_enabled = 1;
+  SELECT ROW_COUNT() AS activated;
 END$$
 
 -- INSERTs a new person with the specified information. The account starts as a registered user

@@ -1,0 +1,32 @@
+#!/bin/bash
+# Prints the GRANT statements for the account the LIMS web pages use at run time.
+# Usage: MYSQL="mysql -uroot -p..." tools/web_runtime_grants.sh <database> '<account>'@'<host>'
+#
+# The account may read and write every table of the instance database, except that it
+#   - cannot insert, delete or change the authority columns of people (role, status, activation,
+#     reviewer role, cluster authorizations, PAM identity, GUID): the account_* procedures do that,
+#     after checking the signed-in person's authority;
+#   - can only read and add rows to people_audit, never change or remove them;
+#   - can add collaborator rows to permits but not instrument rows (the account_update procedure does).
+# It holds no DDL privilege and no privilege on other databases. EXECUTE covers the procedures.
+# One statement per table, because a table cannot be left out of a schema-wide grant.
+set -euo pipefail
+DB=$1
+ACCT=$2
+MYSQL=${MYSQL:-mysql}
+TABLES=$($MYSQL -N -B -e "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$DB' AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME")
+for t in $TABLES; do
+  case "$t" in
+    people)
+      echo "GRANT SELECT ON \`$DB\`.\`people\` TO $ACCT;"
+      echo "GRANT UPDATE (fname, lname, address, city, state, zip, country, phone, organization, email, password, lastLogin) ON \`$DB\`.\`people\` TO $ACCT;" ;;
+    people_audit)
+      echo "GRANT SELECT, INSERT ON \`$DB\`.\`people_audit\` TO $ACCT;" ;;
+    permits)
+      echo "GRANT SELECT, DELETE ON \`$DB\`.\`permits\` TO $ACCT;"
+      echo "GRANT INSERT (personID, collaboratorID) ON \`$DB\`.\`permits\` TO $ACCT;" ;;
+    *)
+      echo "GRANT SELECT, INSERT, UPDATE, DELETE ON \`$DB\`.\`$t\` TO $ACCT;" ;;
+  esac
+done
+echo "GRANT EXECUTE, CREATE TEMPORARY TABLES ON \`$DB\`.* TO $ACCT;"

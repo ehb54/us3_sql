@@ -302,16 +302,6 @@ function test_a_write_without_an_acting_account_is_audited_when_it_changes_a_rol
   assert_eq( 'no acting account declared', $audit[0]['notes'] );
 }
 
-function test_an_application_that_writes_its_own_audit_row_gets_no_second_one()
-{
-  acct_fixture();
-  $app = connect( 'app' );
-  $app->query( 'SET @US3_AUDIT_BY_APP = 1' );
-  assert_eq( null, as_actor( $app, 101, 'UPDATE people SET userlevel = 2 WHERE personID = 102' ) );
-  $app->query( 'SET @US3_AUDIT_BY_APP = 0' );
-  assert_eq( array(), audit_rows( 102 ), 'left to the application' );
-}
-
 function test_reloading_the_procedures_keeps_every_account_as_it_was()
 {
   acct_fixture();
@@ -370,4 +360,311 @@ function test_upgrading_from_the_previous_procedures_preserves_assignments()
   assert_eq( 1, q1( $root, 'SELECT userlevel FROM people WHERE personID = 102' ) );
   $root->query( 'DROP DATABASE `' . $name . '`' );
   $root->close();
+}
+
+
+// ---------------------------------------------------------------------------
+// The runtime account of the LIMS web pages, with the grants tools/web_runtime_grants.sh prints
+// ---------------------------------------------------------------------------
+
+function runtime_db()
+{
+  static $made = false;
+  $name = cfg( 'db' );
+  if ( ! $made )
+  {
+    $root = connect( 'root' );
+    $root->query( "CREATE USER IF NOT EXISTS 'us3t_rt'@'%' IDENTIFIED BY 'rt-pw'" );
+    $root->close();
+    // The generator splits this on spaces, so it carries no shell quoting
+    $mysql = cfg( 'mysql' ) . ' -h' . cfg( 'host' ) . ' -P' . (int) cfg( 'port' ) . ' -uroot -p' . cfg( 'rootpw' );
+    $file  = sys_get_temp_dir() . '/us3t_rt_grants_' . getmypid() . '.sql';
+    exec( 'MYSQL=' . escapeshellarg( $mysql ) . ' ' . escapeshellarg( cfg( 'sqldir' ) . '/tools/web_runtime_grants.sh' )
+          . " $name " . escapeshellarg( "'us3t_rt'@'%'" ) . ' > ' . escapeshellarg( $file ) . ' 2>&1', $out, $rc );
+    assert_eq( 0, $rc, 'grant generator: ' . implode( ' ', $out ) . ' ' . file_get_contents( $file ) );
+    mysql_cli( '', $file );
+    unlink( $file );
+    $made = true;
+  }
+  return new mysqli( cfg( 'host' ), 'us3t_rt', 'rt-pw', $name, cfg( 'port' ) );
+}
+
+function try_sql( $db, $sql )
+{
+  try
+  {
+    $db->query( $sql );
+    return null;
+  }
+  catch ( mysqli_sql_exception $e )
+  {
+    return $e->getMessage();
+  }
+}
+
+function acct_update( $db, $actor, $target, $over = array(), $instruments = null )
+{
+  $r = q( connect( 'app' ), "SELECT * FROM people WHERE personID = $target" )[0];
+  $v = array_merge( array( 'lname' => $r['lname'], 'fname' => $r['fname'], 'organization' => $r['organization'],
+    'address' => $r['address'], 'city' => $r['city'], 'state' => $r['state'], 'zip' => $r['zip'],
+    'country' => $r['country'], 'phone' => $r['phone'], 'email' => $r['email'],
+    'activated' => (int) $r['activated'], 'enabled' => (int) $r['account_enabled'], 'userlevel' => (int) $r['userlevel'],
+    'advancelevel' => (int) $r['advancelevel'], 'cluster' => $r['clusterAuthorizations'] ), $over );
+  $args = array( $actor, $target, $v['lname'], $v['fname'], $v['organization'], $v['address'], $v['city'], $v['state'],
+    $v['zip'], $v['country'], $v['phone'], $v['email'], $v['activated'], $v['enabled'], $v['userlevel'],
+    $v['advancelevel'], $v['cluster'], isset( $v['gmp'] ) ? 1 : 0, $v['gmp'] ?? null,
+    isset( $v['pam'] ) ? 1 : 0, $v['pam'] ?? 0, $v['pamname'] ?? null, $instruments );
+  $sql = 'CALL account_update(' . implode( ', ', array_map( function ( $x ) use ( $db ) { return sql_literal( $db, $x ); }, $args ) ) . ')';
+  return (int) multi( $db, $sql )[0][0]['status'];
+}
+
+function test_the_runtime_account_cannot_write_authority_columns_or_the_audit_trail_directly()
+{
+  acct_fixture();
+  $rt = runtime_db();
+  $checks = array(
+    'role'          => 'UPDATE people SET userlevel = 4 WHERE personID = 102',
+    'activation'    => 'UPDATE people SET activated = 0 WHERE personID = 102',
+    'enabled'       => 'UPDATE people SET account_enabled = 0 WHERE personID = 102',
+    'reviewer role' => "UPDATE people SET gmpReviewerRole = 'APPROVER' WHERE personID = 102",
+    'cluster'       => "UPDATE people SET clusterAuthorizations = 'x' WHERE personID = 102",
+    'PAM identity'  => "UPDATE people SET userNamePAM = 'x' WHERE personID = 102",
+    'GUID'          => "UPDATE people SET personGUID = UUID() WHERE personID = 102",
+    'delete'        => 'DELETE FROM people WHERE personID = 102',
+    'insert'        => "INSERT INTO people ( personGUID, email, password, userNamePAM, userlevel ) VALUES ( UUID(), 'e@x', 'p', 'e@x', 4 )",
+    'audit change'  => "UPDATE people_audit SET notes = 'x'",
+    'audit removal' => 'DELETE FROM people_audit',
+    'instrument permit' => 'INSERT INTO permits ( personID, instrumentID ) VALUES ( 102, 1 )',
+  );
+  foreach ( $checks as $what => $sql )
+  {
+    // Naming an actor, or any other connection setting, makes no difference to a missing privilege
+    $rt->query( 'SET @US3_ACTOR_ID = 106, @US3_AUDIT_BY_APP = 1' );
+    $err = try_sql( $rt, $sql );
+    assert_true( $err !== null && preg_match( '/denied|command denied/i', $err ), "$what is refused by the grants: " . var_export( $err, true ) );
+  }
+  assert_eq( 1, acct_row( 102 )['userlevel'], 'the account is unchanged' );
+  $rt->query( 'SET @US3_ACTOR_ID = NULL' );
+  assert_eq( null, try_sql( $rt, "UPDATE people SET phone = '12', email = 'new102@example.org' WHERE personID = 102" ), 'contact edit is allowed' );
+  assert_eq( null, try_sql( $rt, "UPDATE people SET password = MD5( 'x' ), lastLogin = NOW() WHERE personID = 102" ), 'password and last login are allowed' );
+  assert_eq( null, try_sql( $rt, 'INSERT INTO permits ( personID, collaboratorID ) VALUES ( 102, 103 )' ), 'a collaborator row is allowed' );
+}
+
+function test_role_changes_through_the_runtime_account_need_a_real_active_actor_and_are_always_audited()
+{
+  acct_fixture();
+  $rt = runtime_db();
+  $ok = config_code( 'OK' );
+  $no = config_code( 'NOTPERMITTED' );
+
+  assert_eq( $ok, acct_update( $rt, 101, 102, array( 'userlevel' => 2, 'phone' => '77' ) ), 'level 0 grants analyst' );
+  $audit = audit_rows( 102 );
+  assert_eq( 1, count( $audit ) );
+  assert_eq( 101, $audit[0]['changed_by_personID'] );
+  assert_eq( 1, json_decode( $audit[0]['old_values'], true )['userlevel'] );
+  assert_eq( 2, json_decode( $audit[0]['new_values'], true )['userlevel'] );
+
+  // A connection setting from the earlier flag has no effect on the audit
+  $rt->query( 'SET @US3_AUDIT_BY_APP = 1' );
+  assert_eq( $ok, acct_update( $rt, 101, 102, array( 'userlevel' => 3 ) ) );
+  assert_eq( 2, count( audit_rows( 102 ) ), 'the audit row is written whatever the connection says' );
+  $rt->query( 'SET @US3_AUDIT_BY_APP = 0' );
+
+  // Above the ceiling, out of scope, nobody, a disabled actor
+  assert_eq( $no, acct_update( $rt, 101, 102, array( 'userlevel' => 4 ) ), 'above ceiling' );
+  assert_eq( $no, acct_update( $rt, 101, 105, array( 'phone' => '1' ) ), 'out of scope' );
+  assert_eq( $no, acct_update( $rt, 999999, 102, array( 'phone' => '1' ) ), 'unknown actor' );
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  $root->query( 'UPDATE people SET account_enabled = 0 WHERE personID = 108' );
+  $root->close();
+  assert_eq( $no, acct_update( $rt, 108, 102, array( 'phone' => '1' ) ), 'disabled actor' );
+  assert_eq( 3, acct_row( 102 )['userlevel'], 'refused calls changed nothing' );
+  assert_eq( 2, count( audit_rows( 102 ) ), 'and wrote no audit row' );
+
+  // Create and delete
+  $r = multi( $rt, "CALL account_create( 101, 'N', 'M', 'o', 'a', 'c', 's', 'z', 'k', 'p', 'created@example.org', 'created@example.org', 0, NULL, 0, 0 )" );
+  assert_eq( $ok, (int) $r[0][0]['status'] );
+  $new = (int) $r[0][0]['personID'];
+  assert_eq( 1, acct_row( $new )['userlevel'], 'created as a registered user' );
+  assert_eq( 'CREATE', audit_rows( $new )[0]['action'] );
+  assert_eq( 101, audit_rows( $new )[0]['changed_by_personID'] );
+  assert_eq( $ok, (int) multi( $rt, "CALL account_delete( 101, $new, '' )" )[0][0]['status'] );
+  assert_eq( 'DELETE', audit_rows( $new )[1]['action'] );
+  assert_eq( $no, (int) multi( $rt, 'CALL account_delete( 101, 101, \'\' )' )[0][0]['status'], 'no self-delete' );
+  assert_eq( $no, (int) multi( $rt, "CALL account_delete( 101, 103, 'u103@example.org' )" )[0][0]['status'], 'protected address' );
+}
+
+function permit_fixture()
+{
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  $root->query( 'SET FOREIGN_KEY_CHECKS = 0' );
+  $root->query( 'DELETE FROM permits WHERE personID >= 101' );
+  $root->query( 'INSERT INTO permits ( personID, collaboratorID ) VALUES ( 103, 102 )' );
+  $root->query( 'INSERT INTO permits ( personID, instrumentID ) VALUES ( 103, 11 ), ( 103, 12 )' );
+  $root->close();
+}
+
+function permit_rows( $id )
+{
+  return q( connect( 'app' ), "SELECT COALESCE( collaboratorID, 0 ) c, COALESCE( instrumentID, 0 ) i FROM permits
+                               WHERE personID = $id ORDER BY c, i" );
+}
+
+function test_saving_an_account_keeps_collaborator_rows_and_changes_only_the_instrument_permits_asked_for()
+{
+  acct_fixture();
+  permit_fixture();
+  $rt = runtime_db();
+  $ok = config_code( 'OK' );
+  $before = permit_rows( 103 );
+  assert_eq( 3, count( $before ) );
+
+  // A contact-only edit, sending the permits as they are
+  assert_eq( $ok, acct_update( $rt, 101, 103, array( 'phone' => '999' ), '11:12' ) );
+  assert_eq( $before, permit_rows( 103 ), 'a contact edit keeps every permit row' );
+  assert_eq( '999', acct_row( 103 )['phone'] );
+  assert_eq( 0, count( array_filter( audit_rows( 103 ), function ( $r ) { return strpos( $r['new_values'], 'instrumentPermissions' ) !== false; } ) ),
+             'no permit audit when nothing changed' );
+
+  // The same edit leaving the permits alone
+  assert_eq( $ok, acct_update( $rt, 101, 103, array( 'phone' => '998' ), null ) );
+  assert_eq( $before, permit_rows( 103 ) );
+
+  // An intentional change: drop 11, add 13. The collaborator row stays.
+  assert_eq( $ok, acct_update( $rt, 101, 103, array(), '12:13' ) );
+  $after = permit_rows( 103 );
+  assert_eq( array( array( 'c' => 0, 'i' => 12 ), array( 'c' => 0, 'i' => 13 ), array( 'c' => 102, 'i' => 0 ) ), $after );
+  $audit = array_values( array_filter( audit_rows( 103 ), function ( $r ) { return strpos( $r['new_values'], 'instrumentPermissions' ) !== false; } ) );
+  assert_eq( 1, count( $audit ) );
+  assert_eq( '11:12', json_decode( $audit[0]['old_values'], true )['instrumentPermissions'] );
+  assert_eq( '12:13', json_decode( $audit[0]['new_values'], true )['instrumentPermissions'] );
+
+  // Clearing every instrument still leaves the collaborator row
+  assert_eq( $ok, acct_update( $rt, 101, 103, array(), '' ) );
+  assert_eq( array( array( 'c' => 102, 'i' => 0 ) ), permit_rows( 103 ) );
+}
+
+function test_instrument_permits_follow_the_authority_rules()
+{
+  acct_fixture();
+  permit_fixture();
+  $rt = runtime_db();
+  $no = config_code( 'NOTPERMITTED' );
+  $before = permit_rows( 103 );
+  assert_eq( $no, acct_update( $rt, 103, 103, array(), '11:12:14' ), 'a person grants themselves an instrument' );
+  assert_eq( $no, acct_update( $rt, 104, 103, array(), '11' ), 'a data manager changes permits' );
+  assert_eq( $no, acct_update( $rt, 101, 105, array(), '11' ), 'out of scope' );
+  assert_eq( $before, permit_rows( 103 ), 'nothing changed' );
+  // Saving the same list is not a change, so a person's own ordinary edit goes through
+  assert_eq( config_code( 'OK' ), acct_update( $rt, 103, 103, array( 'phone' => '5' ), '11:12' ) );
+}
+
+function test_a_person_cannot_change_their_own_authority_fields()
+{
+  acct_fixture();
+  $app = connect( 'app' );
+  $fields = array(
+    "gmpReviewerRole = 'APPROVER'", "clusterAuthorizations = 'extra:cluster'", 'authenticatePAM = 1',
+    "userNamePAM = 'someone-else'", 'advancelevel = 1', "username = 'x'", 'personGUID = UUID()',
+  );
+  foreach ( array( 101, 103, 105, 106 ) as $id )
+  {
+    $before = q( $app, "SELECT * FROM people WHERE personID = $id" )[0];
+    foreach ( $fields as $set )
+    {
+      $err = as_actor( $app, $id, "UPDATE people SET $set WHERE personID = $id" );
+      assert_true( $err !== null && strpos( $err, 'us3 account authority' ) !== false, "account $id: $set refused" );
+    }
+    assert_eq( $before, q( $app, "SELECT * FROM people WHERE personID = $id" )[0], "account $id unchanged" );
+    assert_eq( array(), audit_rows( $id ), "account $id: no audit row for refused changes" );
+  }
+  // Own contact details, email and password stay open to the person
+  assert_eq( null, as_actor( $app, 103, "UPDATE people SET phone = '1', email = 'self103@example.org', password = MD5( 'n' ) WHERE personID = 103" ) );
+
+  // Through the procedure: a changed authority field is refused, an ordinary edit keeps them
+  $rt = runtime_db();
+  $no = config_code( 'NOTPERMITTED' );
+  assert_eq( $no, acct_update( $rt, 103, 103, array( 'cluster' => 'extra:cluster' ) ), 'cluster' );
+  assert_eq( $no, acct_update( $rt, 103, 103, array( 'gmp' => 'APPROVER' ) ), 'reviewer role' );
+  assert_eq( $no, acct_update( $rt, 103, 103, array( 'pam' => 1, 'pamname' => 'x' ) ), 'PAM' );
+  assert_eq( $no, acct_update( $rt, 103, 103, array( 'advancelevel' => 1 ) ), 'advance level' );
+  $kept = q( $app, 'SELECT gmpReviewerRole, clusterAuthorizations, authenticatePAM, userNamePAM, advancelevel FROM people WHERE personID = 103' )[0];
+  assert_eq( config_code( 'OK' ), acct_update( $rt, 103, 103, array( 'phone' => '6', 'gmp' => $kept['gmpReviewerRole'],
+             'pam' => (int) $kept['authenticatePAM'], 'pamname' => $kept['userNamePAM'] ) ), 'an ordinary self edit' );
+  assert_eq( $kept, q( $app, 'SELECT gmpReviewerRole, clusterAuthorizations, authenticatePAM, userNamePAM, advancelevel FROM people WHERE personID = 103' )[0] );
+}
+
+function test_activation_and_deactivation_each_leave_one_attributable_record_through_every_writer()
+{
+  acct_fixture();
+  $app = connect( 'app' );
+  $rt  = runtime_db();
+  $ok  = config_code( 'OK' );
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  $root->query( 'UPDATE people SET activated = 0 WHERE personID IN ( 102, 103 )' );
+  $root->query( 'DELETE FROM people_audit WHERE personID >= 101' );
+
+  // Direct SQL naming an actor: 0 -> 1, then 1 -> 0
+  assert_eq( null, as_actor( $app, 101, 'UPDATE people SET activated = 1 WHERE personID = 102' ) );
+  assert_eq( null, as_actor( $app, 101, 'UPDATE people SET activated = 0 WHERE personID = 102' ) );
+  $a = audit_rows( 102 );
+  assert_eq( 2, count( $a ), 'one record per change' );
+  foreach ( array( array( 0, 1 ), array( 1, 0 ) ) as $i => $pair )
+  {
+    assert_eq( 'UPDATE', $a[ $i ]['action'] );
+    assert_eq( 101, $a[ $i ]['changed_by_personID'] );
+    assert_eq( $pair[0], json_decode( $a[ $i ]['old_values'], true )['activated'] );
+    assert_eq( $pair[1], json_decode( $a[ $i ]['new_values'], true )['activated'] );
+  }
+
+  // The editor's procedure: 0 -> 1, 1 -> 0
+  assert_eq( $ok, acct_update( $rt, 101, 103, array( 'activated' => 1 ) ) );
+  assert_eq( $ok, acct_update( $rt, 101, 103, array( 'activated' => 0 ) ) );
+  $a = audit_rows( 103 );
+  assert_eq( 2, count( $a ) );
+  assert_eq( 1, json_decode( $a[0]['new_values'], true )['activated'] );
+  assert_eq( 0, json_decode( $a[1]['new_values'], true )['activated'] );
+  assert_eq( 101, $a[1]['changed_by_personID'] );
+
+  // The desktop procedure deactivates a person: one record naming the caller
+  $root->query( 'UPDATE people SET activated = 1 WHERE personID = 103' );
+  $root->query( 'DELETE FROM people_audit WHERE personID = 103' );
+  $db = connect();
+  assert_eq( $ok, call_acct( $db, 'delete_person', 105, array( 103 ) ) );
+  $a = audit_rows( 103 );
+  assert_eq( 1, count( $a ) );
+  assert_eq( 105, $a[0]['changed_by_personID'] );
+  assert_eq( 1, json_decode( $a[0]['old_values'], true )['activated'] );
+  assert_eq( 0, json_decode( $a[0]['new_values'], true )['activated'] );
+
+  // A refused change leaves the account and the trail as they were
+  $root->query( 'UPDATE people SET activated = 1 WHERE personID IN ( 103, 105 )' );
+  $root->query( 'DELETE FROM people_audit WHERE personID >= 101' );
+  assert_true( as_actor( $app, 103, 'UPDATE people SET activated = 0 WHERE personID = 103' ) !== null, 'own activation' );
+  assert_true( as_actor( $app, 101, 'UPDATE people SET activated = 0 WHERE personID = 105' ) !== null, 'out of scope' );
+  assert_eq( array(), audit_rows( 103 ) );
+  assert_eq( array(), audit_rows( 105 ) );
+  assert_eq( 1, acct_row( 105 )['activated'] );
+  $root->close();
+}
+
+function test_self_registration_and_code_activation_go_through_procedures()
+{
+  acct_fixture();
+  $rt = runtime_db();
+  $ok = config_code( 'OK' );
+  $r  = multi( $rt, "CALL account_register( '" . uuid() . "', 'L', 'F', 'o', 'a', 'c', 's', 'z', 'k', 'p', 'reg@example.org', 'codehash', 0 )" );
+  assert_eq( $ok, (int) $r[0][0]['status'] );
+  $id  = (int) $r[0][0]['personID'];
+  $row = acct_row( $id );
+  assert_eq( 1, $row['userlevel'], 'a registered user' );
+  assert_eq( 0, $row['activated'] );
+  assert_eq( 0, (int) multi( $rt, "CALL account_activate( $id, 'wrong' )" )[0][0]['activated'] );
+  assert_eq( 1, (int) multi( $rt, "CALL account_activate( $id, 'codehash' )" )[0][0]['activated'] );
+  assert_eq( 1, acct_row( $id )['activated'] );
+  assert_eq( 0, (int) multi( $rt, "CALL account_activate( $id, 'codehash' )" )[0][0]['activated'], 'only once' );
+  assert_eq( (int) config_code( 'INSERTDUP' ), (int) multi( $rt, "CALL account_register( '" . uuid() . "', 'L', 'F', 'o', 'a', 'c', 's', 'z', 'k', 'p', 'reg@example.org', 'x', 0 )" )[0][0]['status'], 'duplicate address' );
 }
