@@ -637,6 +637,8 @@ BEGIN
 
 END$$
 
+-- Deletes a report. The authority is as before (the owner, or level 3 and above). A report of an experiment
+--  bound to an accepted run is refused, and a delete is audited with the counts of rows removed.
 DROP PROCEDURE IF EXISTS delete_report$$
 CREATE PROCEDURE delete_report ( p_personGUID  CHAR(36),
                                  p_password    VARCHAR(80),
@@ -644,21 +646,40 @@ CREATE PROCEDURE delete_report ( p_personGUID  CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
+  DECLARE l_experimentID INT DEFAULT NULL;
+  DECLARE l_runID        VARCHAR(80) DEFAULT NULL;
+  DECLARE l_triples      INT DEFAULT 0;
+  DECLARE l_documents    INT DEFAULT 0;
+  DECLARE CONTINUE HANDLER FOR NOT FOUND SET l_experimentID = NULL;
+
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
   IF ( verify_report_permission( p_personGUID, p_password, p_reportID ) = @OK ) THEN
 
-    -- Make sure records match if they have related tables or not
-    -- Have to do it in a couple of stages because of the constraints
-    CALL delete_report_rows( p_reportID, NULL );
+    SELECT experimentID, runID INTO l_experimentID, l_runID FROM report WHERE reportID = p_reportID;
 
-    
+    IF ( l_experimentID IS NOT NULL AND us3_experiment_bound( l_experimentID ) = 1 ) THEN
+      SET @US3_LAST_ERRNO = @NOTPERMITTED;
+      SET @US3_LAST_ERROR = 'MySQL: this report belongs to an experiment bound to an accepted run and cannot be deleted';
 
-    
-    
-    
+    ELSE
+      SELECT COUNT(*) INTO l_triples FROM reportTriple WHERE reportID = p_reportID;
+      SELECT COUNT( DISTINCT documentLink.reportDocumentID ) INTO l_documents
+      FROM   reportTriple JOIN documentLink ON documentLink.reportTripleID = reportTriple.reportTripleID
+      WHERE  reportTriple.reportID = p_reportID;
+
+      -- Make sure records match if they have related tables or not
+      -- Have to do it in a couple of stages because of the constraints
+      CALL delete_report_rows( p_reportID, NULL );
+
+      CALL us3_access_audit( 'REPORT_DELETE',
+                             ( SELECT personID FROM people WHERE personGUID = p_personGUID ),
+                             'report', p_reportID, NULL,
+                             JSON_OBJECT( 'experimentID', l_experimentID, 'runID', l_runID,
+                                          'triples', l_triples, 'documents', l_documents ), NULL );
+    END IF;
 
   END IF;
 
