@@ -521,3 +521,79 @@ function test_esign_json_keeps_characters_outside_latin1()
   assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'signer update' );
   assert_eq( $signed, q1( $db, "SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = $id" ), 'signer update' );
 }
+
+// Makes real experiments 1 and 2 owned by the first analyst, replacing any rows an earlier test left there.
+function pf_real_experiments_1_and_2()
+{
+  $app = connect( 'app' );
+  // A source row outside IDs 1 and 2, which are about to be replaced.
+  do
+  {
+    list( $status, $src ) = new_experiment_call( connect(), 'analyst', 'pf-id1-src-' . uniqid(), 2 );
+    assert_eq( config_code( 'OK' ), $status, 'source experiment' );
+  }
+  while ( $src <= 2 );
+  $app->query( 'SET FOREIGN_KEY_CHECKS = 0' );
+  foreach ( array( 1, 2 ) as $id )
+  {
+    $app->query( "DELETE FROM experiment WHERE experimentID = $id" );
+    $app->query( "DELETE FROM experimentPerson WHERE experimentID = $id" );
+    $app->query( "INSERT INTO experiment ( experimentID, projectID, runID, labID, instrumentID, operatorID, experimentGUID, type, runType, runTemp, label, comment, centrifugeProtocol, dateBegin )
+                  SELECT $id, projectID, CONCAT( 'pf-id$id-', UUID() ), labID, instrumentID, operatorID, UUID(), type, runType, runTemp, label, comment, centrifugeProtocol, dateBegin
+                  FROM experiment WHERE experimentID = $src" );
+    $app->query( "INSERT INTO experimentPerson ( experimentID, personID ) VALUES ( $id, 2 )" );
+  }
+  $app->query( 'SET FOREIGN_KEY_CHECKS = 1' );
+}
+
+function pf_timestate_status( $db, $who, $exp )
+{
+  $r = call_proc( $db, 'new_timestate', $who, array( $exp, 'pf.tmst', '<x/>' ) );
+  return (int) $r[0][0]['status'];
+}
+
+function test_real_experiments_1_and_2_get_identical_ownership_checks()
+{
+  $db = connect();
+  pf_real_experiments_1_and_2();
+  foreach ( array( 1, 2 ) as $exp )
+  {
+    assert_eq( config_code( 'NOTPERMITTED' ), pf_timestate_status( $db, 'analyst2', $exp ), "experiment $exp by a non-owner" );
+    assert_eq( config_code( 'OK' ), pf_timestate_status( $db, 'analyst', $exp ), "experiment $exp by the owner" );
+    assert_eq( config_code( 'OK' ), pf_timestate_status( $db, 'admin', $exp ), "experiment $exp by an administrator" );
+  }
+}
+
+function test_an_absent_experiment_1_is_an_ordinary_missing_record()
+{
+  $db  = connect();
+  $app = connect( 'app' );
+  pf_real_experiments_1_and_2();
+  $app->query( 'SET FOREIGN_KEY_CHECKS = 0' );
+  $app->query( 'DELETE FROM timestate WHERE experimentID = 1' );
+  $app->query( 'DELETE FROM experiment WHERE experimentID = 1' );
+  $app->query( 'DELETE FROM experimentPerson WHERE experimentID = 1' );
+  $app->query( 'SET FOREIGN_KEY_CHECKS = 1' );
+
+  foreach ( array( 'analyst', 'analyst2', 'admin' ) as $who )
+    assert_eq( config_code( 'NO_EXPERIMENT' ), pf_timestate_status( $db, $who, 1 ), "absent experiment 1 for $who" );
+  assert_eq( 0, (int) q1( $app, 'SELECT COUNT(*) FROM timestate WHERE experimentID = 1' ), 'nothing written against experiment 1' );
+}
+
+function test_a_solution_is_created_without_any_experiment()
+{
+  $db  = connect();
+  $app = connect( 'app' );
+  $app->query( 'SET FOREIGN_KEY_CHECKS = 0' );
+  $app->query( 'DELETE FROM experiment WHERE experimentID IN ( 1, 2 )' );
+  $app->query( 'SET FOREIGN_KEY_CHECKS = 1' );
+
+  // The experiment and channel arguments are accepted and unused; 1 is what older desktops send.
+  foreach ( array( 1, 0 ) as $exp )
+  {
+    $guid = uuid();
+    $r    = call_proc( $db, 'new_solution', 'analyst', array( $guid, "pf-solution-$exp", 0.72, 20.0, '', $exp, 1, 2 ) );
+    assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], "new_solution with experiment argument $exp" );
+    assert_eq( 1, (int) q1( $app, "SELECT COUNT(*) FROM solution WHERE solutionGUID = '$guid'" ), 'solution row created' );
+  }
+}
