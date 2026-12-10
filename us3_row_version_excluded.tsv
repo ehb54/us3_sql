@@ -26,3 +26,4 @@ people_audit	append-only audit trail
 operationRecord	append-only record of coordinated submissions
 experimentRunReservation	uniqueness record for run IDs, written only inside experiment saves
 personal_access_tokens	API login tokens, outside the instance's data
+account_session	sign-in tokens, written and expired by the account procedures and never edited
