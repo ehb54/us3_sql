@@ -247,8 +247,11 @@ function test_update_person_keeps_the_password_when_the_new_one_is_null_or_empty
     assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'update by an administrator' );
     assert_eq( $stored, q1( $app, 'SELECT password FROM people WHERE personID = 3' ), 'password kept for ' . var_export( $new, true ) );
   }
+  // Another account's password is not changed by an administrator; the owner changes their own
   call_proc( $db, 'update_person', 'admin', array_merge( $fields, array( 'new-pw' ) ) );
-  assert_eq( md5( 'new-pw' ), q1( $app, 'SELECT password FROM people WHERE personID = 3' ), 'a new password is set' );
+  assert_eq( $stored, q1( $app, 'SELECT password FROM people WHERE personID = 3' ), 'an administrator leaves it' );
+  call_proc( $db, 'update_person', 'analyst2', array_merge( $fields, array( 'new-pw' ) ) );
+  assert_eq( md5( 'new-pw' ), q1( $app, 'SELECT password FROM people WHERE personID = 3' ), 'the owner sets a new password' );
   $app->query( "UPDATE people SET password = '$stored' WHERE personID = 3" );
 }
 
