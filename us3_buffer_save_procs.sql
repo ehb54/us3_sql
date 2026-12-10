@@ -828,4 +828,40 @@ BEGIN
   END IF;
 END$$
 
+-- The stored revision of one buffer, for the caller to pass as expected_revision. Same access as get_buffer_info.
+DROP PROCEDURE IF EXISTS get_buffer_revision$$
+CREATE PROCEDURE get_buffer_revision( p_person_guid CHAR(36),
+                                     p_credential  VARCHAR(80),
+                                     p_buffer_id INT )
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_prev_coord INT;
+  DECLARE l_status     INT;
+  DECLARE l_allowed    INT DEFAULT 0;
+  DECLARE l_private    TINYINT DEFAULT 1;
+
+  CALL config();
+  SET l_prev_coord = @US3_COORDINATED;
+  SET @US3_COORDINATED = 1;
+  SET l_status = verify_user( p_person_guid, p_credential );
+  IF ( l_status = @OK AND ( SELECT COUNT(*) FROM buffer WHERE bufferID = p_buffer_id ) > 0 ) THEN
+    SELECT private INTO l_private FROM bufferPerson WHERE bufferID = p_buffer_id;
+    IF ( verify_buffer_permission( p_person_guid, p_credential, p_buffer_id ) = @OK OR NOT l_private ) THEN
+      SET l_allowed = 1;
+    END IF;
+  END IF;
+  SET @US3_COORDINATED = l_prev_coord;
+
+  IF ( l_status <> @OK ) THEN
+    SELECT 'NOT_PERMITTED' AS outcome, NULL AS revision;
+  ELSEIF ( ( SELECT COUNT(*) FROM buffer WHERE bufferID = p_buffer_id ) = 0 ) THEN
+    SELECT 'NOT_FOUND' AS outcome, NULL AS revision;
+  ELSEIF ( l_allowed = 0 ) THEN
+    SELECT 'NOT_PERMITTED' AS outcome, NULL AS revision;
+  ELSE
+    SELECT 'OK' AS outcome, rowVersion AS revision FROM buffer WHERE bufferID = p_buffer_id;
+  END IF;
+END$$
+
 DELIMITER ;

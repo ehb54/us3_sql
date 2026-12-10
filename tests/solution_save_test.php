@@ -26,7 +26,7 @@ function s1_logins()
 function s1_allowlist()
 {
   return array( 'validate_user', 'get_user_info', 'solution_save_capabilities', 'save_solution',
-                'save_solution_in_import', 'delete_buffer', 'delete_analyte',
+                'save_solution_in_import', 'delete_buffer', 'delete_analyte', 'get_solution_revision',
                 'get_experiment_info_by_runID', 'new_experiment', 'get_experiment_info', 'delete_speedsteps',
                 'delete_rawData', 'delete_experiment_solutions', 'delete_cell_experiments', 'new_cell_experiment',
                 'new_rawData', 'upload_aucData', 'new_experiment_solution' );
@@ -1413,4 +1413,56 @@ function test_s1_create_owner_decision_equals_new_solution()
   assert_eq( 'SAVED', s1_save( $db, 'carol', uuid(), null, s1_body( 'create', $g, 2,
     array( 'description' => 'S-new', 'common_vbar20' => 0.73, 'storage_temp' => 4, 'notes' => 'n' ), array( 'buffer_guid' => $ids['B1'] ) ) )['outcome'], 'carol creates for alice' );
   assert_eq( 2, (int) s1_connect( 'reader' )->query( "SELECT personID FROM solutionPerson sp JOIN solution s USING ( solutionID ) WHERE s.solutionGUID = '$g'" )->fetch_row()[0], 'the solution is alice\'s' );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Revision read: the value save_solution expects, with the access of get_solution
+// ---------------------------------------------------------------------------------------------
+
+function s1_revision_read( $db, $who, $id, $password = null )
+{
+  $p = s1_people()[ $who ];
+  return multi( $db, 'CALL get_solution_revision( ' . sql_literal( $db, $p[0] ) . ', ' . sql_literal( $db, $password ?? $p[1] ) . ", $id )" )[0][0];
+}
+
+function s1_stored_revision( $id )
+{
+  return (int) s1_connect( 'reader' )->query( "SELECT rowVersion FROM solution WHERE solutionID = $id" )->fetch_row()[0];
+}
+
+function test_s1_get_solution_revision_follows_get_solution_access()
+{
+  s1_seed();
+  $db     = s1_connect();
+  $legacy = s1_connect( 'legacy' );
+  $n      = 0;
+  // S-1 and S-2 are alice's
+  foreach ( array( 'alice', 'carol', 'admin', 'zero' ) as $who )
+    foreach ( array( 1, 2 ) as $id )
+    {
+      $sets = s1_call( $legacy, 'get_solution', $who, array( $id ) );
+      $info = (int) $sets[0][0]['status'] === 0 && count( $sets ) > 1 ? 0 : 1;
+      $row  = s1_revision_read( $db, $who, $id );
+      assert_eq( $info === 0 ? 'OK' : 'NOT_PERMITTED', $row['outcome'], "$who reads solution $id as get_solution allows" );
+      assert_eq( $info === 0 ? s1_stored_revision( $id ) : null, $row['revision'] === null ? null : (int) $row['revision'], "$who reads solution $id: the stored revision only when allowed" );
+      $n++;
+    }
+  assert_eq( 8, $n, 'the whole matrix ran' );
+  assert_eq( 'NOT_FOUND', s1_revision_read( $db, 'alice', 99 )['outcome'], 'no such solution' );
+  assert_eq( 'NOT_PERMITTED', s1_revision_read( $db, 'alice', 1, 'wrong' )['outcome'], 'bad credential' );
+  assert_eq( 'NOT_PERMITTED', s1_revision_read( $db, 'alice', 99, 'wrong' )['outcome'], 'bad credential on a missing solution' );
+}
+
+function test_s1_the_revision_read_is_the_revision_the_next_edit_expects()
+{
+  s1_seed();
+  $db   = s1_connect();
+  $ids  = s1_ids();
+  $rev  = (int) s1_revision_read( $db, 'alice', 1 )['revision'];
+  $edit = s1_save( $db, 'alice', uuid(), $rev, s1_edit_body( $ids['S1'], array( 'notes' => 'first' ), array() ) );
+  assert_eq( 'SAVED', $edit['outcome'], 'an edit at the read revision' );
+  assert_eq( (int) $edit['revision'], (int) s1_revision_read( $db, 'alice', 1 )['revision'], 'the read after the save equals the save result' );
+  assert_eq( 'STALE_REVISION', s1_save( $db, 'alice', uuid(), $rev, s1_edit_body( $ids['S1'], array( 'notes' => 'second' ), array() ) )['outcome'], 'the earlier revision is stale' );
+  $again = (int) s1_revision_read( $db, 'alice', 1 )['revision'];
+  assert_eq( 'SAVED', s1_save( $db, 'alice', uuid(), $again, s1_edit_body( $ids['S1'], array( 'notes' => 'second' ), array() ) )['outcome'], 'an edit at the re-read revision' );
 }

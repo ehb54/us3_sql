@@ -24,7 +24,7 @@ function ps_logins()
 function ps_allowlist()
 {
   return array( 'validate_user', 'get_user_info', 'project_save_capabilities', 'save_project',
-                'save_project_in_import', 'delete_project', 'get_project_info' );
+                'save_project_in_import', 'delete_project', 'get_project_info', 'get_project_revision' );
 }
 
 function ps_connect( $who = 'app', $name = null )
@@ -1055,4 +1055,51 @@ function test_ps_create_owner_decision_equals_new_project2()
   assert_eq( 20, $n, 'the whole matrix ran' );
   // alice and carol only for themselves, admin and the permitted operator for each of the three people
   assert_eq( 8, $accepted, 'owner, administrator and operator with a permit' );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Revision read: the value save_project expects, with the access of get_project_info
+// ---------------------------------------------------------------------------------------------
+
+function ps_revision_read( $db, $who, $id, $password = null )
+{
+  $p = ps_people()[ $who ];
+  return multi( $db, 'CALL get_project_revision( ' . sql_literal( $db, $p[0] ) . ', ' . sql_literal( $db, $password ?? $p[1] ) . ", $id )" )[0][0];
+}
+
+function test_ps_get_project_revision_follows_get_project_info_access()
+{
+  ps_seed();
+  $db     = ps_connect();
+  $legacy = ps_connect( 'legacy' );
+  $n      = 0;
+  // P1 is alice's and dave's, P2 alice's, P3 carol's
+  foreach ( array( 'alice', 'carol', 'admin', 'dave', 'zero' ) as $who )
+    foreach ( array( 1, 2, 3 ) as $id )
+    {
+      $sets = ps_call( $legacy, 'get_project_info', $who, array( $id ) );
+      $info = (int) $sets[0][0]['status'] === 0 && count( $sets ) > 1 ? 0 : 1;
+      $row  = ps_revision_read( $db, $who, $id );
+      assert_eq( $info === 0 ? 'OK' : 'NOT_PERMITTED', $row['outcome'], "$who reads project $id as get_project_info allows" );
+      assert_eq( $info === 0 ? ps_rev( $id ) : null, $row['revision'] === null ? null : (int) $row['revision'], "$who reads project $id: the stored revision only when allowed" );
+      $n++;
+    }
+  assert_eq( 15, $n, 'the whole matrix ran' );
+  assert_eq( 'NOT_FOUND', ps_revision_read( $db, 'alice', 99 )['outcome'], 'no such project' );
+  assert_eq( 'NOT_PERMITTED', ps_revision_read( $db, 'alice', 1, 'wrong' )['outcome'], 'bad credential' );
+  assert_eq( 'NOT_PERMITTED', ps_revision_read( $db, 'alice', 99, 'wrong' )['outcome'], 'bad credential on a missing project' );
+}
+
+function test_ps_the_revision_read_is_the_revision_the_next_edit_expects()
+{
+  ps_seed();
+  $db   = ps_connect();
+  $ids  = ps_ids();
+  $rev  = (int) ps_revision_read( $db, 'alice', 1 )['revision'];
+  $edit = ps_save( $db, 'alice', uuid(), $rev, ps_edit_body( $ids['P1'], array( 'notes' => 'first' ) ) );
+  assert_eq( 'SAVED', $edit['outcome'], 'an edit at the read revision' );
+  assert_eq( (int) $edit['revision'], (int) ps_revision_read( $db, 'alice', 1 )['revision'], 'the read after the save equals the save result' );
+  assert_eq( 'STALE_REVISION', ps_save( $db, 'alice', uuid(), $rev, ps_edit_body( $ids['P1'], array( 'notes' => 'second' ) ) )['outcome'], 'the earlier revision is stale' );
+  $again = (int) ps_revision_read( $db, 'alice', 1 )['revision'];
+  assert_eq( 'SAVED', ps_save( $db, 'alice', uuid(), $again, ps_edit_body( $ids['P1'], array( 'notes' => 'second' ) ) )['outcome'], 'an edit at the re-read revision' );
 }

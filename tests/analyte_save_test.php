@@ -24,7 +24,7 @@ function an_logins()
 function an_allowlist()
 {
   return array( 'validate_user', 'get_user_info', 'analyte_save_capabilities', 'save_analyte',
-                'save_analyte_in_import', 'delete_analyte', 'save_solution' );
+                'save_analyte_in_import', 'delete_analyte', 'save_solution', 'get_analyte_revision' );
 }
 
 function an_connect( $who = 'app', $name = null )
@@ -1300,4 +1300,51 @@ function test_an_create_owner_decision_equals_new_analyte()
     } );
   assert_eq( 20, $n, 'the whole matrix ran' );
   assert_eq( 12, $accepted, 'four verified callers, including an operator, may create for each of the three people' );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Revision read: the value save_analyte expects, with the access of get_analyte_info
+// ---------------------------------------------------------------------------------------------
+
+function an_revision_read( $db, $who, $id, $password = null )
+{
+  $p = an_people()[ $who ];
+  return multi( $db, 'CALL get_analyte_revision( ' . sql_literal( $db, $p[0] ) . ', ' . sql_literal( $db, $password ?? $p[1] ) . ", $id )" )[0][0];
+}
+
+function test_an_get_analyte_revision_follows_get_analyte_info_access()
+{
+  an_seed();
+  $db     = an_connect();
+  $legacy = an_connect( 'legacy' );
+  $n      = 0;
+  // A1 and A3 are alice's, A2 is carol's
+  foreach ( array( 'alice', 'carol', 'admin', 'oper', 'zero' ) as $who )
+    foreach ( array( 1, 2, 3 ) as $id )
+    {
+      $sets = an_call( $legacy, 'get_analyte_info', $who, array( $id ) );
+      $info = (int) $sets[0][0]['status'] === 0 && count( $sets ) > 1 ? 0 : 1;
+      $row  = an_revision_read( $db, $who, $id );
+      assert_eq( $info === 0 ? 'OK' : 'NOT_PERMITTED', $row['outcome'], "$who reads analyte $id as get_analyte_info allows" );
+      assert_eq( $info === 0 ? an_rev( $id ) : null, $row['revision'] === null ? null : (int) $row['revision'], "$who reads analyte $id: the stored revision only when allowed" );
+      $n++;
+    }
+  assert_eq( 15, $n, 'the whole matrix ran' );
+  assert_eq( 'NOT_FOUND', an_revision_read( $db, 'alice', 99 )['outcome'], 'no such analyte' );
+  assert_eq( 'NOT_PERMITTED', an_revision_read( $db, 'alice', 1, 'wrong' )['outcome'], 'bad credential' );
+  assert_eq( 'NOT_PERMITTED', an_revision_read( $db, 'alice', 99, 'wrong' )['outcome'], 'bad credential on a missing analyte' );
+}
+
+function test_an_the_revision_read_is_the_revision_the_next_edit_expects()
+{
+  an_seed();
+  $db   = an_connect();
+  $ids  = an_ids();
+  $rev  = (int) an_revision_read( $db, 'alice', 1 )['revision'];
+  $edit = an_save( $db, 'alice', uuid(), $rev, an_edit_body( $ids['A1'], array( 'description' => 'first' ) ) );
+  assert_eq( 'SAVED', $edit['outcome'], 'an edit at the read revision' );
+  assert_eq( (int) $edit['revision'], (int) an_revision_read( $db, 'alice', 1 )['revision'], 'the read after the save equals the save result' );
+  assert_eq( 'STALE_REVISION', an_save( $db, 'alice', uuid(), $rev, an_edit_body( $ids['A1'], array( 'description' => 'second' ) ) )['outcome'], 'the earlier revision is stale' );
+  $again = (int) an_revision_read( $db, 'alice', 1 )['revision'];
+  assert_eq( 'SAVED', an_save( $db, 'alice', uuid(), $again, an_edit_body( $ids['A1'], array( 'description' => 'second' ) ) )['outcome'], 'an edit at the re-read revision' );
 }

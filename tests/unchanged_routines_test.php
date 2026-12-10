@@ -19,13 +19,13 @@ function changed_routines()
     'update_autoflowAnalysisVelMwl_channel_prepDone_in_txn', 'reset_autoflowAnalysisVelMwl_channel_incomplete_in_txn',
     // Atomic solution save and the constituent deletes that share its locks
     'solution_save_core', 'save_solution', 'save_solution_in_import', 'solution_save_capabilities',
-    'delete_buffer', 'delete_analyte',
+    'delete_buffer', 'delete_analyte', 'get_solution_revision',
     // Atomic buffer save
-    'buffer_save_core', 'save_buffer', 'save_buffer_in_import', 'buffer_save_capabilities',
+    'buffer_save_core', 'save_buffer', 'save_buffer_in_import', 'buffer_save_capabilities', 'get_buffer_revision',
     // Atomic analyte save
-    'analyte_save_core', 'save_analyte', 'save_analyte_in_import', 'analyte_save_capabilities',
+    'analyte_save_core', 'save_analyte', 'save_analyte_in_import', 'analyte_save_capabilities', 'get_analyte_revision',
     // Atomic project save and the delete that shares its lock
-    'project_save_core', 'save_project', 'save_project_in_import', 'project_save_capabilities',
+    'project_save_core', 'save_project', 'save_project_in_import', 'project_save_capabilities', 'get_project_revision',
     'get_project_experiments', 'delete_project',
     // Sign-in session tokens and the person edit that verifies before comparing
     'update_person', 'check_user_password', 'confirm_password', 'create_session', 'create_session_for',

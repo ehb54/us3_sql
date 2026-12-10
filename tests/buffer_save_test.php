@@ -24,7 +24,7 @@ function bs_logins()
 function bs_allowlist()
 {
   return array( 'validate_user', 'get_user_info', 'buffer_save_capabilities', 'save_buffer',
-                'save_buffer_in_import', 'delete_buffer', 'save_solution' );
+                'save_buffer_in_import', 'delete_buffer', 'save_solution', 'get_buffer_revision' );
 }
 
 function bs_connect( $who = 'app', $name = null )
@@ -1240,4 +1240,54 @@ function test_bs_create_owner_decision_equals_new_buffer()
     } );
   assert_eq( 16, $n, 'the whole matrix ran' );
   assert_eq( 9, $accepted, 'three verified callers may create for each of the three people' );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Revision read: the value save_buffer expects, with the access of get_buffer_info
+// ---------------------------------------------------------------------------------------------
+
+function bs_revision_read( $db, $who, $id, $password = null )
+{
+  $p = bs_people()[ $who ];
+  $sets = multi( $db, 'CALL get_buffer_revision( ' . sql_literal( $db, $p[0] ) . ', ' . sql_literal( $db, $password ?? $p[1] ) . ", $id )" );
+  return $sets[0][0];
+}
+
+function test_bs_get_buffer_revision_follows_get_buffer_info_access()
+{
+  bs_seed();
+  $db     = bs_connect();
+  $legacy = bs_connect( 'legacy' );
+  $n      = 0;
+  // B1 is alice's public buffer, B2 her private one, B3 carol's private one, 99 does not exist
+  foreach ( array( 'alice', 'carol', 'admin', 'zero' ) as $who )
+    foreach ( array( 1, 2, 3 ) as $id )
+    {
+      // A refused private buffer can still report status 0, so a data set is what shows access
+      $sets = bs_call( $legacy, 'get_buffer_info', $who, array( $id ) );
+      $info = (int) $sets[0][0]['status'] === 0 && count( $sets ) > 1 ? 0 : 1;
+      $row  = bs_revision_read( $db, $who, $id );
+      assert_eq( $info === 0 ? 'OK' : 'NOT_PERMITTED', $row['outcome'], "$who reads buffer $id as get_buffer_info allows" );
+      assert_eq( $info === 0 ? bs_rev( $id ) : null, $row['revision'] === null ? null : (int) $row['revision'], "$who reads buffer $id: the stored revision only when allowed" );
+      $n++;
+    }
+  assert_eq( 12, $n, 'the whole matrix ran' );
+  assert_eq( 'NOT_FOUND', bs_revision_read( $db, 'alice', 99 )['outcome'], 'no such buffer' );
+  assert_eq( 'NOT_PERMITTED', bs_revision_read( $db, 'alice', 1, 'wrong' )['outcome'], 'bad credential' );
+  assert_eq( 'NOT_PERMITTED', bs_revision_read( $db, 'alice', 99, 'wrong' )['outcome'], 'bad credential on a missing buffer' );
+}
+
+function test_bs_the_revision_read_is_the_revision_the_next_edit_expects()
+{
+  bs_seed();
+  $db   = bs_connect();
+  $ids  = bs_ids();
+  $rev  = (int) bs_revision_read( $db, 'alice', 1 )['revision'];
+  $edit = bs_save( $db, 'alice', uuid(), $rev, bs_edit_body( $ids['B1'], array( 'description' => 'first' ), array() ) );
+  assert_eq( 'SAVED', $edit['outcome'], 'an edit at the read revision' );
+  assert_eq( (int) $edit['revision'], (int) bs_revision_read( $db, 'alice', 1 )['revision'], 'the read after the save equals the save result' );
+  $stale = bs_save( $db, 'alice', uuid(), $rev, bs_edit_body( $ids['B1'], array( 'description' => 'second' ), array() ) );
+  assert_eq( 'STALE_REVISION', $stale['outcome'], 'the earlier revision is stale' );
+  $again = (int) bs_revision_read( $db, 'alice', 1 )['revision'];
+  assert_eq( 'SAVED', bs_save( $db, 'alice', uuid(), $again, bs_edit_body( $ids['B1'], array( 'description' => 'second' ), array() ) )['outcome'], 'an edit at the re-read revision' );
 }

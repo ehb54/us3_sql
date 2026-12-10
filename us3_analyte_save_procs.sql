@@ -833,4 +833,38 @@ BEGIN
   END IF;
 END$$
 
+-- The stored revision of one analyte, for the caller to pass as expected_revision. Same access as get_analyte_info.
+DROP PROCEDURE IF EXISTS get_analyte_revision$$
+CREATE PROCEDURE get_analyte_revision( p_person_guid CHAR(36),
+                                     p_credential  VARCHAR(80),
+                                     p_analyte_id INT )
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_prev_coord INT;
+  DECLARE l_status     INT;
+  DECLARE l_allowed    INT DEFAULT 0;
+
+  CALL config();
+  SET l_prev_coord = @US3_COORDINATED;
+  SET @US3_COORDINATED = 1;
+  SET l_status = verify_user( p_person_guid, p_credential );
+  IF ( l_status = @OK AND ( SELECT COUNT(*) FROM analyte WHERE analyteID = p_analyte_id ) > 0 ) THEN
+    IF ( verify_analyte_permission( p_person_guid, p_credential, p_analyte_id ) = @OK ) THEN
+      SET l_allowed = 1;
+    END IF;
+  END IF;
+  SET @US3_COORDINATED = l_prev_coord;
+
+  IF ( l_status <> @OK ) THEN
+    SELECT 'NOT_PERMITTED' AS outcome, NULL AS revision;
+  ELSEIF ( ( SELECT COUNT(*) FROM analyte WHERE analyteID = p_analyte_id ) = 0 ) THEN
+    SELECT 'NOT_FOUND' AS outcome, NULL AS revision;
+  ELSEIF ( l_allowed = 0 ) THEN
+    SELECT 'NOT_PERMITTED' AS outcome, NULL AS revision;
+  ELSE
+    SELECT 'OK' AS outcome, rowVersion AS revision FROM analyte WHERE analyteID = p_analyte_id;
+  END IF;
+END$$
+
 DELIMITER ;

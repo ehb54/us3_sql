@@ -878,4 +878,38 @@ BEGIN
   END IF;
 END$$
 
+-- The stored revision of one solution, for the caller to pass as expected_revision. Same access as get_solution.
+DROP PROCEDURE IF EXISTS get_solution_revision$$
+CREATE PROCEDURE get_solution_revision( p_person_guid CHAR(36),
+                                     p_credential  VARCHAR(80),
+                                     p_solution_id INT )
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_prev_coord INT;
+  DECLARE l_status     INT;
+  DECLARE l_allowed    INT DEFAULT 0;
+
+  CALL config();
+  SET l_prev_coord = @US3_COORDINATED;
+  SET @US3_COORDINATED = 1;
+  SET l_status = verify_user( p_person_guid, p_credential );
+  IF ( l_status = @OK AND ( SELECT COUNT(*) FROM solution WHERE solutionID = p_solution_id ) > 0 ) THEN
+    IF ( verify_solution_permission( p_person_guid, p_credential, p_solution_id ) = @OK ) THEN
+      SET l_allowed = 1;
+    END IF;
+  END IF;
+  SET @US3_COORDINATED = l_prev_coord;
+
+  IF ( l_status <> @OK ) THEN
+    SELECT 'NOT_PERMITTED' AS outcome, NULL AS revision;
+  ELSEIF ( ( SELECT COUNT(*) FROM solution WHERE solutionID = p_solution_id ) = 0 ) THEN
+    SELECT 'NOT_FOUND' AS outcome, NULL AS revision;
+  ELSEIF ( l_allowed = 0 ) THEN
+    SELECT 'NOT_PERMITTED' AS outcome, NULL AS revision;
+  ELSE
+    SELECT 'OK' AS outcome, rowVersion AS revision FROM solution WHERE solutionID = p_solution_id;
+  END IF;
+END$$
+
 DELIMITER ;
