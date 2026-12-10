@@ -27,3 +27,18 @@ in-place upgrade adds (row versions, run ID reservations, report links). Reload
 them on an existing instance only after it has the release's schema: on an
 upgraded host, us3lims_dbutils' uslims_upgrade.php loads them, then the row-version
 triggers (us3_row_version_triggers.sql), in that order.
+
+Instruments, labs and reference data (4.3). Every change to a rotor, rotor calibration, radial calibration, lab,
+instrument or reference scan, and every read of an instrument's connection secret through
+decode_instrument_passw, writes a row to access_audit (target types rotor, calibration, instrument, lab,
+reference_scan). The delete procedures refuse while something still uses the item and name what it is in
+@US3_LAST_ERROR: a rotor (experiments, saved protocols, experiments on its calibrations), a calibration
+(experiments), an instrument (experiments, instrument permits, reference scans), a lab (instruments, rotors,
+experiments). add_lab needs level 4; the web page uses lab_create, lab_update and lab_delete with the sign-in
+token. Data that is already in a database is reported, not changed. To list permits and reference scans that
+name an instrument that no longer exists:
+
+  SELECT p.permitID, p.personID, p.instrumentID FROM permits p LEFT JOIN instrument i ON i.instrumentID = p.instrumentID
+   WHERE p.instrumentID IS NOT NULL AND i.instrumentID IS NULL;
+  SELECT r.ID, r.instrumentID FROM referenceScan r LEFT JOIN instrument i ON i.instrumentID = r.instrumentID
+   WHERE i.instrumentID IS NULL;

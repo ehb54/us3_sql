@@ -844,6 +844,7 @@ account_update: BEGIN
   DECLARE refused     TINYINT DEFAULT 0;
   DECLARE duplicate_key TINYINT DEFAULT 0;
   DECLARE missing     TINYINT DEFAULT 0;
+  DECLARE bad_instrument TINYINT DEFAULT 0;
 
   DECLARE CONTINUE HANDLER FOR SQLSTATE '45000' SET refused = 1;
   DECLARE CONTINUE HANDLER FOR 1062 SET duplicate_key = 1;
@@ -884,6 +885,17 @@ account_update: BEGIN
         END IF;
       END WHILE;
 
+      -- A permit names an instrument that exists; a permit already held is left as it is
+      SET l_rest = l_new_inst;
+      WHILE ( l_rest <> '' AND bad_instrument = 0 ) DO
+        SET l_id   = SUBSTRING_INDEX( l_rest, ':', 1 );
+        SET l_rest = IF( LOCATE( ':', l_rest ) > 0, SUBSTRING( l_rest, LOCATE( ':', l_rest ) + 1 ), '' );
+        IF ( FIND_IN_SET( l_id, REPLACE( l_old_inst, ':', ',' ) ) = 0
+             AND NOT EXISTS ( SELECT 1 FROM instrument WHERE instrumentID = CAST( l_id AS UNSIGNED ) ) ) THEN
+          SET bad_instrument = 1;
+        END IF;
+      END WHILE;
+
       -- Changed when the sizes differ or a requested ID is not already permitted
       SET l_changed = ( CHAR_LENGTH( l_new_inst ) - CHAR_LENGTH( REPLACE( l_new_inst, ':', '' ) )
                         <> CHAR_LENGTH( l_old_inst ) - CHAR_LENGTH( REPLACE( l_old_inst, ':', '' ) )
@@ -903,7 +915,7 @@ account_update: BEGIN
       END IF;
     END IF;
 
-    IF ( refused = 0 ) THEN
+    IF ( refused = 0 AND bad_instrument = 0 ) THEN
       UPDATE people SET
              lname                 = p_lname,
              fname                 = p_fname,
@@ -926,7 +938,7 @@ account_update: BEGIN
       WHERE  personID = p_target;
     END IF;
 
-    IF ( refused = 0 AND duplicate_key = 0 AND l_changed = 1 ) THEN
+    IF ( refused = 0 AND bad_instrument = 0 AND duplicate_key = 0 AND l_changed = 1 ) THEN
       DELETE FROM permits
       WHERE  personID = p_target AND instrumentID IS NOT NULL AND collaboratorID IS NULL;
       SET l_rest = l_new_inst;
@@ -945,6 +957,8 @@ account_update: BEGIN
 
   IF ( refused = 1 ) THEN
     SET l_status = @NOTPERMITTED;
+  ELSEIF ( bad_instrument = 1 ) THEN
+    SET l_status = @CONSTRAINT_FAILED;
   ELSEIF ( duplicate_key = 1 ) THEN
     SET l_status = @INSERTDUP;
   ELSEIF ( missing = 1 ) THEN

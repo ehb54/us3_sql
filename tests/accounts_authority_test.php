@@ -517,6 +517,8 @@ function permit_fixture()
   $root->select_db( cfg( 'db' ) );
   $root->query( 'SET FOREIGN_KEY_CHECKS = 0' );
   $root->query( 'DELETE FROM permits WHERE personID >= 101' );
+  // A permit names an instrument that exists
+  $root->query( "REPLACE INTO instrument ( instrumentID, labID, name ) VALUES ( 11, 1, 'i11' ), ( 12, 1, 'i12' ), ( 13, 1, 'i13' ), ( 14, 1, 'i14' )" );
   $root->query( 'INSERT INTO permits ( personID, collaboratorID ) VALUES ( 103, 102 )' );
   $root->query( 'INSERT INTO permits ( personID, instrumentID ) VALUES ( 103, 11 ), ( 103, 12 )' );
   $root->close();
