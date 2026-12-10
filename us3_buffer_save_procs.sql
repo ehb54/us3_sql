@@ -76,7 +76,6 @@ main: BEGIN
   DECLARE l_conc         FLOAT;
   DECLARE l_name         VARCHAR(20);
   DECLARE l_path         VARCHAR(30);
-  DECLARE l_max          DOUBLE;
   DECLARE l_tok          VARCHAR(60);
   DECLARE l_rec_kind     VARCHAR(64);
   DECLARE l_rec_actor    INT;
@@ -291,8 +290,8 @@ main: BEGIN
         LEAVE body;
       END IF;
       SET l_text = JSON_VALUE( l_fields, '$.description' );
-      IF ( CHAR_LENGTH( TRIM( l_text ) ) = 0 OR CHAR_LENGTH( l_text ) > 1000 ) THEN
-        SET @US3_LAST_ERROR = 'description must be 1 to 1000 characters';
+      IF ( CHAR_LENGTH( TRIM( l_text ) ) = 0 ) THEN
+        SET @US3_LAST_ERROR = 'description must not be empty';
         LEAVE body;
       END IF;
       -- The desktop reads this marker as "manual" and strips it; the flag carries that fact
@@ -312,19 +311,18 @@ main: BEGIN
     props: WHILE l_i < 4 DO
       SET l_name = ELT( l_i + 1, 'compressibility', 'ph', 'density', 'viscosity' );
       SET l_path = CONCAT( '$.', l_name );
-      SET l_max  = IF( l_i = 1, 14, 1e9 );
-      IF ( JSON_CONTAINS_PATH( l_fields, 'one', l_path ) = 1 ) THEN
+            IF ( JSON_CONTAINS_PATH( l_fields, 'one', l_path ) = 1 ) THEN
         SET l_type = JSON_TYPE( JSON_EXTRACT( l_fields, l_path ) );
         SET l_value = NULL;
         IF ( l_type = 'NULL' ) THEN
           SET l_tok = 'Z';
         ELSEIF ( l_type = 'STRING' AND CHAR_LENGTH( JSON_VALUE( l_fields, l_path ) ) <= 40 AND
                  JSON_VALUE( l_fields, l_path ) REGEXP
-                 '^([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][+-]?[0-9]{1,3})?$' ) THEN
+                 '^[-]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][+-]?[0-9]{1,3})?$' ) THEN
           SET l_text  = JSON_VALUE( l_fields, l_path );
           SET l_value = l_text + 0e0;
-          IF ( l_value < 0 OR l_value > l_max ) THEN
-            SET @US3_LAST_ERROR = CONCAT( l_name, ' is out of range' );
+          IF ( ABS( l_value ) > 3.4028234663852886e38 ) THEN
+            SET @US3_LAST_ERROR = CONCAT( l_name, ' is beyond the FLOAT range' );
             LEAVE body;
           END IF;
           SET l_tok = CONCAT( 'N', l_text );
@@ -408,8 +406,8 @@ main: BEGIN
         END IF;
         SET l_text  = JSON_VALUE( l_item, '$.concentration' );
         SET l_value = l_text + 0e0;
-        IF ( l_value < 0 OR l_value > 1e9 ) THEN
-          SET @US3_LAST_ERROR = CONCAT( 'upsert entry ', l_i, ' concentration must be from 0 to 1e9' );
+        IF ( l_value > 3.4028234663852886e38 ) THEN
+          SET @US3_LAST_ERROR = CONCAT( 'upsert entry ', l_i, ' concentration is beyond the FLOAT range' );
           LEAVE body;
         END IF;
         SET l_dup = 0;

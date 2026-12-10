@@ -1038,14 +1038,12 @@ function test_bs_invalid_requests_are_refused_without_a_write()
     'concentration not text'      => array( null, $mut( $create, function ( &$b ) use ( $cm ) { $b['components'] = $cm( array( 'upsert' => array( array( 'component_id' => 1, 'concentration' => 0.5 ) ) ) ); } ) ),
     'concentration not decimal'   => array( null, $mut( $create, function ( &$b ) use ( $cm ) { $b['components'] = $cm( array( 'upsert' => array( bs_up( 1, '0x10' ) ) ) ); } ) ),
     'concentration negative'      => array( null, $mut( $create, function ( &$b ) use ( $cm ) { $b['components'] = $cm( array( 'upsert' => array( bs_up( 1, '-1' ) ) ) ); } ) ),
-    'concentration out of range'  => array( null, $mut( $create, function ( &$b ) use ( $cm ) { $b['components'] = $cm( array( 'upsert' => array( bs_up( 1, '1e99' ) ) ) ); } ) ),
+    'concentration beyond FLOAT'  => array( null, $mut( $create, function ( &$b ) use ( $cm ) { $b['components'] = $cm( array( 'upsert' => array( bs_up( 1, '1e99' ) ) ) ); } ) ),
     'component id as text'        => array( null, $mut( $create, function ( &$b ) use ( $cm ) { $b['components'] = $cm( array( 'upsert' => array( array( 'component_id' => '1', 'concentration' => '1' ) ) ) ); } ) ),
     'component id zero'           => array( null, $mut( $create, function ( &$b ) use ( $cm ) { $b['components'] = $cm( array( 'upsert' => array( bs_up( 0, '1' ) ) ) ); } ) ),
     'description empty'           => array( null, $mut( $create, function ( &$b ) use ( $fl ) { $b['fields'] = $fl( array( 'description' => '  ' ) ); } ) ),
-    'description too long'        => array( null, $mut( $create, function ( &$b ) use ( $fl ) { $b['fields'] = $fl( array( 'description' => str_repeat( 'x', 1001 ) ) ); } ) ),
     'description with marker'     => array( null, $mut( $create, function ( &$b ) use ( $fl ) { $b['fields'] = $fl( array( 'description' => 'Tris  [M]' ) ); } ) ),
-    'ph above 14'                 => array( null, $mut( $create, function ( &$b ) use ( $fl ) { $b['fields'] = $fl( array( 'ph' => '14.5' ) ); } ) ),
-    'density negative'            => array( null, $mut( $create, function ( &$b ) use ( $fl ) { $b['fields'] = $fl( array( 'density' => '-1' ) ); } ) ),
+    'ph beyond FLOAT'             => array( null, $mut( $create, function ( &$b ) use ( $fl ) { $b['fields'] = $fl( array( 'ph' => '1e39' ) ); } ) ),
     'density as number'           => array( null, $mut( $create, function ( &$b ) use ( $fl ) { $b['fields'] = $fl( array( 'density' => 1.005 ) ); } ) ),
     'viscosity not decimal'       => array( null, $mut( $create, function ( &$b ) use ( $fl ) { $b['fields'] = $fl( array( 'viscosity' => 'abc' ) ); } ) ),
     'compressibility too long'    => array( null, $mut( $create, function ( &$b ) use ( $fl ) { $b['fields'] = $fl( array( 'compressibility' => '0.' . str_repeat( '1', 45 ) ) ); } ) ),
@@ -1088,6 +1086,36 @@ function test_bs_invalid_requests_are_refused_without_a_write()
   }
   // A create with no components is allowed
   assert_eq( 'SAVED', bs_save( $db, 'alice', uuid(), null, bs_create_body( uuid(), array( 'components' => (object) array() ) ) )['outcome'], 'a buffer without components' );
+}
+
+function test_bs_values_the_columns_accept_are_accepted()
+{
+  bs_seed();
+  $db   = bs_connect();
+  $long = str_repeat( 'x', 20000 );
+  $cases = array(
+    'long description'     => array( array( 'description' => $long ), array() ),
+    'ph above 14'          => array( array( 'ph' => '14.5' ), array() ),
+    'negative ph'          => array( array( 'ph' => '-2.5' ), array() ),
+    'negative density'     => array( array( 'density' => '-1' ), array() ),
+    'large viscosity'      => array( array( 'viscosity' => '5e9' ), array() ),
+    'large compressibility' => array( array( 'compressibility' => '1e30' ), array() ),
+    'large concentration'  => array( array(), array( 'upsert' => array( bs_up( 1, '5e9' ) ) ) ),
+  );
+  foreach ( $cases as $label => $c )
+  {
+    $g = uuid();
+    $r = bs_save( $db, 'alice', uuid(), null, bs_create_body( $g, array( 'fields' => (object) bs_fields( $c[0] ),
+           'components' => (object) ( $c[1] ?: array( 'upsert' => array( bs_up( 1, '1' ) ) ) ) ) ) );
+    assert_eq( 'SAVED', $r['outcome'], $label );
+    $b = bs_buffer( $g );
+    if ( isset( $c[0]['description'] ) ) assert_eq( $long, $b['buffer']['description'], "$label stored" );
+    if ( isset( $c[0]['ph'] ) )          assert_f32( $c[0]['ph'], $b['buffer']['ph_e'], "$label stored" );
+    if ( isset( $c[0]['density'] ) )     assert_f32( $c[0]['density'], $b['buffer']['d_e'], "$label stored" );
+    if ( isset( $c[0]['viscosity'] ) )   assert_f32( $c[0]['viscosity'], $b['buffer']['v_e'], "$label stored" );
+    if ( isset( $c[0]['compressibility'] ) ) assert_f32( $c[0]['compressibility'], $b['buffer']['c_e'], "$label stored" );
+    if ( $c[1] )                         assert_f32( '5e9', $b['links'][0]['conc_e'], "$label stored" );
+  }
 }
 
 function test_bs_a_zero_concentration_is_kept()
