@@ -370,23 +370,26 @@ function test_upgrading_from_the_previous_procedures_preserves_assignments()
 function runtime_db()
 {
   static $made = false;
-  $name = cfg( 'db' );
+  $name  = cfg( 'db' );
+  $owner = 'us3t_owner';
+  $key   = 'owner-secret';
   if ( ! $made )
   {
     $root = connect( 'root' );
-    $root->query( "CREATE USER IF NOT EXISTS 'us3t_rt'@'%' IDENTIFIED BY 'rt-pw'" );
+    $root->query( "CREATE USER IF NOT EXISTS '$owner'@'%' IDENTIFIED BY '$key'" );
     $root->close();
     // The generator splits this on spaces, so it carries no shell quoting
     $mysql = cfg( 'mysql' ) . ' -h' . cfg( 'host' ) . ' -P' . (int) cfg( 'port' ) . ' -uroot -p' . cfg( 'rootpw' );
     $file  = sys_get_temp_dir() . '/us3t_rt_grants_' . getmypid() . '.sql';
-    exec( 'MYSQL=' . escapeshellarg( $mysql ) . ' ' . escapeshellarg( cfg( 'sqldir' ) . '/tools/web_runtime_grants.sh' )
-          . " $name " . escapeshellarg( "'us3t_rt'@'%'" ) . ' > ' . escapeshellarg( $file ) . ' 2>&1', $out, $rc );
-    assert_eq( 0, $rc, 'grant generator: ' . implode( ' ', $out ) . ' ' . file_get_contents( $file ) );
+    exec( 'MYSQL=' . escapeshellarg( $mysql ) . ' ' . escapeshellarg( cfg( 'sqldir' ) . '/tools/web_runtime_account.sh' )
+          . " $name $owner $key > " . escapeshellarg( $file ) . ' 2>&1', $out, $rc );
+    assert_eq( 0, $rc, 'account generator: ' . implode( ' ', $out ) . ' ' . file_get_contents( $file ) );
     mysql_cli( '', $file );
     unlink( $file );
     $made = true;
   }
-  return new mysqli( cfg( 'host' ), 'us3t_rt', 'rt-pw', $name, cfg( 'port' ) );
+  $pw = trim( shell_exec( escapeshellarg( cfg( 'sqldir' ) . '/tools/web_runtime_account.sh' ) . " --password $name " . escapeshellarg( $key ) ) );
+  return new mysqli( cfg( 'host' ), $owner . '_web', $pw, $name, cfg( 'port' ) );
 }
 
 // A live sign-in for a person: the row account_session_open writes, made as the loader so the tests
