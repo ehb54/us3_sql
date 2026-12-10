@@ -1426,10 +1426,11 @@ END$$
 -- Whether the signed-in person may cancel a job of this instance. Give the HPC request, the dispatch
 -- request or both. One rule for every page:
 --   level 2 cancels a job they submitted or are the investigator of (by id, never by email);
---   level 3 and 4 cancel any job of this instance; level 5 also, and scope 'host' tells the page that the
---   host operator may go beyond this instance on a multi-tenant host; levels 0 and 1 never.
+--   level 3, 4 and 5 cancel any job of this instance; levels 0 and 1 never.
+-- A job of another instance is never cancelled, whatever the level: the decision is made in the instance
+-- database the job belongs to.
 -- A dispatch request that is finished or already being cancelled is refused. The result is the status,
--- the scope ('own', 'instance' or 'host'), the person's part in the job and, for a refusal, the reason.
+-- the scope ('own' or 'instance'), the person's part in the job and, for a refusal, the reason.
 -- p_audit = 1 records the decision (use it when the page is about to act); 0 only answers.
 DROP PROCEDURE IF EXISTS job_cancel_decision$$
 CREATE PROCEDURE job_cancel_decision( p_token VARCHAR(128), p_HPCAnalysisRequestID INT, p_dispatchRequestID INT,
@@ -1497,8 +1498,6 @@ job_cancel_decision: BEGIN
       LEAVE job_cancel_decision;
     END IF;
     SET l_scope = 'own';
-  ELSEIF ( l_level = 5 ) THEN
-    SET l_scope = 'host';
   ELSE
     SET l_scope = 'instance';
   END IF;
@@ -1514,7 +1513,7 @@ END$$
 
 -- The jobs the signed-in person may list: 'own' (jobs they submitted or are investigator of), 'instance'
 -- (every job of this instance, level 3 and 4) or 'host' (level 5: this instance, and others where the host
--- is multi-tenant). Levels 0 and 1 have none.
+-- is multi-tenant). Levels 0 and 1 have none. This is for listing only; no job outside this instance is cancelled.
 DROP PROCEDURE IF EXISTS job_view_scope$$
 CREATE PROCEDURE job_view_scope( p_token VARCHAR(128) )
   READS SQL DATA

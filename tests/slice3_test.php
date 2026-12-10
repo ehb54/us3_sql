@@ -113,10 +113,11 @@ function test_cancel_is_decided_by_identity_in_every_path()
   assert_eq( 201, (int) s3_cancel( 111, 9001, 8001 )['status'], 'third party level 2 refused' );
   assert_eq( 201, (int) s3_cancel( 111, 9001, null )['status'], 'third party refused on the HPC id too' );
 
-  // Level 3 and 4 any job of the instance; 5 the same, flagged host
+  // Level 3, 4 and 5 any job of this instance, never another instance's (level 5 is no longer flagged host)
   assert_eq( 'instance', s3_cancel( 104, 9001, 8001 )['scope'], 'level 3' );
   assert_eq( 'instance', s3_cancel( 105, 9002, null )['scope'], 'level 4' );
-  assert_eq( 'host', s3_cancel( 106, 9001, null )['scope'], 'level 5' );
+  assert_eq( 'instance', s3_cancel( 106, 9001, null )['scope'], 'level 5 cancels in its own instance only' );
+  assert_eq( 'instance', s3_cancel( 106, 9002, 8002 )['scope'], 'level 5, any job of the instance' );
   // Levels 0, 1 and a nonstandard level never
   foreach ( array( 101, 102, 108, 107 ) as $who )
     assert_eq( 201, (int) s3_cancel( $who, 9001, 8001 )['status'], "level of $who refused" );
