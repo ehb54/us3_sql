@@ -16,16 +16,18 @@ CREATE PROCEDURE create_session( p_personGUID CHAR(36), p_password VARCHAR(80),
                                  p_token VARCHAR(80), p_idleSeconds INT )
   MODIFIES SQL DATA
 BEGIN
-  DECLARE idle INT;
+  DECLARE idle    INT;
+  DECLARE l_now   DATETIME;
 
   CALL config();
-  SET idle = GREATEST( 1, LEAST( p_idleSeconds, 3600 ) );
+  SET idle  = GREATEST( 1, LEAST( p_idleSeconds, 3600 ) );
+  SET l_now = claim_clock_utc();
   IF ( check_user_password( p_personGUID, p_password ) = @OK ) THEN
     IF ( p_token REGEXP BINARY '^[0-9a-f]{64}$' ) THEN
-      DELETE FROM authSession WHERE hardExpires < NOW();
+      DELETE FROM authSession WHERE hardExpires < claim_clock_utc();
       INSERT INTO authSession ( tokenHash, personID, method, created, expires, hardExpires, idleSeconds )
-      VALUES ( SHA2( p_token, 256 ), @US3_ID, 'password', NOW(),
-               NOW() + INTERVAL idle SECOND, NOW() + INTERVAL 12 HOUR, idle );
+      VALUES ( SHA2( p_token, 256 ), @US3_ID, 'password', l_now,
+               l_now + INTERVAL idle SECOND, l_now + INTERVAL 12 HOUR, idle );
     ELSE
       SET @US3_LAST_ERRNO = @BADPASS;
       SET @US3_LAST_ERROR = 'MySQL: not a session token';
@@ -44,16 +46,25 @@ CREATE PROCEDURE create_session_for( p_personGUID CHAR(36), p_token VARCHAR(80),
 BEGIN
   DECLARE idle    INT;
   DECLARE created INT DEFAULT 0;
+  DECLARE l_now   DATETIME;
 
   CALL config();
-  SET idle = GREATEST( 1, LEAST( p_idleSeconds, 3600 ) );
-  IF ( EXISTS( SELECT 1 FROM authSessionIssuer WHERE dbUser = @USERNAME )
-       AND p_token REGEXP BINARY '^[0-9a-f]{64}$' ) THEN
+  SET idle  = GREATEST( 1, LEAST( p_idleSeconds, 3600 ) );
+  SET l_now = claim_clock_utc();
+  -- USER() is the account the caller authenticated as. Only a person who is enabled,
+  -- activated and an analyst or above gets a session, the same test check_user applies on use.
+  IF ( EXISTS( SELECT 1 FROM authSessionIssuer WHERE dbUser = LEFT( USER(), LOCATE( '@', USER() ) - 1 ) )
+       AND p_token REGEXP BINARY '^[0-9a-f]{64}$'
+       AND p_method REGEXP BINARY '^[a-z]{1,16}$' ) THEN
+    DELETE FROM authSession WHERE hardExpires < l_now;
     INSERT INTO authSession ( tokenHash, personID, method, created, expires, hardExpires, idleSeconds )
-    SELECT SHA2( p_token, 256 ), personID, p_method, NOW(),
-           NOW() + INTERVAL idle SECOND, NOW() + INTERVAL 12 HOUR, idle
+    SELECT SHA2( p_token, 256 ), personID, p_method, l_now,
+           l_now + INTERVAL idle SECOND, l_now + INTERVAL 12 HOUR, idle
     FROM   people
-    WHERE  personGUID = p_personGUID;
+    WHERE  personGUID = p_personGUID
+    AND    userlevel >= 2
+    AND    COALESCE( activated, 0 ) = 1
+    AND    COALESCE( account_enabled, 0 ) = 1;
     SET created = ROW_COUNT();
   END IF;
 
@@ -69,7 +80,7 @@ BEGIN
   CALL config();
   IF ( check_user( p_personGUID, p_token ) = @OK ) THEN
     UPDATE authSession
-    SET    expires = LEAST( NOW() + INTERVAL idleSeconds SECOND, hardExpires )
+    SET    expires = LEAST( claim_clock_utc() + INTERVAL idleSeconds SECOND, hardExpires )
     WHERE  tokenHash = SHA2( p_token, 256 ) AND personID = @US3_ID;
   END IF;
   SELECT @US3_LAST_ERRNO AS status;
