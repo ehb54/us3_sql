@@ -248,7 +248,7 @@ function test_cluster_authorizations_change_only_through_the_account_procedure_a
   // Reloading the routines (the upgrade) leaves the lists alone
   $root->query( "UPDATE people SET clusterAuthorizations = 'alpha:beta' WHERE personID = 103" );
   $before = q( $root, "SELECT personID, clusterAuthorizations FROM people ORDER BY personID" );
-  mysql_cli( cfg( 'db' ), cfg( 'sqldir' ) . '/us3_job_procs.sql' );
+  mysql_cli( cfg( 'db' ), cfg( 'sqldir' ) . '/us3_exp_procs.sql' );
   assert_eq( $before, q( $root, "SELECT personID, clusterAuthorizations FROM people ORDER BY personID" ), 'lists after reload' );
   $r = multi( connect( 'app' ), 'CALL dispatch_person_authority( 103 )' )[0][0];
   assert_eq( 'alpha:beta', $r['clusterAuthorizations'], 'the worker reads the list as stored' );

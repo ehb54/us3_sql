@@ -1663,3 +1663,22 @@ BEGIN
 
 END$$
 
+-- The signed-in person's effective level and state, for a page that keeps a level for the session
+DROP PROCEDURE IF EXISTS account_effective_level$$
+CREATE PROCEDURE account_effective_level( p_token VARCHAR(128) )
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_actor INT DEFAULT NULL;
+
+  CALL config();
+  SET l_actor = us3_session_actor( p_token );
+  IF ( l_actor IS NULL ) THEN
+    SELECT @NOTPERMITTED AS status, NULL AS effective_level, NULL AS stored_level, NULL AS activated,
+           NULL AS account_enabled;
+  ELSE
+    SELECT @OK AS status, us3_person_authority( personID ) AS effective_level, userlevel AS stored_level,
+           activated, account_enabled
+    FROM   people WHERE personID = l_actor;
+  END IF;
+END$$
