@@ -397,3 +397,14 @@ function test_a_run_is_accepted_for_its_owner_a_share_recipient_or_a_delegate_an
   $other = multi( $app, "CALL get_accepted_run_input( '" . acct_guid( 102 ) . "', '" . acct_pw( 102 ) . "', " . (int) $r['acceptID'] . " )" );
   assert_true( (int) $other[0][0]['status'] !== 0, 'a person with no part in the run does not' );
 }
+
+function test_the_entitlement_status_has_a_status_on_a_fresh_connection_and_a_missing_component_cannot_be_granted()
+{
+  access_reset();
+  access_entitle();
+  $res = multi( connect( 'app' ), 'CALL access_entitlement_status()' );
+  assert_eq( 0, (int) $res[0][0]['status'], 'status is 0, not NULL' );
+  assert_eq( 1, (int) $res[0][0]['valid'], 'valid' );
+  assert_true( astatus( 'access_component_grant_create', 103, array( 'buffer', 987654, 104 ) ) !== 0, 'a component that does not exist is refused' );
+  assert_eq( 0, (int) q1( connect( 'app' ), 'SELECT COUNT(*) FROM component_reuse_grant' ), 'and no grant row is made' );
+}

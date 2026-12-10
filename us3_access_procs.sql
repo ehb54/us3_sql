@@ -109,6 +109,7 @@ CREATE PROCEDURE access_entitlement_status()
   READS SQL DATA
 
 BEGIN
+  CALL config();
   SELECT @OK AS status, us3_access_valid() AS valid,
          ( SELECT valid_from_utc  FROM access_entitlement WHERE entitlementID = 1 ) AS valid_from_utc,
          ( SELECT valid_until_utc FROM access_entitlement WHERE entitlementID = 1 ) AS valid_until_utc;
@@ -748,7 +749,7 @@ access_component_grant_create: BEGIN
     SELECT userlevel INTO l_alevel FROM people WHERE personID = l_actor;
   END IF;
   IF ( l_actor IS NULL OR us3_access_valid() = 0 OR l_actor = p_recipientID OR p_type NOT IN ( 'buffer', 'analyte', 'solution' )
-       OR us3_component_owner( p_type, p_id ) <> l_actor
+       OR COALESCE( us3_component_owner( p_type, p_id ), 0 ) <> l_actor
        OR COALESCE( us3_policy_allows( 'components.reuse', us3_effective_level( l_actor, l_alevel ) ), 0 ) = 0 ) THEN
     SELECT @NOTPERMITTED AS status, 0 AS grantID;
     LEAVE access_component_grant_create;
