@@ -4,6 +4,8 @@
 -- Reading is always allowed to the roles that manage access; changing needs a valid entitlement, so an
 -- expired site keeps its data and sees it read-only. The baseline applies at and after expiry.
 
+DELIMITER $$
+
 DROP FUNCTION IF EXISTS us3_utc_now$$
 CREATE FUNCTION us3_utc_now()
   RETURNS DATETIME
