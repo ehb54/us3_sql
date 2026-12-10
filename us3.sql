@@ -2694,6 +2694,26 @@ CREATE TABLE IF NOT EXISTS run_delegation (
   CONSTRAINT fk_run_delegation_protocol     FOREIGN KEY (protocolID)     REFERENCES protocol (protocolID) ON DELETE CASCADE )
 ENGINE = InnoDB;
 
+DROP TABLE IF EXISTS access_accepted_run ;
+
+-- The inputs a shared or delegated run was accepted with, kept as evidence. No procedure changes or
+-- deletes a row; it has no foreign key to protocol, so editing or deleting the source protocol leaves it.
+CREATE TABLE IF NOT EXISTS access_accepted_run (
+  acceptID        INT NOT NULL AUTO_INCREMENT,
+  submissionID    VARCHAR(64) NOT NULL,
+  protocolID      INT NOT NULL,
+  protocolGUID    CHAR(36) NOT NULL,
+  protocol_xml    LONGTEXT NOT NULL,
+  digest          CHAR(64) NOT NULL,
+  accepted_by     INT NOT NULL,
+  investigatorID  INT NOT NULL,
+  basis           ENUM('owner','share','delegation') NOT NULL,
+  accepted_at_utc DATETIME NOT NULL,
+  PRIMARY KEY (acceptID),
+  UNIQUE KEY uq_access_accepted_run_submission (submissionID),
+  INDEX ndx_access_accepted_run_people (accepted_by, investigatorID) )
+ENGINE = InnoDB;
+
 -- Row-version sequence, operation records and columns, after the data above
 SOURCE us3_row_versions.sql
 

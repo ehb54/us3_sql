@@ -914,3 +914,108 @@ BEGIN
   SET @US3_LAST_ERROR = l_error;
   RETURN l_status;
 END$$
+
+-- The acceptance of a run: checks, in one transaction, that the caller may run this protocol for this
+-- investigator now, that the protocol is the one the caller reviewed (digest), and stores its content
+-- as evidence. A repeat of the same submission with the same digest returns the first result.
+DROP PROCEDURE IF EXISTS access_run_accept$$
+CREATE PROCEDURE access_run_accept( p_personGUID CHAR(36), p_password VARCHAR(80), p_protocolID INT,
+                                    p_investigatorID INT, p_submissionID VARCHAR(64), p_digest CHAR(64) )
+  MODIFIES SQL DATA
+
+access_run_accept: BEGIN
+  DECLARE l_actor  INT DEFAULT NULL;
+  DECLARE l_basis  VARCHAR(12) DEFAULT NULL;
+  DECLARE l_xml    LONGTEXT DEFAULT NULL;
+  DECLARE l_guid   CHAR(36) DEFAULT NULL;
+  DECLARE l_prev   INT DEFAULT NULL;
+  DECLARE l_prevd  CHAR(64) DEFAULT NULL;
+  DECLARE l_new    INT DEFAULT 0;
+  DECLARE duplicate_key TINYINT DEFAULT 0;
+  DECLARE CONTINUE HANDLER FOR 1062 SET duplicate_key = 1;
+
+  CALL config();
+  IF ( verify_user( p_personGUID, p_password ) != @OK ) THEN
+    SELECT @US3_LAST_ERRNO AS status, 0 AS acceptID;
+    LEAVE access_run_accept;
+  END IF;
+  SET l_actor = @US3_ID;
+
+  IF ( p_submissionID IS NULL OR TRIM( p_submissionID ) = '' OR p_digest IS NULL OR CHAR_LENGTH( p_digest ) <> 64 ) THEN
+    SELECT @CONSTRAINT_FAILED AS status, 0 AS acceptID;
+    LEAVE access_run_accept;
+  END IF;
+
+  -- A repeat of an accepted submission
+  SELECT acceptID, digest INTO l_prev, l_prevd FROM access_accepted_run WHERE submissionID = p_submissionID;
+  IF ( l_prev IS NOT NULL ) THEN
+    IF ( l_prevd = p_digest AND ( SELECT accepted_by FROM access_accepted_run WHERE acceptID = l_prev ) = l_actor ) THEN
+      SELECT @OK AS status, l_prev AS acceptID;
+    ELSE
+      SELECT @INSERTDUP AS status, 0 AS acceptID;
+    END IF;
+    LEAVE access_run_accept;
+  END IF;
+
+  SELECT xml, protocolGUID INTO l_xml, l_guid FROM protocol WHERE protocolID = p_protocolID;
+  IF ( l_xml IS NULL ) THEN
+    SELECT @NO_PROTOCOL AS status, 0 AS acceptID;
+    LEAVE access_run_accept;
+  END IF;
+
+  -- Who runs for whom
+  IF ( p_investigatorID = l_actor AND us3_owns_protocol( l_actor, p_protocolID ) = 1 ) THEN
+    SET l_basis = 'owner';
+  ELSEIF ( p_investigatorID = l_actor AND access_can_run_shared( l_actor, p_protocolID ) = 1 ) THEN
+    SET l_basis = 'share';
+  ELSEIF ( p_investigatorID <> l_actor AND access_delegation_active( p_investigatorID, l_actor, p_protocolID ) = 1 ) THEN
+    SET l_basis = 'delegation';
+  END IF;
+  IF ( l_basis IS NULL ) THEN
+    SELECT @NOTPERMITTED AS status, 0 AS acceptID;
+    LEAVE access_run_accept;
+  END IF;
+
+  -- The protocol the caller reviewed must be the one stored now
+  IF ( SHA2( l_xml, 256 ) <> p_digest ) THEN
+    SELECT @STATUS_CHANGED AS status, 0 AS acceptID;
+    LEAVE access_run_accept;
+  END IF;
+
+  INSERT INTO access_accepted_run ( submissionID, protocolID, protocolGUID, protocol_xml, digest, accepted_by,
+                                    investigatorID, basis, accepted_at_utc )
+  VALUES ( p_submissionID, p_protocolID, l_guid, l_xml, p_digest, l_actor, p_investigatorID, l_basis, us3_utc_now() );
+  IF ( duplicate_key = 1 ) THEN
+    SELECT @INSERTDUP AS status, 0 AS acceptID;
+    LEAVE access_run_accept;
+  END IF;
+  SET l_new = LAST_INSERT_ID();
+  CALL us3_access_audit( 'RUN_ACCEPT', l_actor, 'protocol', p_protocolID, NULL,
+                         JSON_OBJECT( 'acceptID', l_new, 'investigatorID', p_investigatorID, 'basis', l_basis ), NULL );
+  SELECT @OK AS status, l_new AS acceptID;
+END$$
+
+-- The accepted inputs of a run, for the person who accepted it, its investigator and administrators. They
+-- stay readable after the source share ends or the protocol changes.
+DROP PROCEDURE IF EXISTS get_accepted_run_input$$
+CREATE PROCEDURE get_accepted_run_input( p_personGUID CHAR(36), p_password VARCHAR(80), p_acceptID INT )
+  READS SQL DATA
+
+get_accepted_run_input: BEGIN
+  DECLARE l_ok INT DEFAULT 0;
+
+  CALL config();
+  IF ( verify_user( p_personGUID, p_password ) != @OK ) THEN
+    SELECT @US3_LAST_ERRNO AS status;
+    LEAVE get_accepted_run_input;
+  END IF;
+  SELECT COUNT(*) INTO l_ok FROM access_accepted_run
+  WHERE  acceptID = p_acceptID AND ( accepted_by = @US3_ID OR investigatorID = @US3_ID OR @USERLEVEL >= @US3_ADMIN );
+  IF ( l_ok = 0 ) THEN
+    SELECT @NOTPERMITTED AS status;
+    LEAVE get_accepted_run_input;
+  END IF;
+  SELECT @OK AS status;
+  SELECT acceptID, submissionID, protocolID, protocolGUID, protocol_xml, digest, accepted_by, investigatorID, basis, accepted_at_utc
+  FROM   access_accepted_run WHERE acceptID = p_acceptID;
+END$$

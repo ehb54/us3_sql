@@ -8,7 +8,7 @@ function access_reset()
   acct_fixture();
   $root = connect( 'root' );
   $root->select_db( cfg( 'db' ) );
-  foreach ( array( 'protocol_run_grant', 'run_delegation', 'component_reuse_grant', 'access_group_member', 'access_group',
+  foreach ( array( 'protocol_run_grant', 'run_delegation', 'component_reuse_grant', 'access_accepted_run', 'access_group_member', 'access_group',
                    'access_policy_override', 'access_policy_revision', 'access_entitlement', 'access_audit' ) as $t )
     $root->query( "DELETE FROM $t" );
   $root->close();
@@ -357,4 +357,43 @@ function test_a_reuse_grant_lets_the_recipient_attach_a_private_buffer_to_their_
   assert_eq( '104', q1( $app, 'SELECT personID FROM bufferPerson WHERE bufferID = 9101' ), 'the buffer keeps its owner' );
   access_entitle( -3, -1 );
   assert_true( $attach() !== 0, 'at expiry the grant stops authorizing a new attach' );
+}
+
+function accept_call( $who, $protocol, $investigator, $submission, $digest )
+{
+  $app = connect( 'app' );
+  return multi( $app, "CALL access_run_accept( '" . acct_guid( $who ) . "', '" . acct_pw( $who ) . "', $protocol, $investigator, '$submission', '$digest' )" )[0][0];
+}
+
+function test_a_run_is_accepted_for_its_owner_a_share_recipient_or_a_delegate_and_kept_as_evidence()
+{
+  access_reset();
+  access_entitle();
+  $p = access_protocol( 104 );
+  $d = hash( 'sha256', '<x/>' );
+  assert_eq( 0, (int) accept_call( 104, $p, 104, 'own-1', $d )['status'], 'the owner runs for themself' );
+  assert_true( (int) accept_call( 103, $p, 103, 'bob-1', $d )['status'] !== 0, 'a stranger is refused' );
+  assert_true( (int) accept_call( 103, $p, 104, 'bob-2', $d )['status'] !== 0, 'and cannot run for the owner' );
+  assert_eq( 0, astatus( 'access_run_grant_create', 104, array( $p, 103 ) ), 'shared with Bob' );
+  $r = accept_call( 103, $p, 103, 'bob-3', $d );
+  assert_eq( 0, (int) $r['status'], 'Bob runs for himself under the share' );
+  assert_eq( $r['acceptID'], accept_call( 103, $p, 103, 'bob-3', $d )['acceptID'], 'a repeat returns the first result' );
+  assert_true( (int) accept_call( 103, $p, 103, 'bob-3', str_repeat( 'c', 64 ) )['status'] !== 0, 'the same submission with another digest is refused' );
+  assert_true( (int) accept_call( 103, $p, 103, 'bob-4', str_repeat( 'c', 64 ) )['status'] !== 0, 'a changed protocol (digest) is refused' );
+  assert_true( (int) accept_call( 103, $p, 104, 'bob-5', $d )['status'] !== 0, 'a share is not a delegation' );
+  assert_eq( 0, astatus( 'access_delegation_create', 104, array( 103, $p, null ) ), 'Alice delegates to Bob' );
+  assert_eq( 0, (int) accept_call( 103, $p, 104, 'bob-6', $d )['status'], 'Bob runs for Alice under the delegation' );
+  $app = connect( 'app' );
+  assert_eq( array( 'owner', 'share', 'delegation' ), array_column( q( $app, 'SELECT basis FROM access_accepted_run ORDER BY acceptID' ), 'basis' ), 'each basis is recorded' );
+  // Evidence outlives the share and the protocol
+  access_entitle( -3, -1 );
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  $root->query( "UPDATE protocol SET xml = '<changed/>' WHERE protocolID = $p" );
+  $root->close();
+  $res = multi( $app, "CALL get_accepted_run_input( '" . acct_guid( 103 ) . "', '" . acct_pw( 103 ) . "', " . (int) $r['acceptID'] . " )" );
+  assert_eq( 0, (int) $res[0][0]['status'], 'the accepting person still reads the accepted inputs' );
+  assert_eq( '<x/>', $res[1][0]['protocol_xml'], 'as they were accepted' );
+  $other = multi( $app, "CALL get_accepted_run_input( '" . acct_guid( 102 ) . "', '" . acct_pw( 102 ) . "', " . (int) $r['acceptID'] . " )" );
+  assert_true( (int) $other[0][0]['status'] !== 0, 'a person with no part in the run does not' );
 }
