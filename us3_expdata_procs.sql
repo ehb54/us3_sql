@@ -624,7 +624,9 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
+  IF ( verify_experiment_delete_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
+    CALL us3_experiment_delete_audit( p_personGUID, p_experimentID, 'delete_rawData' );
+
     -- Delete all associated reports. The experiment permission covers them,
     -- and only this procedure's status is returned.
     CALL delete_report_rows( NULL, p_experimentID );
@@ -796,8 +798,8 @@ BEGIN
   AND    editedData.rawDataID = rawData.rawDataID;
  
   IF ( p_editedDataID = 1 ) THEN
-    -- Everybody can use this
-    SET status = @OK;
+    -- The placeholder edit profile: any verified user, nobody unauthenticated
+    SET status = verify_user( p_personGUID, p_password );
     
   ELSEIF ( count_experiments = 1 ) THEN           -- this is what it should be
     -- Find experimentID so we can check permissions on that
@@ -857,6 +859,31 @@ BEGIN
   SET @US3_LAST_ERROR = 'MySQL: you do not have permission to view or modify this experiment';
   RETURN( @NOTPERMITTED );
 
+END$$
+
+-- As verify_editData_write_permission, and an edit profile of an experiment bound to an accepted run is not deleted
+DROP FUNCTION IF EXISTS verify_editData_delete_permission$$
+CREATE FUNCTION verify_editData_delete_permission( p_personGUID   CHAR(36),
+                                                   p_password     VARCHAR(80),
+                                                   p_editedDataID INT )
+  RETURNS INT
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_status INT;
+  DECLARE l_experimentID INT DEFAULT NULL;
+
+  SET l_status = verify_editData_write_permission( p_personGUID, p_password, p_editedDataID );
+  SET l_experimentID = us3_edit_experiment( p_editedDataID );
+
+  IF ( l_status = @OK AND p_editedDataID <> 1 AND l_experimentID IS NOT NULL
+       AND us3_experiment_bound( l_experimentID ) = 1 ) THEN
+    SET @US3_LAST_ERRNO = @NOTPERMITTED;
+    SET @US3_LAST_ERROR = 'MySQL: this experiment is bound to an accepted run and its edit profiles cannot be deleted';
+    RETURN( @NOTPERMITTED );
+  END IF;
+
+  RETURN( l_status );
 END$$
 
 -- Get a list of all editedDataID's that belong to this raw data
@@ -1411,7 +1438,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_editData_permission( p_personGUID, p_password, p_editedDataID ) = @OK ) THEN
+  IF ( verify_editData_delete_permission( p_personGUID, p_password, p_editedDataID ) = @OK ) THEN
 
     -- Make sure records match if they have related tables or not
     DELETE      reportDocument, documentLink

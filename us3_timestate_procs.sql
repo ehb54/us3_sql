@@ -224,7 +224,7 @@ BEGIN
   FROM   timestate
   WHERE  timestateID = p_timestateID;
 
-  IF ( verify_experiment_permission( p_personGUID, p_password, l_experimentID ) = @OK ) THEN
+  IF ( verify_experiment_delete_permission( p_personGUID, p_password, l_experimentID ) = @OK ) THEN
 
     DELETE FROM timestate
     WHERE       timestateID   = p_timestateID;
