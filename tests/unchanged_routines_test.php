@@ -47,6 +47,8 @@ function changed_routines()
     'verify_protocol_permission', 'verify_report_permission', 'verify_solution_permission',
     // Slice 3: HPC and dispatch
     'us3_person_authority', 'dispatch_person_authority', 'us3_job_participant', 'job_cancel_decision', 'job_view_scope', 'job_submit_authorize', 'account_effective_level', 'delete_HPCRequest',
+    // Slice 6: host operations (account_update and account_create are listed above)
+    'us3_pam_name_ok', 'us3_host_actor', 'host_sql_audit', 'host_stats_audit', 'host_pam_audit',
     // Slice 2: experiment import and analysis records
     'us3_experiment_bound', 'us3_edit_experiment', 'us3_model_experiment', 'us3_noise_experiment', 'us3_mrecs_experiment', 'us3_bound_write_ok', 'verify_experiment_delete_permission', 'verify_editData_delete_permission', 'verify_model_delete_permission', 'verify_noise_delete_permission', 'verify_mrecs_delete_permission', 'us3_experiment_derived', 'us3_experiment_derived_count', 'experiment_delete_impact', 'us3_experiment_delete_audit', 'access_run_discard', 'access_sentinel_check', 'verify_editData_permission', 'clear_data_for_experiment_old', 'delete_cell_experiments', 'delete_speedsteps', 'delete_experiment_solutions', 'delete_timestate', 'delete_editedData', 'delete_model', 'delete_noise', 'delete_mrecs', 'new_model', 'update_model', 'new_noise', 'update_noise', 'new_mrecs', 'update_mrecs', 'count_aprofiles', 'get_aprofile_desc', 'get_aprofile_info', 'get_aprofile_info_byID',
   );
