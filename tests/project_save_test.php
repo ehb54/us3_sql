@@ -702,7 +702,9 @@ function test_ps_an_observer_sees_only_complete_states_during_the_save()
   while ( microtime( true ) < $deadline && $asleep < 1 )
   {
     usleep( 100000 );
-    $asleep = ps_count( "SELECT COUNT(*) FROM information_schema.processlist WHERE state = 'User sleep'" );
+    $root   = ps_connect( 'root' );
+    $asleep = (int) q1( $root, "SELECT COUNT(*) FROM information_schema.processlist WHERE state = 'User sleep'" );
+    $root->close();
   }
   assert_true( $asleep >= 1, 'the save is asleep inside its owner link write' );
   assert_eq( $before, ps_state( $obs ), 'during the open transaction the observer sees the previous state only' );
