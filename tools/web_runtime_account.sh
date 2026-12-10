@@ -11,7 +11,11 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 
 web_password() {   # database, key
-  printf '%s' "us3-web:$1" | openssl dgst -sha256 -hmac "$2" | awk '{print $NF}' | cut -c1-32
+  if command -v openssl >/dev/null 2>&1; then
+    printf '%s' "us3-web:$1" | openssl dgst -sha256 -hmac "$2" | awk '{print $NF}' | cut -c1-32
+  else
+    US3_WEB_MSG="us3-web:$1" US3_WEB_KEY="$2" php -r 'echo substr( hash_hmac( "sha256", getenv( "US3_WEB_MSG" ), getenv( "US3_WEB_KEY" ) ), 0, 32 ), "\n";'
+  fi
 }
 
 if [ "${1:-}" = "--password" ]; then
