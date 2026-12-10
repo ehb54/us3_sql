@@ -665,9 +665,13 @@ BEGIN
            phone        = p_phone,
            email        = p_new_email,
            organization = p_organization,
-           password     = MD5(p_new_password),
-           activated    = true,
-           lastLogin    = NOW()
+           -- A PAM account's password is not used to sign in, so it is kept:
+           -- it stays unusable ('__invalid__') or what it was before PAM.
+           -- An admin editing someone else's record is not that person
+           -- choosing a password or logging in, so those are kept too.
+           password     = IF( authenticatePAM = 1 OR p_ID <> @US3_ID, password, MD5(p_new_password) ),
+           activated    = IF( p_ID = @US3_ID, true, activated ),
+           lastLogin    = IF( p_ID = @US3_ID, NOW(), lastLogin )
     WHERE  personID     = p_ID;
 
     IF ( duplicate_key = 1 ) THEN
