@@ -5,6 +5,8 @@
 //   US3_TEST_SQL_DIR    directory to load the SQL from (default: this checkout)
 //   US3_TEST_MYSQL      the mysql client command (default: mysql), for example "mysql --skip-ssl"
 //   US3_TEST_MYSQLDUMP  the mysqldump command (default: mysqldump)
+//   US3_TEST_DB_COLLATION  a utf8mb4 collation for the disposable database, such as utf8mb4_unicode_ci as the
+//                          provisioning roles create instance databases (default: the server's)
 //   US3_TEST_BASE_SQL_DIR  the SQL this branch started from; when set, routines not on the
 //                          changed list must be identical to it
 
@@ -84,7 +86,10 @@ function load_instance( $name, $data = null, $dir = null )
   $dir  = $dir ?: cfg( 'sqldir' );
   $root = connect( 'root' );
   $root->query( "DROP DATABASE IF EXISTS `$name`" );
-  $root->query( "CREATE DATABASE `$name`" );
+  $collation = env( 'US3_TEST_DB_COLLATION', '' );
+  if ( $collation !== '' && !preg_match( '/^utf8mb4_[a-z0-9_]+$/D', $collation ) )
+    throw new Exception( 'US3_TEST_DB_COLLATION must be a utf8mb4 collation' );
+  $root->query( "CREATE DATABASE `$name`" . ( $collation !== '' ? " DEFAULT CHARACTER SET utf8mb4 COLLATE $collation" : '' ) );
   $root->close();
 
   mysql_cli( "--init-command='SET FOREIGN_KEY_CHECKS=0' $name", "$dir/us3.sql" );
