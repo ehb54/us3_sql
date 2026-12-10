@@ -81,6 +81,7 @@ BEGIN
   SET @CLAIM_BAD_STAGE   = 560;  -- unknown claim stage or action
   SET @STATUS_CHANGED    = 561;  -- the run is not at the status the caller expected
   SET @REPORT_LINKED_ELSEWHERE = 562;  -- a report the profile names is linked to another profile
+  SET @PROJECT_IN_USE    = 563;  -- the project has experiments linked to it
  
   -- Some user levels
   SET @US3_USER       = 0;
@@ -753,6 +754,7 @@ SOURCE us3_solution_procs.sql
 SOURCE us3_solution_save_procs.sql
 SOURCE us3_buffer_save_procs.sql
 SOURCE us3_analyte_save_procs.sql
+SOURCE us3_project_save_procs.sql
 SOURCE us3_spectrum_procs.sql
 SOURCE us3_model_procs.sql
 SOURCE us3_mrecs_procs.sql
