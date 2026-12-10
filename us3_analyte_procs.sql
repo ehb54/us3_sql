@@ -406,7 +406,10 @@ BEGIN
 
 END$$
 
--- DELETEs a analyte, plus information in related tables
+-- DELETEs a analyte, plus information in related tables.
+-- The analyte row is locked first, as the solution save locks it, so a solution cannot attach
+-- the analyte while this checks that no solution uses it. Outside a transaction this routine
+-- owns its own; inside one it joins it and leaves the commit to the caller.
 DROP PROCEDURE IF EXISTS delete_analyte$$
 CREATE PROCEDURE delete_analyte ( p_personGUID CHAR(36),
                                   p_password   VARCHAR(80),
@@ -415,6 +418,16 @@ CREATE PROCEDURE delete_analyte ( p_personGUID CHAR(36),
 
 BEGIN
   DECLARE count_analytes INT;
+  DECLARE l_present      INT;
+  DECLARE l_own          TINYINT DEFAULT 0;
+
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    IF l_own = 1 THEN
+      ROLLBACK;
+    END IF;
+    RESIGNAL;
+  END;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -422,12 +435,27 @@ BEGIN
 
   IF ( verify_analyte_permission( p_personGUID, p_password, p_analyteID ) = @OK ) THEN
 
-    -- Find out if this analyte is used in any solution first
+    IF ( @@in_transaction = 0 ) THEN
+      START TRANSACTION;
+      SET l_own = 1;
+    END IF;
+
+    SELECT COUNT(*) INTO l_present
+    FROM analyte
+    WHERE analyteID = p_analyteID
+    FOR UPDATE;
+
+    -- Find out if this analyte is used in any solution first (read after the lock)
     SELECT COUNT(*) INTO count_analytes
     FROM solutionAnalyte
-    WHERE analyteID = p_analyteID;
+    WHERE analyteID = p_analyteID
+    FOR UPDATE;
 
-    IF ( count_analytes = 0 ) THEN
+    IF ( l_present = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NO_ANALYTE;
+      SET @US3_LAST_ERROR = 'MySQL: the specified analyte does not exist';
+
+    ELSEIF ( count_analytes = 0 ) THEN
     
       DELETE FROM analytePerson
       WHERE analyteID = p_analyteID;
@@ -441,8 +469,13 @@ BEGIN
 
     ELSE
       SET @US3_LAST_ERRNO = @ANALYTE_IN_USE;
-      SET @US3_last_ERROR = 'The analyte is in use in a solution';
+      SET @US3_LAST_ERROR = 'The analyte is in use in a solution';
 
+    END IF;
+
+    IF ( l_own = 1 ) THEN
+      COMMIT;
+      SET l_own = 0;
     END IF;
 
   END IF;
