@@ -76,6 +76,44 @@ BEGIN
 
 END$$
 
+-- Verifies that the user may write to the experiment. An experiment with no run import binding is checked
+--  exactly as verify_experiment_permission does. A bound experiment (a delegated accepted run) is writable
+--  by an administrator as before, and otherwise only by the delegate while the binding is open.
+DROP FUNCTION IF EXISTS verify_experiment_write_permission$$
+CREATE FUNCTION verify_experiment_write_permission( p_personGUID   CHAR(36),
+                                                    p_password     VARCHAR(80),
+                                                    p_experimentID INT )
+  RETURNS INT
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_person INT DEFAULT NULL;
+
+  CALL config();
+
+  IF ( NOT EXISTS ( SELECT 1 FROM access_run_import WHERE experimentID = p_experimentID ) ) THEN
+    RETURN( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) );
+  END IF;
+
+  IF ( verify_userlevel( p_personGUID, p_password, @US3_ADMIN ) = @OK ) THEN
+    RETURN( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) );
+  END IF;
+
+  SELECT personID INTO l_person FROM people WHERE personGUID = p_personGUID;
+
+  IF ( verify_user( p_personGUID, p_password ) = @OK &&
+       access_run_import_open( l_person, p_experimentID ) = 1 ) THEN
+    SET @US3_LAST_ERRNO = @OK;
+    SET @US3_LAST_ERROR = '';
+    RETURN( @OK );
+  END IF;
+
+  SET @US3_LAST_ERRNO = @NOTPERMITTED;
+  SET @US3_LAST_ERROR = 'MySQL: the delegated run is not open to you for writing';
+  RETURN( @NOTPERMITTED );
+
+END$$
+
 -- Verifies that the operator has permission to operate the instrument,
 --  and that the instrument is in the right lab
 DROP FUNCTION IF EXISTS verify_operator_permission$$
@@ -378,7 +416,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( ( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) = @OK ) &&
+  IF ( ( verify_experiment_write_permission( p_personGUID, p_password, p_experimentID ) = @OK ) &&
        ( verify_operator_permission( p_personGUID, p_password, 
           p_labID, p_instrumentID, p_operatorID ) = @OK )                                 &&
        ( check_GUID( p_personGUID, p_password, p_expGUID ) = @OK ) ) THEN
@@ -1037,7 +1075,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
+  IF ( verify_experiment_write_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
     INSERT INTO cell SET
       cellGUID     = p_cellGUID,
       name         = p_name,
@@ -1131,7 +1169,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
+  IF ( verify_experiment_write_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
     INSERT INTO speedstep SET
       experimentID = p_experimentID,
       scans        = p_scans,

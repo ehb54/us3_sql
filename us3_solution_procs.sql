@@ -476,7 +476,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( ( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) = @OK ) &&
+  IF ( ( verify_experiment_write_permission( p_personGUID, p_password, p_experimentID ) = @OK ) &&
        ( verify_solution_permission  ( p_personGUID, p_password, p_solutionID   ) = @OK ) ) THEN
 
     INSERT INTO experimentSolutionChannel SET

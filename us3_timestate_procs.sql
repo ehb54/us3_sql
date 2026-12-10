@@ -31,7 +31,7 @@ BEGIN
   SET @US3_LAST_ERROR = '';
   SET @LAST_INSERT_ID = 0;
  
-  IF ( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
+  IF ( verify_experiment_write_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
  
     -- A user is creating a timestate
     --  filename is the basename of the .tmst binary file
@@ -80,7 +80,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
  
-  IF ( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
+  IF ( verify_experiment_write_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
  
     -- A user is updating a timestate
     UPDATE timestate SET
@@ -272,7 +272,7 @@ BEGIN
     SET @US3_LAST_ERRNO = @BAD_CHECKSUM;
     SET @US3_LAST_ERROR = "MySQL: Transmission error, bad checksum";
 
-  ELSEIF ( verify_experiment_permission( p_personGUID, p_password, l_experimentID ) = @OK ) THEN
+  ELSEIF ( verify_experiment_write_permission( p_personGUID, p_password, l_experimentID ) = @OK ) THEN
  
     -- This is either an admin, or a person inquiring about his own experiment
     UPDATE timestate SET

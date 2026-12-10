@@ -588,6 +588,57 @@ function test_a_delegated_import_needs_the_instrument_permit_an_empty_experiment
   $root->close();
 }
 
+function raw_write( $who, $experiment, $guid )
+{
+  return (int) multi( connect( 'app' ), "CALL new_rawData( '" . acct_guid( $who ) . "', '" . acct_pw( $who ) . "', '$guid', 'l', 'f', 'c', $experiment, 1, 1 )" )[0][0]['status'];
+}
+
+function auc_write( $who, $rawDataID )
+{
+  return (int) multi( connect( 'app' ), "CALL upload_aucData( '" . acct_guid( $who ) . "', '" . acct_pw( $who ) . "', $rawDataID, 'abc', '" . md5( 'abc' ) . "' )" )[0][0]['status'];
+}
+
+function test_writes_to_a_bound_experiment_need_an_open_binding_and_other_experiments_behave_as_before()
+{
+  access_reset();
+  access_entitle();
+  $p = import_fixture();
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  $root->query( 'INSERT IGNORE INTO channel ( channelID ) VALUES ( 1 )' );
+  $root->query( 'UPDATE people SET userlevel = 2 WHERE personID = 102' );
+  // A plain owner (level 2) of the bound experiment and of an unbound one
+  $root->query( 'INSERT INTO experimentPerson ( experimentID, personID ) VALUES ( 9401, 102 ), ( 9402, 102 )' );
+  $d = hash( 'sha256', '<x/>' );
+  assert_eq( 0, astatus( 'access_delegation_create', 104, array( 103, $p, null ) ), 'Alice delegates to Bob' );
+  $a = (int) accept_call( 103, $p, 104, 'wr-1', $d )['acceptID'];
+
+  // Unbound experiment: as before. An owner and an administrator write; the delegate, who is no owner, does not
+  assert_eq( 0, raw_write( 102, 9402, 'a0000000-0000-4000-8000-000000000001' ), 'an owner writes to an unbound experiment' );
+  assert_eq( 0, raw_write( 107, 9402, 'a0000000-0000-4000-8000-000000000002' ), 'an administrator writes to an unbound experiment' );
+  assert_true( raw_write( 103, 9402, 'a0000000-0000-4000-8000-000000000003' ) !== 0, 'a delegate cannot write raw data for an experiment that is not bound to his run' );
+  assert_true( raw_write( 103, 9401, 'a0000000-0000-4000-8000-000000000004' ) !== 0, 'nor before the import binds it' );
+
+  assert_eq( 0, (int) import_call( 103, $a, 9401 )['status'], 'Bob imports for the delegated run' );
+  // Bound and open: the delegate writes, an owner who is not the delegate does not, an administrator is unchanged
+  assert_eq( 0, raw_write( 103, 9401, 'a0000000-0000-4000-8000-000000000005' ), 'the delegate writes to the bound experiment' );
+  $rid = (int) q1( connect( 'app' ), "SELECT rawDataID FROM rawData WHERE rawDataGUID = 'a0000000-0000-4000-8000-000000000005'" );
+  assert_eq( 0, auc_write( 103, $rid ), 'and uploads its data' );
+  assert_true( raw_write( 102, 9401, 'a0000000-0000-4000-8000-000000000006' ) !== 0, 'another owner is refused while it is bound to the delegate' );
+  assert_true( auc_write( 102, $rid ) !== 0, 'also for the data upload' );
+  assert_eq( 0, raw_write( 107, 9401, 'a0000000-0000-4000-8000-000000000007' ), 'an administrator is unchanged' );
+  assert_eq( 0, auc_write( 107, $rid ), 'also for the data upload' );
+
+  // Revoked: the delegate's new writes are refused, the administrator's are not
+  $deleg = (int) q1( connect( 'app' ), 'SELECT delegationID FROM run_delegation' );
+  assert_eq( 0, astatus( 'access_delegation_revoke', 104, array( $deleg ) ), 'Alice revokes' );
+  assert_true( raw_write( 103, 9401, 'a0000000-0000-4000-8000-000000000008' ) !== 0, 'the delegate\'s new raw data is refused' );
+  assert_true( auc_write( 103, $rid ) !== 0, 'and a new upload' );
+  assert_eq( 0, raw_write( 107, 9401, 'a0000000-0000-4000-8000-000000000009' ), 'the administrator still writes' );
+  assert_eq( 0, (int) q1( connect( 'app' ), "SELECT COUNT(*) FROM rawData WHERE rawDataGUID IN ( 'a0000000-0000-4000-8000-000000000008', 'a0000000-0000-4000-8000-000000000004', 'a0000000-0000-4000-8000-000000000003' )" ), 'no refused write left a row' );
+  $root->close();
+}
+
 function test_a_shared_protocol_is_not_found_through_the_name_listing()
 {
   access_reset();
