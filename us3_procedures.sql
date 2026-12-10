@@ -751,6 +751,7 @@ SOURCE us3_proj_procs.sql
 SOURCE us3_hardware_procs.sql
 SOURCE us3_solution_procs.sql
 SOURCE us3_solution_save_procs.sql
+SOURCE us3_buffer_save_procs.sql
 SOURCE us3_spectrum_procs.sql
 SOURCE us3_model_procs.sql
 SOURCE us3_mrecs_procs.sql
@@ -765,5 +766,6 @@ SOURCE us3_refscan_procs.sql
 SOURCE us3_session_procs.sql
 SOURCE us3_claim_procs.sql
 SOURCE us3_autoflow_txn_procs.sql
+SOURCE us3_session_procs.sql
 
 DELIMITER ;
