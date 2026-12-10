@@ -3,7 +3,8 @@
 # web pages need (see web_runtime_grants.sh). The web account is '<dbuser>_web'; its password is the first 32
 # hex digits of HMAC-SHA256( key = the instance account's password, message = "us3-web:<database>" ), so
 # newinst, the upgrade tools and the Ansible roles all derive the same value and nothing stores a second secret.
-# Usage: MYSQL="mysql -uroot -p..." tools/web_runtime_account.sh <database> <dbuser> <dbuser password>
+# Usage: MYSQL="mysql -uroot -p..." tools/web_runtime_account.sh <database> <dbuser> <dbuser password | ->
+#        (with -, the password is read from the environment variable US3_WEB_ACCOUNT_KEY, not the command line)
 #        tools/web_runtime_account.sh --password <database> <dbuser password>   (prints only the password)
 # The instance account (<dbuser>) keeps its own privileges: provisioning and the dbutils tools use it.
 set -euo pipefail
@@ -21,6 +22,9 @@ fi
 DB=$1
 USER=$2
 KEY=$3
+if [ "$KEY" = "-" ]; then
+  KEY=${US3_WEB_ACCOUNT_KEY:?US3_WEB_ACCOUNT_KEY is not set}
+fi
 WEB="${USER}_web"
 PW=$(web_password "$DB" "$KEY")
 for host in localhost '%'; do
