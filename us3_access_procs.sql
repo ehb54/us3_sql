@@ -850,3 +850,67 @@ access_audit_list: BEGIN
   SELECT auditID, action, actor_personID, target_type, target_id, old_values, new_values, reason, created_at_utc
   FROM   access_audit ORDER BY auditID DESC LIMIT 1000;
 END$$
+
+-- Whether the person named by a GUID holds a reuse grant for a component. The caller has already been
+-- verified by the procedure that asks; this only resolves the person and applies the policy and grant.
+DROP FUNCTION IF EXISTS us3_reuse_granted$$
+CREATE FUNCTION us3_reuse_granted( p_personGUID CHAR(36), p_type VARCHAR(10), p_id INT )
+  RETURNS TINYINT
+  NOT DETERMINISTIC
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_person INT DEFAULT NULL;
+  SELECT personID INTO l_person FROM people WHERE personGUID = p_personGUID;
+  IF ( l_person IS NULL ) THEN
+    RETURN 0;
+  END IF;
+  RETURN access_can_reuse( l_person, p_type, p_id );
+END$$
+
+-- Protocols shared with the caller for a run, for the desktop's "Shared with me" list
+DROP PROCEDURE IF EXISTS get_shared_protocol_desc$$
+CREATE PROCEDURE get_shared_protocol_desc( p_personGUID CHAR(36), p_password VARCHAR(80) )
+  READS SQL DATA
+
+BEGIN
+  CALL config();
+  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+    SELECT @OK AS status;
+    SELECT p.protocolID, p.description, UNIX_TIMESTAMP( p.dateUpdated ) AS dateUpdated,
+           ( SELECT MIN( pp.personID ) FROM protocolPerson pp WHERE pp.protocolID = p.protocolID ) AS ownerID
+    FROM   protocol p
+    WHERE  access_can_run_shared( @US3_ID, p.protocolID ) = 1
+    ORDER BY p.description;
+  ELSE
+    SELECT @US3_LAST_ERRNO AS status;
+  END IF;
+END$$
+
+-- Read of a protocol: its owner, an administrator, or a person with an active run grant. The grant gives
+-- no right to change or delete the protocol; those stay with verify_protocol_permission.
+DROP FUNCTION IF EXISTS verify_protocol_read$$
+CREATE FUNCTION verify_protocol_read( p_personGUID CHAR(36), p_password VARCHAR(80), p_protocolID INT )
+  RETURNS INT
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_status INT;
+  DECLARE l_errno  INT;
+  DECLARE l_error  VARCHAR(255);
+
+  SET l_status = verify_protocol_permission( p_personGUID, p_password, p_protocolID );
+  IF ( l_status = @OK ) THEN
+    RETURN l_status;
+  END IF;
+  SET l_errno = @US3_LAST_ERRNO;   -- the second check below resets them
+  SET l_error = @US3_LAST_ERROR;
+  IF ( verify_user( p_personGUID, p_password ) = @OK AND access_can_run_shared( @US3_ID, p_protocolID ) = 1 ) THEN
+    SET @US3_LAST_ERRNO = @OK;
+    SET @US3_LAST_ERROR = '';
+    RETURN @OK;
+  END IF;
+  SET @US3_LAST_ERRNO = l_errno;
+  SET @US3_LAST_ERROR = l_error;
+  RETURN l_status;
+END$$

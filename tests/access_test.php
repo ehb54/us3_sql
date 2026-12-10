@@ -304,3 +304,57 @@ function test_the_audit_is_read_by_superusers_and_lists_the_actor()
   assert_eq( 0, (int) $res[0][0]['status'], 'a superuser reads it' );
   assert_eq( 105, (int) $res[1][0]['actor_personID'], 'with the actor' );
 }
+
+function test_a_shared_protocol_can_be_read_by_the_recipient_but_not_changed_or_deleted()
+{
+  access_reset();
+  access_entitle();
+  $p = access_protocol( 104 );
+  $app = connect( 'app' );
+  $read = function ( $who ) use ( $app, $p ) {
+    return multi( $app, "CALL get_protocol_info( '" . acct_guid( $who ) . "', '" . acct_pw( $who ) . "', $p )" );
+  };
+  assert_true( (int) $read( 103 )[0][0]['status'] !== 0, 'before the grant the recipient cannot read it' );
+  assert_eq( 0, (int) $read( 104 )[0][0]['status'], 'the owner can' );
+  assert_eq( 0, astatus( 'access_run_grant_create', 104, array( $p, 103 ) ), 'granted' );
+  $res = $read( 103 );
+  assert_eq( 0, (int) $res[0][0]['status'], 'the recipient reads the saved settings' );
+  assert_eq( 'proto-9001', $res[1][0]['description'], 'with the protocol content' );
+  $del = multi( $app, "CALL delete_protocol( '" . acct_guid( 103 ) . "', '" . acct_pw( 103 ) . "', $p )" );
+  assert_true( (int) $del[0][0]['status'] !== 0, 'the grant gives no right to delete' );
+  assert_eq( 1, (int) q1( $app, "SELECT COUNT(*) FROM protocol WHERE protocolID = $p" ), 'the protocol is still there' );
+  $list = multi( $app, "CALL get_shared_protocol_desc( '" . acct_guid( 103 ) . "', '" . acct_pw( 103 ) . "' )" );
+  assert_eq( 1, count( $list[1] ), 'it is listed as shared with the recipient' );
+  assert_eq( 104, (int) $list[1][0]['ownerID'], 'with its owner' );
+  $none = multi( $app, "CALL get_shared_protocol_desc( '" . acct_guid( 105 ) . "', '" . acct_pw( 105 ) . "' )" );
+  assert_eq( 0, count( $none[1] ?? array() ), 'and not to anyone else' );
+  access_entitle( -3, -1 );
+  assert_true( (int) $read( 103 )[0][0]['status'] !== 0, 'at expiry the recipient can no longer read it' );
+  assert_eq( 0, (int) $read( 104 )[0][0]['status'], 'the owner still can' );
+}
+
+function test_a_reuse_grant_lets_the_recipient_attach_a_private_buffer_to_their_solution()
+{
+  access_reset();
+  access_entitle();
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  foreach ( array( 'solutionBuffer', 'solutionPerson', 'solution', 'bufferPerson', 'buffer' ) as $t )
+    $root->query( "DELETE FROM $t" . ( $t === 'buffer' ? ' WHERE bufferID = 9101' : '' ) );
+  $root->query( "INSERT INTO buffer ( bufferID, bufferGUID, description ) VALUES ( 9101, UUID(), 'b' )" );
+  $root->query( 'INSERT INTO bufferPerson ( bufferID, personID, private ) VALUES ( 9101, 104, 1 )' );
+  $root->query( "INSERT INTO solution ( solutionID, solutionGUID, description ) VALUES ( 9201, UUID(), 's' )" );
+  $root->query( 'INSERT INTO solutionPerson ( solutionID, personID ) VALUES ( 9201, 103 )' );
+  $root->close();
+  $app = connect( 'app' );
+  $attach = function () use ( $app ) {
+    return (int) multi( $app, "CALL new_solutionBuffer( '" . acct_guid( 103 ) . "', '" . acct_pw( 103 ) . "', 9201, 9101, '' )" )[0][0]['status'];
+  };
+  assert_true( $attach() !== 0, 'a private buffer of another person cannot be attached' );
+  assert_eq( 0, astatus( 'access_component_grant_create', 104, array( 'buffer', 9101, 103 ) ), 'the owner grants reuse' );
+  assert_eq( 0, $attach(), 'now it can' );
+  assert_eq( 1, (int) q1( $app, 'SELECT COUNT(*) FROM solutionBuffer WHERE solutionID = 9201 AND bufferID = 9101' ), 'and is attached' );
+  assert_eq( '104', q1( $app, 'SELECT personID FROM bufferPerson WHERE bufferID = 9101' ), 'the buffer keeps its owner' );
+  access_entitle( -3, -1 );
+  assert_true( $attach() !== 0, 'at expiry the grant stops authorizing a new attach' );
+}
