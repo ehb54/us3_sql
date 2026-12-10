@@ -433,6 +433,12 @@ function test_an_create_a_nucleotide_with_an_extinction_profile()
   $id  = (int) $a['analyte']['analyteID'];
   $xml = $a['profile'][0]['xml'];
   assert_true( strpos( $xml, "componentID=\"$id\" componentType=\"Analyte\" valueType=\"molarExtinction\"" ) !== false, 'the profile names its analyte' );
+  // The exact text the desktop's profile writer produces for the same pairs
+  $expected = "<?xml version=\"1.0\"?>\n<!DOCTYPE US_EProfile>\n<EProfileData version=\"1.0\">\n"
+            . "    <extinctionProfile componentID=\"$id\" componentType=\"Analyte\" valueType=\"molarExtinction\">\n"
+            . "        <extinction wavelength=\"230.5\" value=\"0.125\"/>\n        <extinction wavelength=\"260\" value=\"2.5\"/>\n"
+            . "        <extinction wavelength=\"280\" value=\"1.25e4\"/>\n    </extinctionProfile>\n</EProfileData>\n";
+  assert_eq( $expected, $xml, 'the profile text is the desktop writer\'s format' );
   preg_match_all( '/<extinction wavelength="([^"]+)" value="([^"]+)"\/>/', $xml, $m, PREG_SET_ORDER );
   assert_eq( array( array( '230.5', '0.125' ), array( '260', '2.5' ), array( '280', '1.25e4' ) ),
              array_map( function ( $x ) { return array( $x[1], $x[2] ); }, $m ), 'pairs are in wavelength order' );

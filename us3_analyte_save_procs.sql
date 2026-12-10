@@ -677,7 +677,7 @@ main: BEGIN
     -- The extinction profile is created or replaced; a stored row whose text is already the new one is not rewritten
     IF ( l_ex_set = 1 ) THEN
       SET @s1_stage = 'extinction';
-      SET l_xml = CONCAT( '<?xml version="1.0" encoding="UTF-8"?>', CHAR( 10 ), '<!DOCTYPE US_EProfile>', CHAR( 10 ),
+      SET l_xml = CONCAT( '<?xml version="1.0"?>', CHAR( 10 ), '<!DOCTYPE US_EProfile>', CHAR( 10 ),
                           '<EProfileData version="1.0">', CHAR( 10 ),
                           '    <extinctionProfile componentID="', l_analyte_id,
                           '" componentType="Analyte" valueType="molarExtinction">', CHAR( 10 ) );
