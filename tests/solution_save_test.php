@@ -527,11 +527,17 @@ function test_s1_t5_an_observer_sees_only_complete_states_during_the_save()
   s1_arm( 'solutionAnalyte', 1, 'sleep', 3 );
   s1_async( $db, s1_save_sql( $db, 'alice', uuid(), null, s1_create_body( $guid ) ) );
 
-  // Wait until the save is inside its transaction, having written its first analyte row
+  // The observation table is MyISAM and locked by the open statement, so wait on the sleeping session instead
   $deadline = microtime( true ) + 10;
-  while ( microtime( true ) < $deadline && count( s1_obs( "tbl = 'solutionAnalyte'" ) ) < 1 )
+  $asleep   = 0;
+  while ( microtime( true ) < $deadline && $asleep < 1 )
+  {
     usleep( 100000 );
-  assert_true( count( s1_obs( "tbl = 'solutionAnalyte'" ) ) >= 1, 'the save reached its first analyte write' );
+    $root   = s1_connect( 'root' );
+    $asleep = (int) q1( $root, "SELECT COUNT(*) FROM information_schema.processlist WHERE state = 'User sleep' AND db = '" . s1_name() . "'" );
+    $root->close();
+  }
+  assert_true( $asleep >= 1, 'the save is asleep inside its first analyte write' );
   assert_eq( $before, s1_state( $obs ), 'during the open transaction the observer sees the previous state only' );
   $rows = s1_reap( $db );
   assert_eq( 'SAVED', $rows[0]['outcome'], 'save finishes' );

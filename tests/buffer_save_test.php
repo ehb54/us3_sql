@@ -580,10 +580,17 @@ function test_bs_an_observer_sees_only_complete_states_during_the_save()
   $before = bs_state();
   bs_arm( 'bufferLink', 1, 'sleep', 3 );
   bs_async( $db, bs_save_sql( $db, 'alice', uuid(), null, bs_create_body( $guid ) ) );
+  // The observation table is MyISAM and locked by the open statement, so wait on the sleeping session instead
   $deadline = microtime( true ) + 10;
-  while ( microtime( true ) < $deadline && count( bs_obs( "tbl = 'bufferLink'" ) ) < 1 )
+  $asleep   = 0;
+  while ( microtime( true ) < $deadline && $asleep < 1 )
+  {
     usleep( 100000 );
-  assert_true( count( bs_obs( "tbl = 'bufferLink'" ) ) >= 1, 'the save reached its first link write' );
+    $root   = bs_connect( 'root' );
+    $asleep = (int) q1( $root, "SELECT COUNT(*) FROM information_schema.processlist WHERE state = 'User sleep' AND db = '" . bs_name() . "'" );
+    $root->close();
+  }
+  assert_true( $asleep >= 1, 'the save is asleep inside its first link write' );
   assert_eq( $before, bs_state( $obs ), 'during the open transaction the observer sees the previous state only' );
   assert_eq( 'SAVED', bs_reap( $db )[0]['outcome'], 'save finishes' );
   bs_disarm();

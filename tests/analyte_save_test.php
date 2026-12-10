@@ -595,7 +595,7 @@ function test_an_an_observer_sees_only_complete_states_during_the_save()
   $asleep   = 0;
   while ( microtime( true ) < $deadline && $asleep < 1 )
   {
-    $asleep = (int) q1( $root, "SELECT COUNT(*) FROM information_schema.processlist WHERE info LIKE '%an_hook%' OR state LIKE '%sleep%'" );
+    $asleep = (int) q1( $root, "SELECT COUNT(*) FROM information_schema.processlist WHERE state = 'User sleep' AND db = '" . an_name() . "'" );
     usleep( 100000 );
   }
   assert_true( $asleep >= 1, 'the save reached its profile write' );
