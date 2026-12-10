@@ -503,7 +503,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
+  IF ( verify_experiment_delete_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
 
     DELETE FROM experimentSolutionChannel
     WHERE       experimentID = p_experimentID;

@@ -114,6 +114,279 @@ BEGIN
 
 END$$
 
+-- Whether the experiment is bound to an accepted delegated run
+DROP FUNCTION IF EXISTS us3_experiment_bound$$
+CREATE FUNCTION us3_experiment_bound( p_experimentID INT )
+  RETURNS TINYINT
+  NOT DETERMINISTIC
+  READS SQL DATA
+
+BEGIN
+  RETURN EXISTS ( SELECT 1 FROM access_run_import WHERE experimentID = p_experimentID );
+END$$
+
+-- The experiment an edit profile, a model, a noise file or a model record belongs to, or NULL
+DROP FUNCTION IF EXISTS us3_edit_experiment$$
+CREATE FUNCTION us3_edit_experiment( p_editedDataID INT )
+  RETURNS INT
+  NOT DETERMINISTIC
+  READS SQL DATA
+
+BEGIN
+  RETURN ( SELECT r.experimentID FROM editedData e JOIN rawData r ON r.rawDataID = e.rawDataID
+           WHERE  e.editedDataID = p_editedDataID );
+END$$
+
+DROP FUNCTION IF EXISTS us3_model_experiment$$
+CREATE FUNCTION us3_model_experiment( p_modelID INT )
+  RETURNS INT
+  NOT DETERMINISTIC
+  READS SQL DATA
+
+BEGIN
+  RETURN ( SELECT us3_edit_experiment( editedDataID ) FROM model WHERE modelID = p_modelID );
+END$$
+
+DROP FUNCTION IF EXISTS us3_noise_experiment$$
+CREATE FUNCTION us3_noise_experiment( p_noiseID INT )
+  RETURNS INT
+  NOT DETERMINISTIC
+  READS SQL DATA
+
+BEGIN
+  RETURN ( SELECT us3_edit_experiment( editedDataID ) FROM noise WHERE noiseID = p_noiseID );
+END$$
+
+DROP FUNCTION IF EXISTS us3_mrecs_experiment$$
+CREATE FUNCTION us3_mrecs_experiment( p_mrecsID INT )
+  RETURNS INT
+  NOT DETERMINISTIC
+  READS SQL DATA
+
+BEGIN
+  RETURN ( SELECT us3_edit_experiment( editedDataID ) FROM pcsa_modelrecs WHERE mrecsID = p_mrecsID );
+END$$
+
+-- The gate every analysis writer applies to the experiment it attaches a record to. No experiment, or one not
+--  bound to a delegated run: passes as before. A bound experiment: the caller must hold the write permission.
+DROP FUNCTION IF EXISTS us3_bound_write_ok$$
+CREATE FUNCTION us3_bound_write_ok( p_personGUID   CHAR(36),
+                                    p_password     VARCHAR(80),
+                                    p_experimentID INT )
+  RETURNS TINYINT
+  NOT DETERMINISTIC
+  READS SQL DATA
+
+BEGIN
+  IF ( p_experimentID IS NULL OR us3_experiment_bound( p_experimentID ) = 0 ) THEN
+    RETURN 1;
+  END IF;
+
+  RETURN ( verify_experiment_write_permission( p_personGUID, p_password, p_experimentID ) = @OK );
+END$$
+
+-- Verifies that the user may delete experiment data. The write permission applies, and an experiment bound to
+--  an accepted delegated run is never deleted through a data procedure, not even by its owner.
+DROP FUNCTION IF EXISTS verify_experiment_delete_permission$$
+CREATE FUNCTION verify_experiment_delete_permission( p_personGUID   CHAR(36),
+                                                     p_password     VARCHAR(80),
+                                                     p_experimentID INT )
+  RETURNS INT
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_status INT;
+
+  CALL config();
+  SET l_status = verify_experiment_write_permission( p_personGUID, p_password, p_experimentID );
+
+  IF ( l_status = @OK AND us3_experiment_bound( p_experimentID ) = 1 ) THEN
+    SET @US3_LAST_ERRNO = @NOTPERMITTED;
+    SET @US3_LAST_ERROR = 'MySQL: this experiment is bound to an accepted run and cannot be deleted';
+    RETURN( @NOTPERMITTED );
+  END IF;
+
+  RETURN( l_status );
+END$$
+
+-- What exists for an experiment that a delete or discard touches, as a JSON object of counts
+DROP FUNCTION IF EXISTS us3_experiment_derived$$
+CREATE FUNCTION us3_experiment_derived( p_experimentID INT )
+  RETURNS LONGTEXT
+  NOT DETERMINISTIC
+  READS SQL DATA
+
+BEGIN
+  RETURN JSON_OBJECT(
+    'rawData',               ( SELECT COUNT(*) FROM rawData WHERE experimentID = p_experimentID ),
+    'editedData',            ( SELECT COUNT(*) FROM editedData e JOIN rawData r ON r.rawDataID = e.rawDataID
+                               WHERE r.experimentID = p_experimentID ),
+    'model',                 ( SELECT COUNT(*) FROM model m JOIN editedData e ON e.editedDataID = m.editedDataID
+                               JOIN rawData r ON r.rawDataID = e.rawDataID WHERE r.experimentID = p_experimentID ),
+    'modelPerson',           ( SELECT COUNT(*) FROM modelPerson mp JOIN model m ON m.modelID = mp.modelID
+                               JOIN editedData e ON e.editedDataID = m.editedDataID
+                               JOIN rawData r ON r.rawDataID = e.rawDataID WHERE r.experimentID = p_experimentID ),
+    'noise',                 ( SELECT COUNT(*) FROM noise n JOIN editedData e ON e.editedDataID = n.editedDataID
+                               JOIN rawData r ON r.rawDataID = e.rawDataID WHERE r.experimentID = p_experimentID ),
+    'pcsa_modelrecs',        ( SELECT COUNT(*) FROM pcsa_modelrecs c JOIN editedData e ON e.editedDataID = c.editedDataID
+                               JOIN rawData r ON r.rawDataID = e.rawDataID WHERE r.experimentID = p_experimentID ),
+    'report',                ( SELECT COUNT(*) FROM report WHERE experimentID = p_experimentID ),
+    'reportDocument',        ( SELECT COUNT(*) FROM reportDocument d JOIN editedData e ON e.editedDataID = d.editedDataID
+                               JOIN rawData r ON r.rawDataID = e.rawDataID WHERE r.experimentID = p_experimentID ),
+    'HPCAnalysisRequest',    ( SELECT COUNT(*) FROM HPCAnalysisRequest WHERE experimentID = p_experimentID ),
+    'HPCDataset',            ( SELECT COUNT(*) FROM HPCDataset h JOIN HPCAnalysisRequest q
+                               ON q.HPCAnalysisRequestID = h.HPCAnalysisRequestID WHERE q.experimentID = p_experimentID ),
+    'HPCRequestData',        ( SELECT COUNT(*) FROM HPCRequestData d JOIN HPCDataset h ON h.HPCDatasetID = d.HPCDatasetID
+                               JOIN HPCAnalysisRequest q ON q.HPCAnalysisRequestID = h.HPCAnalysisRequestID
+                               WHERE q.experimentID = p_experimentID ),
+    'opticalSystemSetting',  ( SELECT COUNT(*) FROM opticalSystemSetting o JOIN rawData r ON r.rawDataID = o.rawDataID
+                               WHERE r.experimentID = p_experimentID ),
+    'experimentProtocol',    ( SELECT COUNT(*) FROM experimentProtocol WHERE experimentID = p_experimentID ),
+    'autoflow',              ( SELECT COUNT(*) FROM autoflow a JOIN experiment x
+                               ON CONVERT( a.runName USING utf8 ) = CONVERT( x.runID USING utf8 )
+                               WHERE x.experimentID = p_experimentID ) );
+END$$
+
+-- The derived records that stop a bound run from being discarded: everything made from the imported data
+DROP FUNCTION IF EXISTS us3_experiment_derived_count$$
+CREATE FUNCTION us3_experiment_derived_count( p_experimentID INT )
+  RETURNS INT
+  NOT DETERMINISTIC
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_json LONGTEXT;
+  SET l_json = us3_experiment_derived( p_experimentID );
+  RETURN JSON_VALUE( l_json, '$.editedData' ) + JSON_VALUE( l_json, '$.model' ) + JSON_VALUE( l_json, '$.noise' )
+       + JSON_VALUE( l_json, '$.pcsa_modelrecs' ) + JSON_VALUE( l_json, '$.report' )
+       + JSON_VALUE( l_json, '$.reportDocument' ) + JSON_VALUE( l_json, '$.HPCAnalysisRequest' );
+END$$
+
+-- Impact preview for a delete of an experiment's data: what delete_rawData, delete_experiment and
+--  clear_data_for_experiment would remove or touch. Needs the write permission.
+DROP PROCEDURE IF EXISTS experiment_delete_impact$$
+CREATE PROCEDURE experiment_delete_impact ( p_personGUID   CHAR(36),
+                                            p_password     VARCHAR(80),
+                                            p_experimentID INT )
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_json LONGTEXT;
+  DECLARE l_bound TINYINT;
+
+  CALL config();
+
+  IF ( verify_experiment_write_permission( p_personGUID, p_password, p_experimentID ) != @OK ) THEN
+    SELECT @US3_LAST_ERRNO AS status;
+  ELSE
+    SET l_json  = us3_experiment_derived( p_experimentID );
+    SET l_bound = us3_experiment_bound( p_experimentID );
+    SELECT @OK AS status, l_bound AS bound_run;
+    SELECT 'rawData' AS item, JSON_VALUE( l_json, '$.rawData' ) + 0 AS item_count
+    UNION ALL SELECT 'editedData',           JSON_VALUE( l_json, '$.editedData' ) + 0
+    UNION ALL SELECT 'model',                JSON_VALUE( l_json, '$.model' ) + 0
+    UNION ALL SELECT 'modelPerson',          JSON_VALUE( l_json, '$.modelPerson' ) + 0
+    UNION ALL SELECT 'noise',                JSON_VALUE( l_json, '$.noise' ) + 0
+    UNION ALL SELECT 'pcsa_modelrecs',       JSON_VALUE( l_json, '$.pcsa_modelrecs' ) + 0
+    UNION ALL SELECT 'report',               JSON_VALUE( l_json, '$.report' ) + 0
+    UNION ALL SELECT 'reportDocument',       JSON_VALUE( l_json, '$.reportDocument' ) + 0
+    UNION ALL SELECT 'HPCAnalysisRequest',   JSON_VALUE( l_json, '$.HPCAnalysisRequest' ) + 0
+    UNION ALL SELECT 'HPCDataset',           JSON_VALUE( l_json, '$.HPCDataset' ) + 0
+    UNION ALL SELECT 'HPCRequestData',       JSON_VALUE( l_json, '$.HPCRequestData' ) + 0
+    UNION ALL SELECT 'opticalSystemSetting', JSON_VALUE( l_json, '$.opticalSystemSetting' ) + 0
+    UNION ALL SELECT 'experimentProtocol',   JSON_VALUE( l_json, '$.experimentProtocol' ) + 0
+    UNION ALL SELECT 'autoflow',             JSON_VALUE( l_json, '$.autoflow' ) + 0;
+  END IF;
+END$$
+
+-- Writes the one audit row of a delete of experiment data, with what existed before it
+DROP PROCEDURE IF EXISTS us3_experiment_delete_audit$$
+CREATE PROCEDURE us3_experiment_delete_audit( p_personGUID CHAR(36), p_experimentID INT, p_procedure VARCHAR(40) )
+  MODIFIES SQL DATA
+
+BEGIN
+  CALL us3_access_audit( 'EXPERIMENT_DATA_DELETE',
+                         ( SELECT personID FROM people WHERE personGUID = p_personGUID ),
+                         'experiment', p_experimentID, us3_experiment_derived( p_experimentID ),
+                         JSON_OBJECT( 'procedure', p_procedure ), NULL );
+END$$
+
+-- Discards a run that was imported for a delegated, accepted run and has no derived data. The delegate or the
+--  investigator may do it. The imported rows, the import record and the experiment go, the run reservation is
+--  released, and the audit row keeps the import record. A new import for the acceptance is possible again.
+DROP PROCEDURE IF EXISTS access_run_discard$$
+CREATE PROCEDURE access_run_discard( p_personGUID CHAR(36), p_password VARCHAR(80), p_acceptID INT )
+  MODIFIES SQL DATA
+
+access_run_discard: BEGIN
+  DECLARE l_actor  INT DEFAULT NULL;
+  DECLARE l_x      INT DEFAULT NULL;
+  DECLARE l_imp    INT DEFAULT NULL;
+  DECLARE l_by     INT DEFAULT NULL;
+  DECLARE l_inv    INT DEFAULT NULL;
+  DECLARE l_prot   INT DEFAULT NULL;
+  DECLARE l_runID  VARCHAR(255) DEFAULT NULL;
+  DECLARE l_old    LONGTEXT;
+
+  CALL config();
+  IF ( verify_user( p_personGUID, p_password ) != @OK ) THEN
+    SELECT @US3_LAST_ERRNO AS status;
+    LEAVE access_run_discard;
+  END IF;
+  SET l_actor = @US3_ID;
+
+  SELECT i.importID, i.experimentID, a.accepted_by, a.investigatorID, a.protocolID
+  INTO   l_imp, l_x, l_by, l_inv, l_prot
+  FROM   access_run_import i JOIN access_accepted_run a ON a.acceptID = i.acceptID
+  WHERE  i.acceptID = p_acceptID;
+
+  IF ( l_imp IS NULL OR ( l_actor <> l_by AND l_actor <> l_inv ) ) THEN
+    SELECT @NOTPERMITTED AS status;
+    LEAVE access_run_discard;
+  END IF;
+
+  IF ( us3_experiment_derived_count( l_x ) > 0 ) THEN
+    SELECT @NOTPERMITTED AS status;
+    LEAVE access_run_discard;
+  END IF;
+
+  SELECT runID INTO l_runID FROM experiment WHERE experimentID = l_x;
+  SET l_old = JSON_OBJECT( 'importID', l_imp, 'acceptID', p_acceptID, 'experimentID', l_x, 'runID', l_runID,
+                           'derived', us3_experiment_derived( l_x ) );
+
+  DELETE o FROM opticalSystemSetting o JOIN rawData r ON r.rawDataID = o.rawDataID WHERE r.experimentID = l_x;
+  DELETE FROM rawData WHERE experimentID = l_x;
+  CALL release_run_reservations( l_x, l_runID );
+  DELETE FROM experimentPerson WHERE experimentID = l_x;
+  DELETE FROM speedstep WHERE experimentID = l_x;
+  DELETE FROM timestate WHERE experimentID = l_x;
+  DELETE FROM experimentProtocol WHERE experimentID = l_x;
+  DELETE FROM experiment WHERE experimentID = l_x;
+  DELETE FROM access_run_import WHERE importID = l_imp;
+
+  CALL us3_access_audit( 'RUN_DISCARD', l_actor, 'protocol', l_prot, l_old, NULL, NULL );
+  SELECT @OK AS status;
+END$$
+
+-- Read-only report for the upgrade: databases where the placeholder IDs 1 hold real records
+DROP PROCEDURE IF EXISTS access_sentinel_check$$
+CREATE PROCEDURE access_sentinel_check()
+  READS SQL DATA
+
+BEGIN
+  SELECT 'experiment 1 is a real experiment' AS finding, COUNT(*) AS item_count
+  FROM   experiment WHERE experimentID = 1
+  UNION ALL
+  SELECT 'experiment 1 has linked people', COUNT(*) FROM experimentPerson WHERE experimentID = 1
+  UNION ALL
+  SELECT 'editedData 1 is attached to raw data', COUNT(*) FROM editedData WHERE editedDataID = 1 AND rawDataID IS NOT NULL
+  UNION ALL
+  SELECT 'records linked to editedData 1 (models, noise, model records)',
+         ( SELECT COUNT(*) FROM model WHERE editedDataID = 1 )
+       + ( SELECT COUNT(*) FROM noise WHERE editedDataID = 1 )
+       + ( SELECT COUNT(*) FROM pcsa_modelrecs WHERE editedDataID = 1 );
+END$$
+
 -- Verifies that the operator has permission to operate the instrument,
 --  and that the instrument is in the right lab
 DROP FUNCTION IF EXISTS verify_operator_permission$$
@@ -753,7 +1026,9 @@ BEGIN
 
   SET l_reportID = 0;
   
-  IF ( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
+  IF ( verify_experiment_delete_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
+    CALL us3_experiment_delete_audit( p_personGUID, p_experimentID, 'clear_data_for_experiment_old' );
+
 
     -- Make sure records match if they have related tables or not
     -- Have to do it in a couple of stages because of the constraints
@@ -807,7 +1082,9 @@ BEGIN
 
   SET l_reportID = 0;
   
-  IF ( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
+  IF ( verify_experiment_delete_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
+    CALL us3_experiment_delete_audit( p_personGUID, p_experimentID, 'clear_data_for_experiment' );
+
 
     -- Make sure records match if they have related tables or not
     -- Have to do it in a couple of stages because of the constraints
@@ -883,7 +1160,9 @@ BEGIN
   SET @US3_LAST_ERROR = '';
   SET no_more_requestIDs = 0;
 
-  IF ( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
+  IF ( verify_experiment_delete_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
+    CALL us3_experiment_delete_audit( p_personGUID, p_experimentID, 'delete_experiment' );
+
 
     -- Make sure records match if they have related tables or not
     -- Have to do it in a couple of stages because of the constraints
@@ -1132,7 +1411,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
+  IF ( verify_experiment_delete_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
     DELETE FROM cell
     WHERE experimentID = p_experimentID;
 
@@ -1236,7 +1515,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
+  IF ( verify_experiment_delete_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
     DELETE FROM speedstep
     WHERE experimentID = p_experimentID;
 

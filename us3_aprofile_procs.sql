@@ -24,9 +24,11 @@ BEGIN
   CALL config();
   SET count_aprofiles = 0;
 
-  SELECT COUNT(*)
-  INTO   count_aprofiles
-  FROM   analysisprofile;
+  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+    SELECT COUNT(*)
+    INTO   count_aprofiles
+    FROM   analysisprofile;
+  END IF;
 
   RETURN( count_aprofiles );
 
@@ -129,7 +131,10 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( count_aprofiles( p_personGUID, p_password ) < 1 ) THEN
+  IF ( verify_user( p_personGUID, p_password ) != @OK ) THEN
+    SELECT @US3_LAST_ERRNO AS status;
+
+  ELSEIF ( count_aprofiles( p_personGUID, p_password ) < 1 ) THEN
     SET @US3_LAST_ERRNO = @NOROWS;
     SET @US3_LAST_ERROR = 'MySQL: no rows returned';
    
@@ -167,7 +172,10 @@ BEGIN
   FROM       analysisprofile
   WHERE      aprofileGUID = p_aprofileGUID;
 
-  IF ( count_aprofiles = 0 ) THEN
+  IF ( verify_user( p_personGUID, p_password ) != @OK ) THEN
+    SELECT @US3_LAST_ERRNO AS status;
+
+  ELSEIF ( count_aprofiles = 0 ) THEN
     SET @US3_LAST_ERRNO = @NOROWS;
     SET @US3_LAST_ERROR = 'MySQL: no rows returned';
 
@@ -210,7 +218,10 @@ BEGIN
   FROM       analysisprofile
   WHERE      aprofileID = p_aprofileID;
 
-  IF ( count_aprofiles = 0 ) THEN
+  IF ( verify_user( p_personGUID, p_password ) != @OK ) THEN
+    SELECT @US3_LAST_ERRNO AS status;
+
+  ELSEIF ( count_aprofiles = 0 ) THEN
     SET @US3_LAST_ERRNO = @NOROWS;
     SET @US3_LAST_ERROR = 'MySQL: no rows returned';
 

@@ -71,6 +71,30 @@ BEGIN
 
 END$$
 
+-- As verify_model_permission, and a record of an experiment bound to an accepted run is not deleted
+DROP FUNCTION IF EXISTS verify_model_delete_permission$$
+CREATE FUNCTION verify_model_delete_permission( p_personGUID  CHAR(36),
+                                         p_password    VARCHAR(80),
+                                         p_modelID     INT )
+  RETURNS INT
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_status INT;
+  DECLARE l_experimentID INT DEFAULT NULL;
+
+  SET l_status = verify_model_permission( p_personGUID, p_password, p_modelID );
+  SET l_experimentID = us3_model_experiment( p_modelID );
+
+  IF ( l_status = @OK AND l_experimentID IS NOT NULL AND us3_experiment_bound( l_experimentID ) = 1 ) THEN
+    SET @US3_LAST_ERRNO = @NOTPERMITTED;
+    SET @US3_LAST_ERROR = 'MySQL: this record belongs to an experiment bound to an accepted run and cannot be deleted';
+    RETURN( @NOTPERMITTED );
+  END IF;
+
+  RETURN( l_status );
+END$$
+
 -- Returns the count of models associated with p_ID
 --  If p_ID = 0, retrieves count of all models in db
 --  Regular user can only get count of his own models
@@ -286,7 +310,8 @@ BEGIN
   END IF;
 
   IF ( ( verify_user( p_personGUID, p_password ) = @OK ) &&
-       ( check_GUID ( p_personGUID, p_password, p_modelGUID ) = @OK ) ) THEN
+       ( check_GUID ( p_personGUID, p_password, p_modelGUID ) = @OK ) &&
+       ( us3_bound_write_ok( p_personGUID, p_password, us3_edit_experiment( l_editID ) ) = 1 ) ) THEN
     INSERT INTO model SET
       editedDataID = l_editID,
       modelGUID    = p_modelGUID,
@@ -373,7 +398,9 @@ BEGIN
 
   END IF;
 
-  IF ( verify_model_permission( p_personGUID, p_password, p_modelID ) = @OK ) THEN
+  IF ( ( verify_model_permission( p_personGUID, p_password, p_modelID ) = @OK ) &&
+       ( us3_bound_write_ok( p_personGUID, p_password, us3_model_experiment( p_modelID ) ) = 1 ) &&
+       ( us3_bound_write_ok( p_personGUID, p_password, us3_edit_experiment( l_editID ) ) = 1 ) ) THEN
     UPDATE model SET
       editedDataID = l_editID,
       description  = p_description,
@@ -928,7 +955,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_model_permission( p_personGUID, p_password, p_modelID ) = @OK ) THEN
+  IF ( verify_model_delete_permission( p_personGUID, p_password, p_modelID ) = @OK ) THEN
 
     -- Make sure records match if they have related tables or not
     -- Have to do it in a couple of stages because of the constraints

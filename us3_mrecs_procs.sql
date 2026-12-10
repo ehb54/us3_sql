@@ -74,6 +74,30 @@ BEGIN
 
 END$$
 
+-- As verify_mrecs_permission, and a record of an experiment bound to an accepted run is not deleted
+DROP FUNCTION IF EXISTS verify_mrecs_delete_permission$$
+CREATE FUNCTION verify_mrecs_delete_permission( p_personGUID  CHAR(36),
+                                         p_password    VARCHAR(80),
+                                         p_mrecsID     INT )
+  RETURNS INT
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_status INT;
+  DECLARE l_experimentID INT DEFAULT NULL;
+
+  SET l_status = verify_mrecs_permission( p_personGUID, p_password, p_mrecsID );
+  SET l_experimentID = us3_mrecs_experiment( p_mrecsID );
+
+  IF ( l_status = @OK AND l_experimentID IS NOT NULL AND us3_experiment_bound( l_experimentID ) = 1 ) THEN
+    SET @US3_LAST_ERRNO = @NOTPERMITTED;
+    SET @US3_LAST_ERROR = 'MySQL: this record belongs to an experiment bound to an accepted run and cannot be deleted';
+    RETURN( @NOTPERMITTED );
+  END IF;
+
+  RETURN( l_status );
+END$$
+
 -- Returns the count of mrecs files associated with p_ID with a given editedDataID
 --  p_ID cannot be 0
 --  Admin user can get count of mrecs files that belong to others
@@ -274,7 +298,8 @@ BEGIN
     SET l_editID = p_editedDataID;
   END IF;
 
-  IF ( check_GUID ( p_personGUID, p_password, p_mrecsGUID ) = @OK ) THEN
+  IF ( ( check_GUID ( p_personGUID, p_password, p_mrecsGUID ) = @OK ) &&
+       ( us3_bound_write_ok( p_personGUID, p_password, us3_edit_experiment( l_editID ) ) = 1 ) ) THEN
     INSERT INTO pcsa_modelrecs SET
       mrecsGUID    = p_mrecsGUID,
       editedDataID = l_editID,
@@ -352,6 +377,10 @@ BEGIN
     SET @US3_LAST_ERROR = "MySQL: the editedData was not found in the database";
     SET @US3_LAST_ERRNO = @NO_EDITDATA;
 
+    SELECT @US3_LAST_ERRNO AS status;
+
+  ELSEIF ( us3_bound_write_ok( p_personGUID, p_password, us3_edit_experiment( l_editID ) ) = 0 OR
+           us3_bound_write_ok( p_personGUID, p_password, us3_mrecs_experiment( p_mrecsID ) ) = 0 ) THEN
     SELECT @US3_LAST_ERRNO AS status;
 
   ELSEIF ( check_GUID ( p_personGUID, p_password, p_mrecsGUID ) = @OK ) THEN
@@ -670,7 +699,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_mrecs_permission( p_personGUID, p_password, p_mrecsID ) = @OK ) THEN
+  IF ( verify_mrecs_delete_permission( p_personGUID, p_password, p_mrecsID ) = @OK ) THEN
 
     DELETE FROM pcsa_modelrecs
     WHERE mrecsID = p_mrecsID;
