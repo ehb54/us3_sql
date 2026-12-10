@@ -5,6 +5,28 @@
 function changed_routines()
 {
   return array(
+    // GMP workflow, signing and evidence
+    'add_autoflow_record', 'add_autoflow_record_datadisk', 'add_autoflow_record_dev', 'add_autoflow_record_dev_old',
+    'add_autoflow_stages_record', 'delete_autoflow_analysis_history_records_by_autoflowID',
+    'delete_autoflow_failed_record', 'delete_autoflow_history_record', 'delete_autoflow_intensity_record',
+    'delete_autoflow_model_links_records_by_autoflowID', 'delete_autoflow_record', 'delete_autoflow_stages_record',
+    'delete_autoflow_status_record', 'delete_gmp_review_record_by_id', 'new_autoflowStatusSkipOptima_record',
+    'new_autoflowStatusStopOptima_record', 'new_autoflow_gmp_report_record',
+    'update_autoflowStatusAnalysisCancel_record', 'update_autoflowStatusSkipOptima_record',
+    'update_autoflowStatusStopOptima_record', 'update_autoflow_analysis_record_at_deletion',
+    'update_autoflow_analysis_record_at_deletion_other_wvl', 'update_autoflow_at_analysis',
+    'update_autoflow_at_edit_data', 'update_autoflow_at_lims_import', 'update_autoflow_at_lims_import_dataDisk',
+    'update_autoflow_at_live_update', 'update_autoflow_at_live_update_expaborted',
+    'update_autoflow_at_live_update_expaborted_remotely', 'update_autoflow_at_live_update_optics_types_failed',
+    'update_autoflow_at_live_update_radiicorr', 'update_autoflow_at_report', 'update_autoflow_at_reset_live_update',
+    'gmp_evidence_verify', 'gmp_signing_summary', 'us3_delete_guard', 'us3_esign_run_id', 'us3_gmp_actor',
+    'us3_gmp_assignee_ok', 'us3_gmp_completed', 'us3_gmp_complete_role_changed', 'us3_gmp_entry_id',
+    'us3_gmp_label_signed', 'us3_gmp_lists_equal', 'us3_gmp_lists_problem', 'us3_gmp_list_has', 'us3_gmp_refuse',
+    'us3_gmp_report_reader', 'us3_gmp_roles_kept', 'us3_gmp_run_protected', 'us3_gmp_signed_count',
+    'us3_gmp_signed_field', 'us3_gmp_signed_key', 'us3_gmp_signed_preserved', 'us3_gmp_stored_level',
+    'us3_gmp_to_sign_count', 'us3_report_guard', 'us3_report_run_id', 'us3_request_run_id', 'us3_run_authority',
+    'us3_run_exists', 'us3_run_guard', 'us3_run_id', 'us3_run_signer', 'us3_stage_guard', 'us3_stage_recover_audit',
+    'us3_stage_reset_guard',
     // Claims and the run lock
     'claim_lifetime_seconds', 'claim_stage_valid', 'claim_is_free', 'claim_is_owned', 'claim_is_expired',
     'claim_owner', 'claim_person', 'claim_read_for_update', 'claim_write', 'claim_action', 'claim_take', 'claim_takeover',

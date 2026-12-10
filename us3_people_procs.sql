@@ -373,6 +373,18 @@ CREATE PROCEDURE set_person_grev_status( p_personGUID CHAR(36),
 
 BEGIN
   DECLARE count_person INT;
+  DECLARE refused INT DEFAULT 0;
+  DECLARE l_msg   TEXT;
+
+  DECLARE CONTINUE HANDLER FOR SQLSTATE '45000'
+  BEGIN
+    GET DIAGNOSTICS CONDITION 1 l_msg = MESSAGE_TEXT;
+    IF ( l_msg LIKE 'us3 account authority:%' ) THEN
+      SET refused = 1;
+    ELSE
+      RESIGNAL;
+    END IF;
+  END;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -392,11 +404,20 @@ BEGIN
       SELECT @US3_LAST_ERRNO AS status;
 
     ELSE
+      -- The people triggers decide who may change another account's eligibility: levels 4 and 5, never the account's own
+      SET @US3_ACTOR_ID = @US3_ID;
       UPDATE   people
-      SET      gmpReviewerRole = 'REVIEWER' 
+      SET      gmpReviewerRole = 'REVIEWER'
       WHERE    personID = p_ID;
+      SET @US3_ACTOR_ID = NULL;
 
-      SELECT @OK AS status;
+      IF ( refused = 1 ) THEN
+        SET @US3_LAST_ERRNO = @NOTPERMITTED;
+        SET @US3_LAST_ERROR = 'MySQL: Not permitted at that userlevel';
+        SELECT @US3_LAST_ERRNO AS status;
+      ELSE
+        SELECT @OK AS status;
+      END IF;
 
     END IF;
 
@@ -417,6 +438,18 @@ CREATE PROCEDURE unset_person_grev_status( p_personGUID CHAR(36),
 
 BEGIN
   DECLARE count_person INT;
+  DECLARE refused INT DEFAULT 0;
+  DECLARE l_msg   TEXT;
+
+  DECLARE CONTINUE HANDLER FOR SQLSTATE '45000'
+  BEGIN
+    GET DIAGNOSTICS CONDITION 1 l_msg = MESSAGE_TEXT;
+    IF ( l_msg LIKE 'us3 account authority:%' ) THEN
+      SET refused = 1;
+    ELSE
+      RESIGNAL;
+    END IF;
+  END;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -436,11 +469,20 @@ BEGIN
       SELECT @US3_LAST_ERRNO AS status;
 
     ELSE
+      -- The people triggers decide who may change another account's eligibility: levels 4 and 5, never the account's own
+      SET @US3_ACTOR_ID = @US3_ID;
       UPDATE   people
-      SET      gmpReviewerRole = 'NONE' 
+      SET      gmpReviewerRole = 'NONE'
       WHERE    personID = p_ID;
+      SET @US3_ACTOR_ID = NULL;
 
-      SELECT @OK AS status;
+      IF ( refused = 1 ) THEN
+        SET @US3_LAST_ERRNO = @NOTPERMITTED;
+        SET @US3_LAST_ERROR = 'MySQL: Not permitted at that userlevel';
+        SELECT @US3_LAST_ERRNO AS status;
+      ELSE
+        SELECT @OK AS status;
+      END IF;
 
     END IF;
 
@@ -461,6 +503,18 @@ CREATE PROCEDURE set_person_gappr_status( p_personGUID CHAR(36),
 
 BEGIN
   DECLARE count_person INT;
+  DECLARE refused INT DEFAULT 0;
+  DECLARE l_msg   TEXT;
+
+  DECLARE CONTINUE HANDLER FOR SQLSTATE '45000'
+  BEGIN
+    GET DIAGNOSTICS CONDITION 1 l_msg = MESSAGE_TEXT;
+    IF ( l_msg LIKE 'us3 account authority:%' ) THEN
+      SET refused = 1;
+    ELSE
+      RESIGNAL;
+    END IF;
+  END;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -480,11 +534,20 @@ BEGIN
       SELECT @US3_LAST_ERRNO AS status;
 
     ELSE
+      -- The people triggers decide who may change another account's eligibility: levels 4 and 5, never the account's own
+      SET @US3_ACTOR_ID = @US3_ID;
       UPDATE   people
-      SET      gmpReviewerRole = 'APPROVER' 
+      SET      gmpReviewerRole = 'APPROVER'
       WHERE    personID = p_ID;
+      SET @US3_ACTOR_ID = NULL;
 
-      SELECT @OK AS status;
+      IF ( refused = 1 ) THEN
+        SET @US3_LAST_ERRNO = @NOTPERMITTED;
+        SET @US3_LAST_ERROR = 'MySQL: Not permitted at that userlevel';
+        SELECT @US3_LAST_ERRNO AS status;
+      ELSE
+        SELECT @OK AS status;
+      END IF;
 
     END IF;
 
@@ -505,6 +568,18 @@ CREATE PROCEDURE unset_person_gappr_status( p_personGUID CHAR(36),
 
 BEGIN
   DECLARE count_person INT;
+  DECLARE refused INT DEFAULT 0;
+  DECLARE l_msg   TEXT;
+
+  DECLARE CONTINUE HANDLER FOR SQLSTATE '45000'
+  BEGIN
+    GET DIAGNOSTICS CONDITION 1 l_msg = MESSAGE_TEXT;
+    IF ( l_msg LIKE 'us3 account authority:%' ) THEN
+      SET refused = 1;
+    ELSE
+      RESIGNAL;
+    END IF;
+  END;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -524,11 +599,20 @@ BEGIN
       SELECT @US3_LAST_ERRNO AS status;
 
     ELSE
+      -- The people triggers decide who may change another account's eligibility: levels 4 and 5, never the account's own
+      SET @US3_ACTOR_ID = @US3_ID;
       UPDATE   people
-      SET      gmpReviewerRole = 'NONE' 
+      SET      gmpReviewerRole = 'NONE'
       WHERE    personID = p_ID;
+      SET @US3_ACTOR_ID = NULL;
 
-      SELECT @OK AS status;
+      IF ( refused = 1 ) THEN
+        SET @US3_LAST_ERRNO = @NOTPERMITTED;
+        SET @US3_LAST_ERROR = 'MySQL: Not permitted at that userlevel';
+        SELECT @US3_LAST_ERRNO AS status;
+      ELSE
+        SELECT @OK AS status;
+      END IF;
 
     END IF;
 

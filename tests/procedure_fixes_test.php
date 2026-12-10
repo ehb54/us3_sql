@@ -224,6 +224,10 @@ function test_gmp_roles_need_an_administrator()
   $db  = connect();
   $app = connect( 'app' );
   $app->query( "UPDATE people SET gmpReviewerRole = 'NONE' WHERE personID = 3" );
+  // Eligibility is set by the levels that manage accounts (4 and 5); a level 3 administrator is refused
+  $r = call_proc( $db, 'set_person_gappr_status', 'admin', array( 3 ) );
+  assert_eq( config_code( 'NOTPERMITTED' ), (int) $r[0][0]['status'], 'a level 3 administrator is refused' );
+  $app->query( "UPDATE people SET userlevel = 4 WHERE personID = 4" );
   foreach ( array( 'set_person_grev_status', 'set_person_gappr_status' ) as $proc )
   {
     $r = call_proc( $db, $proc, 'analyst', array( 3 ) );
@@ -233,6 +237,7 @@ function test_gmp_roles_need_an_administrator()
   $r = call_proc( $db, 'set_person_gappr_status', 'admin', array( 3 ) );
   assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'by an administrator' );
   assert_eq( 'APPROVER', q1( $app, 'SELECT gmpReviewerRole FROM people WHERE personID = 3' ), 'set' );
+  $app->query( 'UPDATE people SET userlevel = 3 WHERE personID = 4' );
 }
 
 function test_update_person_keeps_the_password_when_the_new_one_is_null_or_empty()
@@ -274,7 +279,8 @@ function test_procedures_that_returned_nothing_return_a_status()
   );
   foreach ( $calls as $c )
   {
-    $sets = call_proc( $db, $c[0], 'analyst', $c[1] );
+    // A run that has not failed is started over by an administrator only
+    $sets = call_proc( $db, $c[0], $c[0] === 'autoflow_stages_revert' ? 'admin' : 'analyst', $c[1] );
     assert_eq( 1, count( $sets ), "{$c[0]} returns a result" );
     assert_eq( config_code( 'OK' ), (int) $sets[0][0]['status'], "{$c[0]} status" );
   }
@@ -527,17 +533,20 @@ function test_esign_json_keeps_characters_outside_latin1()
 {
   $db = connect();
   $db->set_charset( 'utf8mb4' );
-  $text = "{\"comment\":\"\u{65E5}\u{672C} \u{1F600} \u{00E4}\"}";
-  $json = array_fill( 0, 5, $text );
-  $r = call_proc( $db, 'new_gmp_review_record', 'admin', array_merge( array( 525252, 'pf-utf8' ), $json ) );
+  $text  = "{\"comment\":\"\u{65E5}\u{672C} \u{1F600} \u{00E4}\"}";
+  $ops   = '["3. Analyst, Two"]';
+  $queue = json_encode( array( 'to_sign' => array( '3. Analyst, Two' ), 'signed' => array() ) );
+  // The role lists are label lists; the free-text columns carry the characters
+  $r = call_proc( $db, 'new_gmp_review_record', 'admin', array( 525252, 'pf-utf8', $ops, '[]', '[]', $text, $text ) );
   assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'new record' );
   $id = (int) q1( $db, "SELECT ID FROM autoflowGMPReportEsign WHERE autoflowID = 525252" );
-  $cols = "operatorListJson, reviewersListJson, approversListJson, smeListJson, eSignStatusJson, createUpdateLogJson";
-  $r = call_proc( $db, 'update_gmp_review_record_by_admin', 'admin', array_merge( array( $id, 525252 ), array_fill( 0, 6, $text ) ) );
+  $r = call_proc( $db, 'update_gmp_review_record_by_admin', 'admin', array( $id, 525252, $ops, '[]', '[]', $text, $queue, $text ) );
   assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'admin update' );
-  assert_eq( array_fill( 0, 6, $text ), array_values( q( $db, "SELECT $cols FROM autoflowGMPReportEsign WHERE ID = $id" )[0] ), 'admin update' );
-  $signed = str_replace( 'comment', 'signed', $text );
-  $r = call_proc( $db, 'update_gmp_review_record_by_esigner', 'admin', array( $id, 525252, $signed, 'NO' ) );
+  assert_eq( array( $text, $text ), array_values( q( $db, "SELECT smeListJson, createUpdateLogJson FROM autoflowGMPReportEsign WHERE ID = $id" )[0] ), 'admin update' );
+  $signed = json_encode( array( 'to_sign' => array(),
+                                'signed' => array( array( '3. Analyst, Two' => array( 'Comment' => "\u{65E5}\u{672C} \u{1F600} \u{00E4}", 'Decision' => 'Approve', 'timeDate' => '2026-01-01 00:00:00' ) ) ) ),
+                         JSON_UNESCAPED_UNICODE );
+  $r = call_proc( $db, 'update_gmp_review_record_by_esigner', 'analyst2', array( $id, 525252, $signed, 'YES' ) );
   assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'signer update' );
-  assert_eq( $signed, q1( $db, "SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = $id" ), 'signer update' );
+  assert_eq( json_decode( $signed, true ), json_decode( q1( $db, "SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = $id" ), true ), 'signer update' );
 }

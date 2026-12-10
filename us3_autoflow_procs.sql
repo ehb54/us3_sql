@@ -166,7 +166,7 @@ BEGIN
   SET @US3_LAST_ERROR = '';
   SET @LAST_INSERT_ID = 0;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( verify_owner_permission( p_personGUID, p_password, p_invID, NULL ) = @OK ) THEN
     INSERT INTO autoflow SET
       protname          = p_protname,
       cellChNum         = p_cellchnum,
@@ -219,7 +219,7 @@ BEGIN
   SET @US3_LAST_ERROR = '';
   SET @LAST_INSERT_ID = 0;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( verify_owner_permission( p_personGUID, p_password, p_invID, NULL ) = @OK ) THEN
     INSERT INTO autoflow SET
       protname          = p_protname,
       cellChNum         = p_cellchnum,
@@ -281,7 +281,7 @@ BEGIN
   IF (p_dataPath = '') THEN SET p_dataPath = NULL; END IF;
   IF (p_filenameProtDev = '') THEN SET p_filenameProtDev = NULL; END IF;
   
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( verify_owner_permission( p_personGUID, p_password, p_invID, NULL ) = @OK ) THEN
     INSERT INTO autoflow SET
       protname          = p_protname,
       cellChNum         = p_cellchnum,
@@ -381,7 +381,7 @@ BEGIN
   SET @US3_LAST_ERROR = '';
   SET @LAST_INSERT_ID = 0;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( verify_owner_permission( p_personGUID, p_password, p_invID, NULL ) = @OK ) THEN
     INSERT INTO autoflow SET
       protname          = p_protname,
       cellChNum         = p_cellchnum,
@@ -430,7 +430,7 @@ BEGIN
   SET @US3_LAST_ERROR = '';
   SET @LAST_INSERT_ID = 0;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_run_guard( p_personGUID, p_password, p_ID, 'run' ) = @OK ) THEN
     -- Explicit columns: the row-version columns are the history row's own
     INSERT INTO autoflowHistory ( ID, protName, cellChNum, tripleNum, duration, runName, expID,
                                   runID, status, dataPath, optimaName, runStarted, invID,
@@ -481,7 +481,7 @@ BEGIN
   SET @US3_LAST_ERROR = '';
   SET @LAST_INSERT_ID = 0;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_run_guard( p_personGUID, p_password, p_id, 'run' ) = @OK ) THEN
     INSERT INTO autoflowStages SET
       autoflowID        = p_id;
 
@@ -513,7 +513,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_delete_guard( p_personGUID, p_password, us3_run_id( p_runID, p_optima ), 'move' ) = @OK ) THEN
     
     -- Find out if record exists for associated runID 
     SELECT COUNT(*) INTO count_records 
@@ -554,7 +554,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_delete_guard( p_personGUID, p_password, p_ID, 'move' ) = @OK ) THEN
     
     -- Find out if record exists for associated runID 
     SELECT COUNT(*) INTO count_records 
@@ -610,7 +610,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_delete_guard( p_personGUID, p_password, p_ID, 'other' ) = @OK ) THEN
     
     -- Find out if record exists for associated pID 
     SELECT COUNT(*) INTO count_records_stages 
@@ -931,7 +931,7 @@ BEGIN
   FROM       autoflow
   WHERE      runID = p_runID AND optimaName = p_optima;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_stage_guard( p_personGUID, p_password, us3_run_id( p_runID, p_optima ), 'EDITING' ) = @OK ) THEN
     IF ( count_records = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
@@ -972,7 +972,7 @@ BEGIN
   FROM       autoflow
   WHERE      runID = p_runID AND optimaName = p_optima;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_run_guard( p_personGUID, p_password, us3_run_id( p_runID, p_optima ), 'run' ) = @OK ) THEN
     IF ( count_records = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
@@ -1013,7 +1013,7 @@ BEGIN
   FROM       autoflow
   WHERE      runID = p_runID AND optimaName = p_optima;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_run_guard( p_personGUID, p_password, us3_run_id( p_runID, p_optima ), 'run' ) = @OK ) THEN
     IF ( count_records = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
@@ -1055,7 +1055,7 @@ BEGIN
   FROM       autoflow
   WHERE      runID = p_runID AND optimaName = p_optima;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_run_guard( p_personGUID, p_password, us3_run_id( p_runID, p_optima ), 'run' ) = @OK ) THEN
     IF ( count_records = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
@@ -1095,7 +1095,7 @@ BEGIN
   FROM       autoflow
   WHERE      runID = p_runID AND optimaName = p_optima;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_run_guard( p_personGUID, p_password, us3_run_id( p_runID, p_optima ), 'run' ) = @OK ) THEN
     IF ( count_records = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
@@ -1137,7 +1137,7 @@ BEGIN
   FROM       autoflow
   WHERE      ID = p_autoflowID;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_stage_guard( p_personGUID, p_password, p_autoflowID, 'EDIT_DATA' ) = @OK ) THEN
     IF ( count_records = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
@@ -1178,7 +1178,7 @@ BEGIN
   FROM       autoflow
   WHERE      ID = p_autoflowID;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_stage_guard( p_personGUID, p_password, p_autoflowID, 'EDIT_DATA' ) = @OK ) THEN
     IF ( count_records = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
@@ -1223,7 +1223,7 @@ BEGIN
   FROM       autoflow
   WHERE      ID = p_autoflowID;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_stage_guard( p_personGUID, p_password, p_autoflowID, 'ANALYSIS' ) = @OK ) THEN
     IF ( count_records = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
@@ -1262,7 +1262,7 @@ BEGIN
   FROM       autoflow
   WHERE      ID = p_autoflowID;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_stage_guard( p_personGUID, p_password, p_autoflowID, 'REPORT' ) = @OK ) THEN
     IF ( count_records = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
@@ -1300,7 +1300,7 @@ BEGIN
   FROM       autoflow
   WHERE      ID = p_autoflowID;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_stage_guard( p_personGUID, p_password, p_autoflowID, 'E-SIGNATURES' ) = @OK ) THEN
     IF ( count_records = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
@@ -1618,8 +1618,9 @@ BEGIN
   FROM       autoflowStages
   WHERE      autoflowID = p_id;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_run_guard( p_personGUID, p_password, p_id, 'run' ) = @OK ) THEN
     IF ( current_status != 'unknown' ) THEN
+      CALL us3_stage_recover_audit( p_id, 'liveUpdate', current_status, 0 );
       UPDATE  autoflowStages
       SET     liveUpdate = DEFAULT
       WHERE   autoflowID = p_id;
@@ -1720,8 +1721,9 @@ BEGIN
   FROM       autoflowStages
   WHERE      autoflowID = p_id;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_run_guard( p_personGUID, p_password, p_id, 'run' ) = @OK ) THEN
     IF ( current_status != 'unknown' ) THEN
+      CALL us3_stage_recover_audit( p_id, 'import', current_status, 0 );
       UPDATE  autoflowStages
       SET     import = DEFAULT
       WHERE   autoflowID = p_id;
@@ -1820,8 +1822,9 @@ BEGIN
   FROM       autoflowStages
   WHERE      autoflowID = p_id;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_run_guard( p_personGUID, p_password, p_id, 'run' ) = @OK ) THEN
     IF ( current_status != 'unknown' ) THEN
+      CALL us3_stage_recover_audit( p_id, 'editing', current_status, 0 );
       UPDATE  autoflowStages
       SET     editing = DEFAULT
       WHERE   autoflowID = p_id;
@@ -1926,8 +1929,9 @@ BEGIN
   FROM       autoflowAnalysisStages
   WHERE      requestID = p_id;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_run_guard( p_personGUID, p_password, us3_request_run_id( p_id ), 'run' ) = @OK ) THEN
     IF ( current_status != 'unknown' ) THEN
+      CALL us3_stage_recover_audit( us3_request_run_id( p_id ), 'analysisFitmen', current_status, 0 );
       UPDATE  autoflowAnalysisStages
       SET     analysisFitmen = DEFAULT
       WHERE   requestID = p_id;
@@ -2025,8 +2029,9 @@ BEGIN
   FROM       autoflowAnalysisABDEStages
   WHERE      autoflowID = p_id;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_run_guard( p_personGUID, p_password, p_id, 'run' ) = @OK ) THEN
     IF ( current_status != 'unknown' ) THEN
+      CALL us3_stage_recover_audit( p_id, 'analysisABDE', current_status, 0 );
       UPDATE  autoflowAnalysisABDEStages
       SET     analysisABDE = DEFAULT
       WHERE   autoflowID = p_id;
@@ -2131,7 +2136,7 @@ BEGIN
   FROM	     autoflowAnalysis
   WHERE	     requestID = p_requestID;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_run_guard( p_personGUID, p_password, us3_request_run_id( p_requestID ), 'run' ) = @OK ) THEN
     IF ( count_records = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
@@ -2178,7 +2183,7 @@ BEGIN
   FROM	     autoflowAnalysis
   WHERE	     requestID = p_requestID;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_run_guard( p_personGUID, p_password, us3_request_run_id( p_requestID ), 'run' ) = @OK ) THEN
     IF ( count_records = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
@@ -4071,8 +4076,9 @@ BEGIN
   FROM       autoflowAnalysisVelMwlStages
   WHERE      autoflowID = p_autoflowID;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_run_guard( p_personGUID, p_password, p_autoflowID, 'run' ) = @OK ) THEN
     IF ( current_status != 'unknown' ) THEN
+      CALL us3_stage_recover_audit( p_autoflowID, 'analysisVelMwl', current_status, 0 );
       UPDATE  autoflowAnalysisVelMwlStages
       SET     analysisVelMwl = DEFAULT
       WHERE   autoflowID = p_autoflowID;
@@ -4158,7 +4164,7 @@ BEGIN
   SET @US3_LAST_ERROR = '';
   SET @LAST_INSERT_ID = 0;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_run_guard( p_personGUID, p_password, p_autoflowID, 'run' ) = @OK ) THEN
     INSERT INTO autoflowStatus SET
       autoflowID        = p_autoflowID,
       stopOptima        = p_stopOptimaJson,
@@ -4193,7 +4199,7 @@ BEGIN
   SET @US3_LAST_ERROR = '';
   SET @LAST_INSERT_ID = 0;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_run_guard( p_personGUID, p_password, p_autoflowID, 'run' ) = @OK ) THEN
     INSERT INTO autoflowStatus SET
       autoflowID        = p_autoflowID,
       skipOptima        = p_skipOptimaJson,
@@ -4231,7 +4237,7 @@ BEGIN
   FROM       autoflowStatus
   WHERE      ID = p_ID AND autoflowID = p_autoflowID;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_run_guard( p_personGUID, p_password, p_autoflowID, 'run' ) = @OK ) THEN
     IF ( count_records = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
@@ -4273,7 +4279,7 @@ BEGIN
   FROM       autoflowStatus
   WHERE      ID = p_ID AND autoflowID = p_autoflowID;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_run_guard( p_personGUID, p_password, p_autoflowID, 'run' ) = @OK ) THEN
     IF ( count_records = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
@@ -4744,7 +4750,7 @@ BEGIN
   SELECT concat( p_CancelAction, '; ', DATE_FORMAT(timestamp2UTC( NOW() ), '%Y-%m-%d %H:%i:%s'))
   INTO   p_CancelAction_plus_date;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_run_guard( p_personGUID, p_password, p_autoflowID, 'run' ) = @OK ) THEN
     IF ( count_records = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
@@ -5114,7 +5120,9 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
   
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_stage_reset_guard( p_personGUID, p_password, p_id ) = @OK ) THEN
+    CALL us3_stage_recover_audit( p_id, 'liveUpdate,import,editing',
+                                  ( SELECT CONCAT_WS( ',', liveUpdate, `import`, editing ) FROM autoflowStages WHERE autoflowID = p_id ), 1 );
     UPDATE  autoflowStages
     SET   liveUpdate = DEFAULT,
     	  import     = DEFAULT,
@@ -5145,7 +5153,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_delete_guard( p_personGUID, p_password, p_autoflowID, 'other' ) = @OK ) THEN
     
     -- Find out if record exists for associated pID 
     SELECT COUNT(*) INTO count_records 
@@ -5181,7 +5189,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_delete_guard( p_personGUID, p_password, p_autoflowID, 'other' ) = @OK ) THEN
     
     -- Find out if record exists for associated pID 
     SELECT COUNT(*) INTO count_records 
@@ -5217,7 +5225,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_delete_guard( p_personGUID, p_password, p_autoflowID, 'other' ) = @OK ) THEN
     
     -- Find out if record exists for associated pID 
     SELECT COUNT(*) INTO count_records 
@@ -5257,12 +5265,13 @@ BEGIN
   FROM       autoflow
   WHERE      ID = p_ID;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_stage_reset_guard( p_personGUID, p_password, p_ID ) = @OK ) THEN
     IF ( count_records = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
 
     ELSE
+      CALL us3_stage_recover_audit( p_ID, 'status', ( SELECT status FROM autoflow WHERE ID = p_ID ), 1 );
       UPDATE   autoflow
       SET      dataPath    = DEFAULT,
       	       filename    = DEFAULT,
@@ -5302,7 +5311,7 @@ BEGIN
   FROM       autoflowHistory
   WHERE      ID = p_ID;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_delete_guard( p_personGUID, p_password, p_ID, 'other' ) = @OK ) THEN
     IF ( count_records = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
@@ -5337,7 +5346,7 @@ BEGIN
   FROM       autoflowAnalysisHistory
   WHERE      autoflowID = p_autoflowID;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_delete_guard( p_personGUID, p_password, p_autoflowID, 'other' ) = @OK ) THEN
     IF ( count_records = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
@@ -5372,7 +5381,7 @@ BEGIN
   FROM       autoflowModelsLink
   WHERE      autoflowID = p_autoflowID;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_delete_guard( p_personGUID, p_password, p_autoflowID, 'other' ) = @OK ) THEN
     IF ( count_records = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
@@ -5457,7 +5466,7 @@ BEGIN
   SET @US3_LAST_ERROR = '';
   SET @LAST_INSERT_ID = 0;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_run_guard( p_personGUID, p_password, p_autoflowHID, 'owner' ) = @OK ) THEN
     INSERT INTO autoflowGMPReport SET
       autoflowHistoryID   = p_autoflowHID,
       autoflowHistoryName = p_autoflowHName,
@@ -5511,7 +5520,7 @@ BEGIN
     SET @US3_LAST_ERRNO = @BAD_CHECKSUM;
     SET @US3_LAST_ERROR = "MySQL: Transmission error, bad checksum";
 
-  ELSEIF ( verify_userlevel( p_personGUID, p_password, @US3_ANALYST ) = @OK ) THEN
+  ELSEIF ( us3_report_guard( p_personGUID, p_password, us3_report_run_id( p_gmpReportID ), 'signer' ) = @OK ) THEN
 
     -- Since this is autoflow framework, any user of level >=2 can initiate: 
     UPDATE autoflowGMPReport SET
@@ -5608,7 +5617,7 @@ BEGIN
     SET @US3_LAST_ERRNO = @BAD_CHECKSUM;
     SET @US3_LAST_ERROR = "MySQL: Transmission error, bad checksum";
 
-  ELSEIF ( verify_userlevel( p_personGUID, p_password, @US3_ANALYST ) = @OK ) THEN
+  ELSEIF ( us3_report_guard( p_personGUID, p_password, us3_report_run_id( p_gmpReportID ), 'signer' ) = @OK ) THEN
 
     -- Since this is autoflow framework, any user of level >=2 can initiate: 
     UPDATE autoflowGMPReport SET
@@ -5710,6 +5719,16 @@ SET @DEBUG = CONCAT('Reference Scan ID = ', p_gmpReportID,
  
     -- verify_user_permission
     SELECT @US3_LAST_ERRNO AS status;
+
+  ELSEIF ( EXISTS ( SELECT 1 FROM autoflowGMPReport r
+                    WHERE  r.ID = p_gmpReportID
+                      AND  ( EXISTS ( SELECT 1 FROM autoflowGMPReportEsignHistory h WHERE h.autoflowID = r.autoflowHistoryID )
+                             OR EXISTS ( SELECT 1 FROM autoflowGMPReportEsign e
+                                         WHERE  e.autoflowID = r.autoflowHistoryID
+                                           AND  us3_gmp_signed_count( e.eSignStatusJson ) > 0 ) ) ) ) THEN
+
+    -- A signed report is evidence; only an unsigned one is cleared
+    SELECT us3_gmp_refuse( 'the report of a signed run cannot be cleared' ) AS status;
 
   ELSE
 
@@ -5874,23 +5893,34 @@ CREATE PROCEDURE  new_gmp_review_record ( p_personGUID   CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
+  DECLARE l_problem VARCHAR(120);
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
   SET @LAST_INSERT_ID = 0;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
-    INSERT INTO autoflowGMPReportEsign SET
-       autoflowID          = p_autoflowID,
-       autoflowName        = p_autoflowName,
-       operatorListJson    = p_operListJson,
-       reviewersListJson   = p_revListJson,
-       approversListJson   = p_apprListJson,
-       smeListJson         = p_smeListJson,
-       createUpdateLogJson = p_logJson;
+  -- The run's owner, operator or an administrator names the signers, and each must be able to hold the role
+  IF ( us3_run_guard( p_personGUID, p_password, p_autoflowID, 'run' ) = @OK ) THEN
+    SET l_problem = us3_gmp_lists_problem( p_operListJson, p_revListJson, p_apprListJson );
 
-    SET @LAST_INSERT_ID = LAST_INSERT_ID();
+    IF ( l_problem <> '' ) THEN
+      SET @US3_LAST_ERRNO = @NOTPERMITTED;
+      SET @US3_LAST_ERROR = CONCAT( 'MySQL: ', l_problem );
+
+    ELSE
+      INSERT INTO autoflowGMPReportEsign SET
+         autoflowID          = p_autoflowID,
+         autoflowName        = p_autoflowName,
+         operatorListJson    = p_operListJson,
+         reviewersListJson   = p_revListJson,
+         approversListJson   = p_apprListJson,
+         smeListJson         = p_smeListJson,
+         createUpdateLogJson = p_logJson;
+
+      SET @LAST_INSERT_ID = LAST_INSERT_ID();
+
+    END IF;
 
   END IF;
 
@@ -5913,7 +5943,7 @@ BEGIN
   SET @US3_LAST_ERROR = '';
   SET @LAST_INSERT_ID = 0;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_run_guard( p_personGUID, p_password, us3_esign_run_id( p_ID ), 'signer' ) = @OK ) THEN
     -- Explicit columns: the row-version columns are the history row's own
     INSERT INTO autoflowGMPReportEsignHistory ( ID, autoflowID, autoflowName, operatorListJson,
                                                 reviewersListJson, approversListJson, smeListJson,
@@ -5950,7 +5980,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_run_guard( p_personGUID, p_password, us3_esign_run_id( p_ID ), 'signer' ) = @OK ) THEN
     
     -- Find out if record exists for associated runID 
     SELECT COUNT(*) INTO count_records 
@@ -5988,35 +6018,173 @@ CREATE PROCEDURE update_gmp_review_record_by_admin ( p_personGUID  CHAR(36),
 						     p_logJson       TEXT CHARACTER SET utf8mb4 )
   MODIFIES SQL DATA  
 
-BEGIN
-  DECLARE count_records INT;
+update_gmp_review_record_by_admin: BEGIN
+  DECLARE l_own     TINYINT DEFAULT 0;
+  DECLARE l_found   TINYINT DEFAULT 0;
+  DECLARE l_msg     TEXT;
+  DECLARE refused   TINYINT DEFAULT 0;
+  DECLARE l_actor   INT;
+  DECLARE l_level   INT;
+  DECLARE l_inv     INT DEFAULT NULL;
+  DECLARE l_ops     LONGTEXT CHARACTER SET utf8mb4;
+  DECLARE l_revs    LONGTEXT CHARACTER SET utf8mb4;
+  DECLARE l_apps    LONGTEXT CHARACTER SET utf8mb4;
+  DECLARE l_status  LONGTEXT CHARACTER SET utf8mb4;
+  DECLARE l_all     VARCHAR(3);
+  DECLARE l_new     LONGTEXT CHARACTER SET utf8mb4;
+  DECLARE l_why     VARCHAR(160) DEFAULT '';
+  DECLARE i         INT DEFAULT 0;
+  DECLARE n         INT DEFAULT 0;
+  DECLARE l_label   TEXT CHARACTER SET utf8mb4;
+  DECLARE l_q       TEXT CHARACTER SET utf8mb4;
+
+  DECLARE CONTINUE HANDLER FOR NOT FOUND SET l_found = 0;
+  DECLARE CONTINUE HANDLER FOR SQLSTATE '45000'
+  BEGIN
+    GET DIAGNOSTICS CONDITION 1 l_msg = MESSAGE_TEXT;
+    IF ( l_msg LIKE 'us3 gmp evidence:%' ) THEN
+      SET refused = 1;
+    ELSE
+      RESIGNAL;
+    END IF;
+  END;
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    IF ( l_own = 1 ) THEN
+      ROLLBACK;
+    END IF;
+    RESIGNAL;
+  END;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  SELECT     COUNT(*)
-  INTO       count_records
-  FROM       autoflowGMPReportEsign
-  WHERE      ID = p_eSignID AND autoflowID = p_autoflowID;
+  IF ( verify_user( p_personGUID, p_password ) <> @OK ) THEN
+    SELECT @US3_LAST_ERRNO AS status;
+    LEAVE update_gmp_review_record_by_admin;
+  END IF;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
-    IF ( count_records = 0 ) THEN
-      SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
-      SET @US3_LAST_ERROR = 'MySQL: no rows returned';
+  -- One unit: the row is locked from the check to the write, so a signature made while a panel was open
+  -- is seen here and cannot be dropped
+  IF ( @@in_transaction = 0 ) THEN
+    START TRANSACTION;
+    SET l_own = 1;
+  END IF;
+
+  SELECT operatorListJson, reviewersListJson, approversListJson, eSignStatusJson, eSignStatusAll, 1
+  INTO   l_ops, l_revs, l_apps, l_status, l_all, l_found
+  FROM   autoflowGMPReportEsign
+  WHERE  ID = p_eSignID AND autoflowID = p_autoflowID
+  FOR UPDATE;
+
+  IF ( l_found = 0 ) THEN
+    SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
+    SET @US3_LAST_ERROR = 'MySQL: no rows returned';
+
+  ELSE
+    SET l_actor = us3_gmp_actor();
+    SET l_level = us3_gmp_stored_level( l_actor );
+    SELECT invID INTO l_inv FROM autoflow WHERE ID = p_autoflowID;
+    IF ( l_inv IS NULL ) THEN
+      SELECT invID INTO l_inv FROM autoflowHistory WHERE ID = p_autoflowID;
+    END IF;
+
+    -- Who: an administrator for any run, a level 2 person only for a run they own
+    IF ( NOT ( COALESCE( l_level, 0 ) >= 3 OR ( l_level = 2 AND l_inv <=> l_actor ) ) ) THEN
+      SET l_why = 'only an administrator, or the owner of the run, may reassign its signers';
+
+    ELSEIF ( l_all = 'YES' ) THEN
+      SET l_why = 'the signing of this run is complete';
 
     ELSE
+      -- The new parties can hold their roles, once each
+      SET l_why = us3_gmp_lists_problem( p_operListJson, p_revListJson, p_apprListJson );
+
+      -- Everyone who signed stays in their role, and a role that has fully signed is left as it is
+      IF ( l_why = '' AND us3_gmp_roles_kept( l_status, l_ops, l_revs, l_apps, p_operListJson, p_revListJson, p_apprListJson ) = 0 ) THEN
+        SET l_why = 'someone who signed cannot be removed from their role';
+      END IF;
+      IF ( l_why = '' AND ( us3_gmp_complete_role_changed( l_status, l_ops, p_operListJson )
+                            OR us3_gmp_complete_role_changed( l_status, l_revs, p_revListJson )
+                            OR us3_gmp_complete_role_changed( l_status, l_apps, p_apprListJson ) ) ) THEN
+        SET l_why = 'a role whose parties have all signed cannot be changed';
+      END IF;
+
+      -- The status keeps the signatures stored; the queue must name only people still to sign
+      IF ( l_why = '' AND p_eSignJson IS NOT NULL ) THEN
+        IF ( NOT JSON_VALID( p_eSignJson ) OR JSON_TYPE( p_eSignJson ) <> 'OBJECT' ) THEN
+          SET l_why = 'the signing status is not a JSON object';
+        ELSEIF ( us3_gmp_signed_count( p_eSignJson ) > us3_gmp_signed_count( l_status ) ) THEN
+          SET l_why = 'a signature cannot be added by a reassignment';
+        ELSEIF ( COALESCE( JSON_TYPE( JSON_EXTRACT( p_eSignJson, '$.to_sign' ) ), '' ) <> 'ARRAY' ) THEN
+          SET l_why = 'the signing queue is missing';
+        END IF;
+        SET n = IF( l_why = '', JSON_LENGTH( JSON_EXTRACT( p_eSignJson, '$.to_sign' ) ), 0 );
+        WHILE ( i < n AND l_why = '' ) DO
+          SET l_label = JSON_UNQUOTE( JSON_EXTRACT( p_eSignJson, CONCAT( '$.to_sign[', i, ']' ) ) );
+          SET l_q     = JSON_QUOTE( l_label );
+          IF ( NOT ( ( COALESCE( JSON_VALID( p_operListJson ), 0 ) = 1 AND COALESCE( JSON_CONTAINS( p_operListJson, l_q ), 0 ) = 1 )
+                  OR ( COALESCE( JSON_VALID( p_revListJson ), 0 )  = 1 AND COALESCE( JSON_CONTAINS( p_revListJson,  l_q ), 0 ) = 1 )
+                  OR ( COALESCE( JSON_VALID( p_apprListJson ), 0 ) = 1 AND COALESCE( JSON_CONTAINS( p_apprListJson, l_q ), 0 ) = 1 ) ) ) THEN
+            SET l_why = 'the signing queue names someone who is not assigned';
+          ELSEIF ( us3_gmp_label_signed( l_status, l_label ) = 1 ) THEN
+            SET l_why = 'the signing queue names someone who has already signed';
+          END IF;
+          SET i = i + 1;
+        END WHILE;
+      END IF;
+
+      -- Something changes
+      IF ( l_why = '' AND l_status IS NOT NULL AND p_eSignJson IS NOT NULL
+           AND us3_gmp_lists_equal( l_ops, p_operListJson ) AND us3_gmp_lists_equal( l_revs, p_revListJson )
+           AND us3_gmp_lists_equal( l_apps, p_apprListJson )
+           AND us3_gmp_lists_equal( JSON_EXTRACT( l_status, '$.to_sign' ), JSON_EXTRACT( p_eSignJson, '$.to_sign' ) ) ) THEN
+        SET l_why = 'the assignment would not change';
+      END IF;
+    END IF;
+
+    IF ( l_why <> '' ) THEN
+      SET @US3_LAST_ERRNO = @NOTPERMITTED;
+      SET @US3_LAST_ERROR = CONCAT( 'MySQL: ', l_why );
+
+    ELSE
+      -- The signatures already stored are kept as stored, whatever the caller sends for them
+      SET l_new = IF( p_eSignJson IS NOT NULL AND us3_gmp_signed_count( l_status ) > 0,
+                      JSON_SET( p_eSignJson, '$.signed', JSON_EXTRACT( l_status, '$.signed' ) ),
+                      p_eSignJson );
+
       UPDATE   autoflowGMPReportEsign
       SET      operatorListJson    = p_operListJson,
       	       reviewersListJson   = p_revListJson,
 	       approversListJson   = p_apprListJson,
 	       smeListJson         = p_smeListJson,
-	       eSignStatusJson     = p_eSignJson,
+	       eSignStatusJson     = l_new,
 	       createUpdateLogJson = p_logJson
       WHERE    ID = p_eSignID AND autoflowID = p_autoflowID;
 
+      IF ( refused = 1 ) THEN
+        SET @US3_LAST_ERRNO = @NOTPERMITTED;
+        SET @US3_LAST_ERROR = 'MySQL: the change was refused by the signature rules';
+      ELSE
+        CALL us3_access_audit( 'GMP_REASSIGN', l_actor, 'autoflowGMPReportEsign', p_eSignID,
+                               CONCAT( '{"operators":', COALESCE( l_ops, 'null' ), ',"reviewers":', COALESCE( l_revs, 'null' ),
+                                       ',"approvers":', COALESCE( l_apps, 'null' ), '}' ),
+                               CONCAT( '{"operators":', COALESCE( p_operListJson, 'null' ), ',"reviewers":', COALESCE( p_revListJson, 'null' ),
+                                       ',"approvers":', COALESCE( p_apprListJson, 'null' ), '}' ),
+                               CONCAT( 'run ', p_autoflowID ) );
+      END IF;
+
     END IF;
 
+  END IF;
+
+  IF ( l_own = 1 ) THEN
+    IF ( @US3_LAST_ERRNO = @OK ) THEN
+      COMMIT;
+    ELSE
+      ROLLBACK;
+    END IF;
   END IF;
 
   SELECT @US3_LAST_ERRNO AS status;
@@ -6033,30 +6201,147 @@ CREATE PROCEDURE update_gmp_review_record_by_esigner ( p_personGUID  CHAR(36),
 						     p_eSignAll      TEXT )
   MODIFIES SQL DATA  
 
-BEGIN
-  DECLARE count_records INT;
+update_gmp_review_record_by_esigner: BEGIN
+  DECLARE l_own     TINYINT DEFAULT 0;
+  DECLARE l_found   TINYINT DEFAULT 0;
+  DECLARE l_msg     TEXT;
+  DECLARE refused   TINYINT DEFAULT 0;
+  DECLARE l_actor   INT;
+  DECLARE l_status  LONGTEXT CHARACTER SET utf8mb4;
+  DECLARE l_all     VARCHAR(3);
+  DECLARE l_why     VARCHAR(160) DEFAULT '';
+  DECLARE l_old_n   INT DEFAULT 0;
+  DECLARE l_new_n   INT DEFAULT 0;
+  DECLARE l_old_to  INT DEFAULT 0;
+  DECLARE l_new_to  INT DEFAULT 0;
+  DECLARE l_head    TEXT CHARACTER SET utf8mb4;
+  DECLARE l_entry   TEXT CHARACTER SET utf8mb4;
+  DECLARE i         INT DEFAULT 0;
+  DECLARE j         INT DEFAULT 0;
+  DECLARE l_signing TINYINT DEFAULT 0;
+
+  DECLARE CONTINUE HANDLER FOR NOT FOUND SET l_found = 0;
+  DECLARE CONTINUE HANDLER FOR SQLSTATE '45000'
+  BEGIN
+    GET DIAGNOSTICS CONDITION 1 l_msg = MESSAGE_TEXT;
+    IF ( l_msg LIKE 'us3 gmp evidence:%' ) THEN
+      SET refused = 1;
+    ELSE
+      RESIGNAL;
+    END IF;
+  END;
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    IF ( l_own = 1 ) THEN
+      ROLLBACK;
+    END IF;
+    RESIGNAL;
+  END;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  SELECT     COUNT(*)
-  INTO       count_records
-  FROM       autoflowGMPReportEsign
-  WHERE      ID = p_eSignID AND autoflowID = p_autoflowID;
+  IF ( verify_user( p_personGUID, p_password ) <> @OK ) THEN
+    SELECT @US3_LAST_ERRNO AS status;
+    LEAVE update_gmp_review_record_by_esigner;
+  END IF;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
-    IF ( count_records = 0 ) THEN
-      SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
-      SET @US3_LAST_ERROR = 'MySQL: no rows returned';
+  IF ( @@in_transaction = 0 ) THEN
+    START TRANSACTION;
+    SET l_own = 1;
+  END IF;
+
+  SELECT eSignStatusJson, eSignStatusAll, 1 INTO l_status, l_all, l_found
+  FROM   autoflowGMPReportEsign
+  WHERE  ID = p_eSignID AND autoflowID = p_autoflowID
+  FOR UPDATE;
+
+  IF ( l_found = 0 ) THEN
+    SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
+    SET @US3_LAST_ERROR = 'MySQL: no rows returned';
+
+  ELSE
+    SET l_actor  = us3_gmp_actor();
+    SET l_old_n  = us3_gmp_signed_count( l_status );
+    SET l_new_n  = us3_gmp_signed_count( p_eSignJson );
+    SET l_old_to = us3_gmp_to_sign_count( l_status );
+    SET l_new_to = us3_gmp_to_sign_count( p_eSignJson );
+
+    IF ( l_status IS NULL OR p_eSignJson IS NULL OR NOT JSON_VALID( l_status ) OR NOT JSON_VALID( p_eSignJson )
+         OR JSON_TYPE( p_eSignJson ) <> 'OBJECT' ) THEN
+      SET l_why = 'the signing status is not a JSON object';
+
+    ELSEIF ( l_new_n = l_old_n AND l_new_to = l_old_to ) THEN
+      -- Nothing is signed by this write. Only the notifier's stamp may differ.
+      IF ( us3_gmp_signed_preserved( l_status, p_eSignJson ) = 0 ) THEN
+        SET l_why = 'a signature cannot be changed';
+      ELSEIF ( us3_gmp_lists_equal( JSON_EXTRACT( l_status, '$.to_sign' ), JSON_EXTRACT( p_eSignJson, '$.to_sign' ) ) = 0 ) THEN
+        SET l_why = 'the signing queue cannot be changed here';
+      ELSEIF ( UPPER( COALESCE( p_eSignAll, '' ) ) <> UPPER( l_all ) ) THEN
+        SET l_why = 'the all-signed flag cannot be changed here';
+      END IF;
+
+    ELSE
+      -- One new signature, by the caller, who is first in the queue, and nobody else leaves it
+      SET l_signing = 1;
+      SET l_head = JSON_UNQUOTE( JSON_EXTRACT( l_status, '$.to_sign[0]' ) );
+
+      IF ( COALESCE( us3_gmp_stored_level( l_actor ), 0 ) < 2 ) THEN
+        SET l_why = 'the signer is not an active analyst';
+      ELSEIF ( l_old_to = 0 OR NOT ( us3_gmp_entry_id( l_head ) <=> l_actor ) ) THEN
+        SET l_why = 'it is not this person''s turn to sign';
+      ELSEIF ( l_new_n <> l_old_n + 1 OR us3_gmp_signed_preserved( l_status, p_eSignJson ) = 0 ) THEN
+        SET l_why = 'the earlier signatures must stay and exactly one is added';
+      ELSEIF ( NOT ( us3_gmp_signed_key( p_eSignJson, l_old_n ) <=> l_head ) ) THEN
+        SET l_why = 'the new signature is not the person at the head of the queue';
+      ELSEIF ( COALESCE( us3_gmp_signed_field( p_eSignJson, l_old_n, 'Decision' ), '' ) NOT IN ( 'Approve', 'Reject' ) ) THEN
+        SET l_why = 'the decision is Approve or Reject';
+      ELSEIF ( UPPER( COALESCE( p_eSignAll, '' ) ) <> IF( l_new_to = 0, 'YES', 'NO' ) ) THEN
+        SET l_why = 'the all-signed flag does not match the queue';
+      ELSE
+        -- The queue is the old queue less this person
+        SET i = 0;
+        WHILE ( i < l_old_to AND l_why = '' ) DO
+          SET l_entry = JSON_UNQUOTE( JSON_EXTRACT( l_status, CONCAT( '$.to_sign[', i, ']' ) ) );
+          IF ( NOT ( us3_gmp_entry_id( l_entry ) <=> l_actor ) ) THEN
+            IF ( j >= l_new_to OR NOT ( JSON_UNQUOTE( JSON_EXTRACT( p_eSignJson, CONCAT( '$.to_sign[', j, ']' ) ) ) <=> l_entry ) ) THEN
+              SET l_why = 'the signing queue lost someone besides the signer';
+            END IF;
+            SET j = j + 1;
+          END IF;
+          SET i = i + 1;
+        END WHILE;
+        IF ( l_why = '' AND j <> l_new_to ) THEN
+          SET l_why = 'the signing queue gained someone';
+        END IF;
+      END IF;
+    END IF;
+
+    IF ( l_why <> '' ) THEN
+      SET @US3_LAST_ERRNO = @NOTPERMITTED;
+      SET @US3_LAST_ERROR = CONCAT( 'MySQL: ', l_why );
 
     ELSE
       UPDATE   autoflowGMPReportEsign
       SET      eSignStatusJson = p_eSignJson, eSignStatusAll = p_eSignAll
       WHERE    ID = p_eSignID AND autoflowID = p_autoflowID;
 
+      IF ( refused = 1 ) THEN
+        SET @US3_LAST_ERRNO = @NOTPERMITTED;
+        SET @US3_LAST_ERROR = 'MySQL: the change was refused by the signature rules';
+      END IF;
+
     END IF;
 
+  END IF;
+
+  IF ( l_own = 1 ) THEN
+    IF ( @US3_LAST_ERRNO = @OK ) THEN
+      COMMIT;
+    ELSE
+      ROLLBACK;
+    END IF;
   END IF;
 
   SELECT @US3_LAST_ERRNO AS status;
@@ -6184,7 +6469,7 @@ BEGIN
     SET @US3_LAST_ERRNO = @BAD_CHECKSUM;
     SET @US3_LAST_ERROR = "MySQL: Transmission error, bad checksum";
 
-  ELSEIF ( verify_userlevel( p_personGUID, p_password, @US3_ANALYST ) = @OK ) THEN
+  ELSEIF ( us3_report_guard( p_personGUID, p_password, us3_esign_run_id( p_eSignID ), 'signer' ) = @OK ) THEN
 
     -- Since this is autoflow framework, any user of level >=2 can initiate: 
     UPDATE autoflowGMPReportEsign SET
@@ -6331,8 +6616,9 @@ BEGIN
   FROM       autoflowStages
   WHERE      autoflowID = p_id;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_run_guard( p_personGUID, p_password, p_id, 'signer' ) = @OK ) THEN
     IF ( current_status != 'unknown' ) THEN
+      CALL us3_stage_recover_audit( p_id, 'esigning', current_status, 0 );
       UPDATE  autoflowStages
       SET     esigning = DEFAULT
       WHERE   autoflowID = p_id;
