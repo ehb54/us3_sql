@@ -226,6 +226,9 @@ BEGIN
 
     SET @personGUID   = p_personGUID;
 
+    -- Groups raise the working level while the access entitlement is valid
+    SET @USERLEVEL    = us3_effective_level( @US3_ID, @USERLEVEL );
+
     IF ( @USERLEVEL < 2 ) THEN
       -- disallow userlevel < 2
       SET @US3_LAST_ERRNO = @BADPASS;
@@ -394,6 +397,9 @@ BEGIN
     WHERE  email = p_email;
 
     SET @EMAIL        = p_email;
+
+    -- Groups raise the working level while the access entitlement is valid
+    SET @USERLEVEL    = us3_effective_level( @US3_ID, @USERLEVEL );
 
     IF ( @USERLEVEL < 2 ) THEN
       -- disallow userlevel < 2
@@ -701,6 +707,7 @@ BEGIN
 END$$
 
 SOURCE us3_people_procs.sql
+SOURCE us3_access_procs.sql
 SOURCE us3_buffer_procs.sql
 SOURCE us3_analyte_procs.sql
 SOURCE us3_exp_procs.sql

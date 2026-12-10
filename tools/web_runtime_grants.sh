@@ -6,7 +6,8 @@
 #   - cannot insert, delete or change the authority columns of people (role, status, activation,
 #     reviewer role, cluster authorizations, PAM identity, GUID) or the password: the account_* procedures do
 #     that, after checking the signed-in person's authority;
-#   - has no privilege on account_session, which holds the sign-in tokens;
+#   - has no privilege on account_session, which holds the sign-in tokens, or on the access tables, which the
+#     access_* procedures write;
 #   - can only read and add rows to people_audit, never change or remove them;
 #   - can add collaborator rows to permits but not instrument rows (the account_update procedure does).
 # It holds no DDL privilege and no privilege on other databases. EXECUTE covers the procedures.
@@ -22,8 +23,8 @@ for t in $TABLES; do
     people)
       echo "GRANT SELECT ON \`$DB\`.\`people\` TO $ACCT;"
       echo "GRANT UPDATE (fname, lname, address, city, state, zip, country, phone, organization, email, lastLogin) ON \`$DB\`.\`people\` TO $ACCT;" ;;
-    account_session)
-      ;;   # reached only through the account_session_* and account_* procedures
+    account_session|access_*|protocol_run_grant|run_delegation|component_reuse_grant)
+      ;;   # reached only through the account_session_*, account_* and access_* procedures
     people_audit)
       echo "GRANT SELECT, INSERT ON \`$DB\`.\`people_audit\` TO $ACCT;" ;;
     permits)
