@@ -720,13 +720,18 @@ BEGIN
     WHERE  personID = @US3_ACTOR_ID;
   END IF;
 
-  INSERT INTO people_audit
-       ( personID, user_email, user_name, changed_by_personID, changed_by_email, changed_by_name,
-         action, old_values, new_values, notes, created_at, created_at_utc )
-  VALUES
-       ( p_target_id, p_email, p_name, @US3_ACTOR_ID, a_email, a_name,
-         p_action, p_old, p_new,
-         IF( @US3_ACTOR_ID IS NULL, 'no acting account declared', NULL ), UTC_TIMESTAMP(), 1 );
+  -- A dump restore (dbupgrade's stage2) loads rows with foreign key checks off and no actor; those rows
+  -- are existing accounts, not new ones. The web runtime account cannot insert, delete or change an
+  -- authority column, so this does not open a way past the audit for it.
+  IF ( @US3_ACTOR_ID IS NOT NULL OR @@session.foreign_key_checks = 1 ) THEN
+    INSERT INTO people_audit
+         ( personID, user_email, user_name, changed_by_personID, changed_by_email, changed_by_name,
+           action, old_values, new_values, notes, created_at, created_at_utc )
+    VALUES
+         ( p_target_id, p_email, p_name, @US3_ACTOR_ID, a_email, a_name,
+           p_action, p_old, p_new,
+           IF( @US3_ACTOR_ID IS NULL, 'no acting account declared', NULL ), UTC_TIMESTAMP(), 1 );
+  END IF;
 END$$
 
 DROP TRIGGER IF EXISTS people_ai_authz_audit$$

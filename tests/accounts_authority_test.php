@@ -668,3 +668,24 @@ function test_self_registration_and_code_activation_go_through_procedures()
   assert_eq( 0, (int) multi( $rt, "CALL account_activate( $id, 'codehash' )" )[0][0]['activated'], 'only once' );
   assert_eq( (int) config_code( 'INSERTDUP' ), (int) multi( $rt, "CALL account_register( '" . uuid() . "', 'L', 'F', 'o', 'a', 'c', 's', 'z', 'k', 'p', 'reg@example.org', 'x', 0 )" )[0][0]['status'], 'duplicate address' );
 }
+
+
+function test_a_dump_restore_with_foreign_key_checks_off_is_not_audited_as_new_accounts()
+{
+  acct_fixture();
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  $root->query( 'DELETE FROM people_audit' );
+  $root->query( 'SET FOREIGN_KEY_CHECKS = 0' );
+  $root->query( "INSERT INTO people ( personID, personGUID, email, password, userNamePAM, userlevel ) VALUES ( 301, UUID(), 'r301@example.org', 'p', 'r301@example.org', 4 )" );
+  assert_eq( array(), audit_rows( 301 ), 'a restore writes no audit rows' );
+  // The same insert with checks on, or with an actor named, is audited
+  $root->query( 'SET FOREIGN_KEY_CHECKS = 1' );
+  $root->query( "INSERT INTO people ( personID, personGUID, email, password, userNamePAM, userlevel ) VALUES ( 302, UUID(), 'r302@example.org', 'p', 'r302@example.org', 4 )" );
+  assert_eq( 1, count( audit_rows( 302 ) ) );
+  $root->query( 'SET FOREIGN_KEY_CHECKS = 0' );
+  $root->query( 'SET @US3_ACTOR_ID = 106' );
+  $root->query( "UPDATE people SET userlevel = 3 WHERE personID = 301" );
+  assert_eq( 1, count( audit_rows( 301 ) ), 'a named actor is always audited' );
+  $root->close();
+}
