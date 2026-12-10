@@ -1032,3 +1032,27 @@ function test_ps_an_edit_keeps_columns_that_are_null_in_a_legacy_row()
   $p = ps_project( ps_ids()['P3'] )['project'];
   assert_eq( array( null, null, 'Renamed' ), array( $p['expDesign'], $p['notes'], $p['description'] ), 'untouched NULL columns stay NULL' );
 }
+
+// ---------------------------------------------------------------------------------------------
+// Create owner: the same decision as new_project2
+// ---------------------------------------------------------------------------------------------
+
+function test_ps_create_owner_decision_equals_new_project2()
+{
+  ps_seed();
+  $db     = ps_connect();
+  $legacy = ps_connect( 'legacy' );
+  $f      = ps_connect( 'fixture' );
+  $f->query( 'SET FOREIGN_KEY_CHECKS = 0' );
+  $f->query( 'INSERT INTO permits ( personID, instrumentID ) VALUES ( 6, 1 )' );
+  list( $n, $accepted ) = compare_create_decisions( array( 'alice', 'carol', 'admin', 'dave', 'zero' ), array( 2, 3, 4, 99 ),
+    function ( $who, $owner ) use ( $legacy ) {
+      return (int) ps_call( $legacy, 'new_project2', $who, array( uuid(), 'g', 'm', 'p', 'e', 'b', 's', 'q', 'd', 'n', 'Legacy', 'submitted', $owner ) )[0][0]['status'];
+    },
+    function ( $who, $owner ) use ( $db ) {
+      return ps_save( $db, $who, uuid(), null, ps_body( 'create', uuid(), $owner, ps_fields() ) )['outcome'];
+    } );
+  assert_eq( 20, $n, 'the whole matrix ran' );
+  // alice and carol only for themselves, admin and the permitted operator for each of the three people
+  assert_eq( 8, $accepted, 'owner, administrator and operator with a permit' );
+}

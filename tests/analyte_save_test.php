@@ -802,7 +802,6 @@ function test_an_authority_is_enforced_and_refusals_change_nothing()
   $db  = an_connect();
   $ids = an_ids();
   $cases = array(
-    'carol creates for alice'            => array( 'carol', null, an_create_body( uuid() ), 'NOT_PERMITTED' ),
     'carol edits alice\'s analyte'       => array( 'carol', an_rev( 1 ), an_body( 'edit', $ids['A1'], 2, array( 'description' => 'hijack' ) ), 'NOT_PERMITTED' ),
     'carol replaces alice\'s profile'    => array( 'carol', an_rev( 3 ), an_body( 'edit', $ids['A3'], 2, array(), array( an_pair( '1', '1' ) ) ), 'NOT_PERMITTED' ),
     'alice edits carol\'s analyte'       => array( 'alice', an_rev( 2 ), an_body( 'edit', $ids['A2'], 3, array( 'description' => 'x' ) ), 'NOT_PERMITTED' ),
@@ -827,6 +826,9 @@ function test_an_authority_is_enforced_and_refusals_change_nothing()
   assert_eq( 'SAVED', an_save( $db, 'admin', uuid(), null, an_body( 'create', uuid(), 3, an_fields() ) )['outcome'], 'admin creates for carol' );
   assert_eq( 'SAVED', an_save( $db, 'oper', uuid(), null, an_body( 'create', uuid(), 2, an_fields() ) )['outcome'], 'an operator permitted on an instrument creates for an investigator' );
   assert_eq( 'SAVED', an_save( $db, 'carol', uuid(), null, an_body( 'create', uuid(), 3, an_fields() ) )['outcome'], 'carol creates her own' );
+  $g = uuid();
+  assert_eq( 'SAVED', an_save( $db, 'carol', uuid(), null, an_create_body( $g ) )['outcome'], 'carol creates for alice, as new_analyte allows' );
+  assert_eq( array( array( 'personID' => 2 ) ), an_analyte( $g )['person'], 'the analyte is alice\'s' );
   assert_eq( 3, an_count( 'SELECT personID FROM analytePerson WHERE analyteID = 2' ), 'owner of A2 unchanged by the admin edit' );
 }
 
@@ -1278,4 +1280,24 @@ function test_an_a_deadlock_in_an_import_reports_transaction_lost_and_leaves_the
     return;
   }
   throw new TestFailure( 'could not make the importer the deadlock victim in 6 attempts (last: ' . ( $why ?? '?' ) . ')' );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Create owner: the same decision as new_analyte, which only verifies the caller
+// ---------------------------------------------------------------------------------------------
+
+function test_an_create_owner_decision_equals_new_analyte()
+{
+  an_seed();
+  $db     = an_connect();
+  $legacy = an_connect( 'legacy' );
+  list( $n, $accepted ) = compare_create_decisions( array( 'alice', 'carol', 'admin', 'oper', 'zero' ), array( 2, 3, 4, 99 ),
+    function ( $who, $owner ) use ( $legacy ) {
+      return (int) an_call( $legacy, 'new_analyte', $who, array( uuid(), 'Protein', 'ACDEFGHIKL', 0.73, 'Legacy', '280/1.5', 12345.5, 0, $owner ) )[0][0]['status'];
+    },
+    function ( $who, $owner ) use ( $db ) {
+      return an_save( $db, $who, uuid(), null, an_body( 'create', uuid(), $owner, an_fields() ) )['outcome'];
+    } );
+  assert_eq( 20, $n, 'the whole matrix ran' );
+  assert_eq( 12, $accepted, 'four verified callers, including an operator, may create for each of the three people' );
 }

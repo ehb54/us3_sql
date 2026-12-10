@@ -778,7 +778,6 @@ function test_bs_authority_is_enforced_and_refusals_change_nothing()
   $ids = bs_ids();
   $rev = bs_rev( 1 );
   $cases = array(
-    'carol creates for alice'          => array( 'carol', null, bs_create_body( uuid() ), 'NOT_PERMITTED' ),
     'carol edits alice\'s public buffer' => array( 'carol', $rev, bs_body( 'edit', $ids['B1'], 2, array( 'description' => 'hijack' ), array() ), 'NOT_PERMITTED' ),
     'carol edits alice\'s private buffer' => array( 'carol', bs_rev( 2 ), bs_body( 'edit', $ids['B2'], 2, array( 'description' => 'hijack' ), array() ), 'NOT_PERMITTED' ),
     'carol removes a link of alice\'s'  => array( 'carol', $rev, bs_body( 'edit', $ids['B1'], 2, array(), array( 'remove' => array( 1 ) ) ), 'NOT_PERMITTED' ),
@@ -796,8 +795,11 @@ function test_bs_authority_is_enforced_and_refusals_change_nothing()
   $a = bs_save( $db, 'admin', uuid(), bs_rev( 3 ), bs_body( 'edit', $ids['B3'], 3, array( 'description' => 'by admin' ), array() ) );
   assert_eq( 'SAVED', $a['outcome'], 'admin edits carol\'s buffer' );
   assert_eq( 'SAVED', bs_save( $db, 'admin', uuid(), null, bs_body( 'create', uuid(), 3, bs_fields(), array() ) )['outcome'], 'admin creates for carol' );
-  // Carol saves her own
+  // Carol saves her own, and as new_buffer allows, one owned by alice
   assert_eq( 'SAVED', bs_save( $db, 'carol', uuid(), null, bs_body( 'create', uuid(), 3, bs_fields(), array() ) )['outcome'], 'carol creates her own' );
+  $g = uuid();
+  assert_eq( 'SAVED', bs_save( $db, 'carol', uuid(), null, bs_create_body( $g ) )['outcome'], 'carol creates for alice' );
+  assert_eq( array( array( 'personID' => 2, 'private' => 1 ) ), bs_buffer( $g )['person'], 'the buffer is alice\'s' );
   assert_eq( 3, (int) bs_count( "SELECT personID FROM bufferPerson WHERE bufferID = 3" ), 'owner of B3 unchanged by the admin edit' );
 }
 
@@ -1218,4 +1220,24 @@ function test_bs_a_deadlock_in_an_import_reports_transaction_lost_and_leaves_the
     return;
   }
   throw new TestFailure( 'could not make the importer the deadlock victim in 6 attempts (last: ' . ( $why ?? '?' ) . ')' );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Create owner: the same decision as new_buffer, which only verifies the caller
+// ---------------------------------------------------------------------------------------------
+
+function test_bs_create_owner_decision_equals_new_buffer()
+{
+  bs_seed();
+  $db     = bs_connect();
+  $legacy = bs_connect( 'legacy' );
+  list( $n, $accepted ) = compare_create_decisions( array( 'alice', 'carol', 'admin', 'zero' ), array( 2, 3, 4, 99 ),
+    function ( $who, $owner ) use ( $legacy ) {
+      return (int) bs_call( $legacy, 'new_buffer', $who, array( uuid(), 'Legacy', '4.5000e-06', '7.4000', '1.005000', '1.02000', 0, 1, $owner ) )[0][0]['status'];
+    },
+    function ( $who, $owner ) use ( $db ) {
+      return bs_save( $db, $who, uuid(), null, bs_body( 'create', uuid(), $owner, bs_fields(), array() ) )['outcome'];
+    } );
+  assert_eq( 16, $n, 'the whole matrix ran' );
+  assert_eq( 9, $accepted, 'three verified callers may create for each of the three people' );
 }

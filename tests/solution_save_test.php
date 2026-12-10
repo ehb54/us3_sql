@@ -1117,7 +1117,6 @@ function test_s1_t17_authority_is_enforced_and_refusals_change_nothing()
   $rev = (int) s1_connect( 'reader' )->query( 'SELECT rowVersion FROM solution WHERE solutionID = 1' )->fetch_row()[0];
   $fields = array( 'description' => 'x', 'common_vbar20' => 0.7, 'storage_temp' => 4, 'notes' => 'x' );
   $cases = array(
-    'carol creates for alice'     => array( 'carol', null, s1_create_body( uuid() ), 'NOT_PERMITTED' ),
     'carol edits alice\'s solution' => array( 'carol', $rev, s1_body( 'edit', $ids['S1'], 2, array( 'notes' => 'hijack' ), array() ), 'NOT_PERMITTED' ),
     'alice uses carol\'s analyte' => array( 'alice', null, s1_create_body( uuid(), array( 'constituents' => (object) array( 'buffer_guid' => $ids['B1'],
                                          'upsert' => array( array( 'analyte_guid' => $ids['A4'], 'amount' => '1' ) ) ) ) ), 'CONSTITUENT_NOT_PERMITTED' ),
@@ -1386,4 +1385,32 @@ function test_s1_a_deadlock_in_an_import_reports_transaction_lost_and_leaves_the
     return;
   }
   throw new TestFailure( 'could not make the importer the deadlock victim in 6 attempts (last: ' . ( $why ?? '?' ) . ')' );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Create owner: the same decision as new_solution, which only verifies the caller
+// ---------------------------------------------------------------------------------------------
+
+function test_s1_create_owner_decision_equals_new_solution()
+{
+  s1_seed();
+  $db     = s1_connect();
+  $legacy = s1_connect( 'legacy' );
+  $ids    = s1_ids();
+  // Only the public buffer, so the constituent checks do not decide
+  list( $n, $accepted ) = compare_create_decisions( array( 'alice', 'carol', 'admin', 'zero' ), array( 2, 3, 4, 99 ),
+    function ( $who, $owner ) use ( $legacy ) {
+      return (int) s1_call( $legacy, 'new_solution', $who, array( uuid(), 'Legacy', 0.73, 4, 'n', 0, 0, $owner ) )[0][0]['status'];
+    },
+    function ( $who, $owner ) use ( $db, $ids ) {
+      return s1_save( $db, $who, uuid(), null, s1_body( 'create', uuid(), $owner,
+        array( 'description' => 'S-new', 'common_vbar20' => 0.73, 'storage_temp' => 4, 'notes' => 'n' ),
+        array( 'buffer_guid' => $ids['B1'] ) ) )['outcome'];
+    } );
+  assert_eq( 16, $n, 'the whole matrix ran' );
+  assert_eq( 9, $accepted, 'three verified callers may create for each of the three people' );
+  $g = uuid();
+  assert_eq( 'SAVED', s1_save( $db, 'carol', uuid(), null, s1_body( 'create', $g, 2,
+    array( 'description' => 'S-new', 'common_vbar20' => 0.73, 'storage_temp' => 4, 'notes' => 'n' ), array( 'buffer_guid' => $ids['B1'] ) ) )['outcome'], 'carol creates for alice' );
+  assert_eq( 2, (int) s1_connect( 'reader' )->query( "SELECT personID FROM solutionPerson sp JOIN solution s USING ( solutionID ) WHERE s.solutionGUID = '$g'" )->fetch_row()[0], 'the solution is alice\'s' );
 }

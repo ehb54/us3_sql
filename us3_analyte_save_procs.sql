@@ -623,9 +623,10 @@ main: BEGIN
     SET @s1_stage = 'authority';
     IF ( l_create = 1 ) THEN
       SELECT COUNT(*) INTO l_count FROM people WHERE personID = l_owner;
-      IF ( l_count = 0 OR verify_owner_permission( p_personGUID, p_credential, l_owner, NULL ) <> @OK ) THEN
+      -- As new_analyte, any verified caller may name any existing person as owner
+      IF ( l_count = 0 ) THEN
         SET l_outcome = 'NOT_PERMITTED';
-        SET @US3_LAST_ERROR = 'you may not create an analyte for this owner';
+        SET @US3_LAST_ERROR = 'the owner does not exist';
         LEAVE body;
       END IF;
     ELSE
