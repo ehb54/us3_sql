@@ -20,6 +20,9 @@ function changed_routines()
     // Atomic solution save and the constituent deletes that share its locks
     'solution_save_core', 'save_solution', 'save_solution_in_import', 'solution_save_capabilities',
     'delete_buffer', 'delete_analyte',
+    // Sign-in session tokens and the person edit that verifies before comparing
+    'update_person', 'check_user_password', 'confirm_password', 'create_session', 'create_session_for',
+    'end_session', 'renew_session',
     // Schema fixes
     'release_run_reservations', 'new_experiment', 'update_experiment', 'delete_experiment', 'clear_data_for_experiment',
     'new_aprofile', 'create_buffer_component', 'update_autoflow_report_at_import_for_run', 'get_report_info_by_id_for_run',
