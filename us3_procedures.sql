@@ -770,6 +770,5 @@ SOURCE us3_refscan_procs.sql
 SOURCE us3_session_procs.sql
 SOURCE us3_claim_procs.sql
 SOURCE us3_autoflow_txn_procs.sql
-SOURCE us3_session_procs.sql
 
 DELIMITER ;
