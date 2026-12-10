@@ -737,7 +737,7 @@ END$$
 DROP TRIGGER IF EXISTS people_ai_authz_audit$$
 CREATE TRIGGER people_ai_authz_audit AFTER INSERT ON people FOR EACH ROW
 BEGIN
-  IF ( @US3_ACTOR_ID IS NOT NULL OR NEW.userlevel > 1 ) THEN
+  IF ( @US3_ACTOR_ID IS NOT NULL OR NEW.userlevel <> 1 ) THEN
     CALL us3_people_audit( NEW.personID, NEW.email, TRIM( CONCAT( COALESCE( NEW.fname, '' ), ' ', COALESCE( NEW.lname, '' ) ) ),
                            'CREATE', NULL,
                            JSON_OBJECT( 'lname', NEW.lname, 'fname', NEW.fname, 'organization', NEW.organization,

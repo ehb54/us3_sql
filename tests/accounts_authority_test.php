@@ -689,3 +689,16 @@ function test_a_dump_restore_with_foreign_key_checks_off_is_not_audited_as_new_a
   assert_eq( 1, count( audit_rows( 301 ) ), 'a named actor is always audited' );
   $root->close();
 }
+
+
+function test_provisioning_an_account_administrator_without_an_actor_is_audited_but_a_registration_is_not()
+{
+  acct_fixture();
+  $app = connect( 'app' );
+  q( $app, 'DELETE FROM people_audit' );
+  $app->query( "INSERT INTO people ( personID, personGUID, email, password, userNamePAM, userlevel ) VALUES ( 311, UUID(), 'a311@example.org', 'p', 'a311@example.org', 0 )" );
+  $app->query( "INSERT INTO people ( personID, personGUID, email, password, userNamePAM, userlevel ) VALUES ( 312, UUID(), 'a312@example.org', 'p', 'a312@example.org', 1 )" );
+  assert_eq( 1, count( audit_rows( 311 ) ), 'a new account administrator is recorded' );
+  assert_eq( null, audit_rows( 311 )[0]['changed_by_personID'] );
+  assert_eq( array(), audit_rows( 312 ), 'a plain registration is not' );
+}
