@@ -10,12 +10,13 @@
 #   - can only read and add rows to people_audit, never change or remove them;
 #   - can add collaborator rows to permits but not instrument rows (the account_update procedure does).
 # It holds no DDL privilege and no privilege on other databases. EXECUTE covers the procedures.
+# The tables dbutils keeps for itself (_dbutils_*) are not the web pages' to touch.
 # One statement per table, because a table cannot be left out of a schema-wide grant.
 set -euo pipefail
 DB=$1
 ACCT=$2
 MYSQL=${MYSQL:-mysql}
-TABLES=$($MYSQL -N -B -e "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$DB' AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME")
+TABLES=$($MYSQL -N -B -e "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$DB' AND TABLE_TYPE = 'BASE TABLE' AND LEFT(TABLE_NAME, 9) <> '_dbutils_' ORDER BY TABLE_NAME")
 for t in $TABLES; do
   case "$t" in
     people)
