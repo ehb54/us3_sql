@@ -419,7 +419,10 @@ BEGIN
 
 END$$
 
--- DELETEs a buffer, plus information in related tables
+-- DELETEs a buffer, plus information in related tables.
+-- The buffer row is locked first, as the solution save locks it, so a solution cannot attach
+-- the buffer while this checks that no solution uses it. Outside a transaction this routine
+-- owns its own; inside one it joins it and leaves the commit to the caller.
 DROP PROCEDURE IF EXISTS delete_buffer$$
 CREATE PROCEDURE delete_buffer ( p_personGUID CHAR(36),
                                  p_password   VARCHAR(80),
@@ -428,6 +431,16 @@ CREATE PROCEDURE delete_buffer ( p_personGUID CHAR(36),
 
 BEGIN
   DECLARE count_buffers INT;
+  DECLARE l_present     INT;
+  DECLARE l_own         TINYINT DEFAULT 0;
+
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    IF l_own = 1 THEN
+      ROLLBACK;
+    END IF;
+    RESIGNAL;
+  END;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -435,13 +448,28 @@ BEGIN
 
   IF ( verify_buffer_permission( p_personGUID, p_password, p_bufferID ) = @OK ) THEN
 
-    -- Find out if this buffer is used in any solution first
+    IF ( @@in_transaction = 0 ) THEN
+      START TRANSACTION;
+      SET l_own = 1;
+    END IF;
+
+    SELECT COUNT(*) INTO l_present
+    FROM buffer
+    WHERE bufferID = p_bufferID
+    FOR UPDATE;
+
+    -- Find out if this buffer is used in any solution first (read after the lock)
     SELECT COUNT(*) INTO count_buffers
     FROM solutionBuffer
-    WHERE bufferID = p_bufferID;
+    WHERE bufferID = p_bufferID
+    FOR UPDATE;
 
-    IF ( count_buffers = 0 ) THEN
-    
+    IF ( l_present = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NO_BUFFER;
+      SET @US3_LAST_ERROR = 'MySQL: the specified buffer does not exist';
+
+    ELSEIF ( count_buffers = 0 ) THEN
+
       DELETE FROM bufferLink
       WHERE bufferID = p_bufferID;
 
@@ -459,6 +487,11 @@ BEGIN
       SET @US3_LAST_ERRNO = @BUFFER_IN_USE;
       SET @US3_LAST_ERROR = 'The buffer is in use in a solution';
 
+    END IF;
+
+    IF ( l_own = 1 ) THEN
+      COMMIT;
+      SET l_own = 0;
     END IF;
 
   END IF;
