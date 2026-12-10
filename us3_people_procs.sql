@@ -632,6 +632,8 @@ CREATE PROCEDURE update_person ( p_personGUID   CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
+  DECLARE l_ok   INT;
+  DECLARE l_self TINYINT DEFAULT 0;
   DECLARE duplicate_key TINYINT DEFAULT 0;
   DECLARE null_field    TINYINT DEFAULT 0;
   DECLARE not_found     TINYINT DEFAULT 0;
@@ -650,10 +652,16 @@ BEGIN
   SET @US3_LAST_ERROR = '';
   SET @LAST_INSERT_ID = 0;
 
-  -- Legitimate users include people updating their own info, or admins
-  IF ( ( ( verify_user( p_personGUID, p_password ) = @OK ) &&
-         ( p_ID = @US3_ID                                )              ) ||
-       ( verify_userlevel( p_personGUID, p_password, @US3_ADMIN ) = @OK )  ) THEN
+  -- Legitimate users include people updating their own info, or admins.
+  -- Verify first and compare afterwards: MariaDB does not order a user variable's read and the
+  -- function that sets it inside one expression, so on a fresh connection @US3_ID was still NULL.
+  SET l_ok = verify_user( p_personGUID, p_password );
+  SET l_self = ( l_ok = @OK AND p_ID = @US3_ID );
+  IF ( l_self = 0 ) THEN
+    SET l_ok = verify_userlevel( p_personGUID, p_password, @US3_ADMIN );
+  END IF;
+
+  IF ( l_self = 1 OR l_ok = @OK ) THEN
 
     UPDATE people SET
            fname        = p_fname,
@@ -665,9 +673,13 @@ BEGIN
            phone        = p_phone,
            email        = p_new_email,
            organization = p_organization,
-           password     = MD5(p_new_password),
-           activated    = true,
-           lastLogin    = NOW()
+           -- A PAM account's password is not used to sign in, so it is kept:
+           -- it stays unusable ('__invalid__') or what it was before PAM.
+           -- An admin editing someone else's record is not that person
+           -- choosing a password or logging in, so those are kept too.
+           password     = IF( authenticatePAM = 1 OR l_self = 0, password, MD5(p_new_password) ),
+           activated    = IF( l_self = 1, true, activated ),
+           lastLogin    = IF( l_self = 1, NOW(), lastLogin )
     WHERE  personID     = p_ID;
 
     IF ( duplicate_key = 1 ) THEN
