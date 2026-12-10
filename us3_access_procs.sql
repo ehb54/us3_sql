@@ -899,6 +899,8 @@ BEGIN
   DECLARE l_status INT;
   DECLARE l_errno  INT;
   DECLARE l_error  VARCHAR(255);
+  DECLARE l_verified TINYINT DEFAULT 0;
+  DECLARE l_shared   TINYINT DEFAULT 0;
 
   SET l_status = verify_protocol_permission( p_personGUID, p_password, p_protocolID );
   IF ( l_status = @OK ) THEN
@@ -906,7 +908,10 @@ BEGIN
   END IF;
   SET l_errno = @US3_LAST_ERRNO;   -- the second check below resets them
   SET l_error = @US3_LAST_ERROR;
-  IF ( verify_user( p_personGUID, p_password ) = @OK AND access_can_run_shared( @US3_ID, p_protocolID ) = 1 ) THEN
+  -- verify_user() sets @US3_ID, so it is read in a later statement
+  SET l_verified = ( verify_user( p_personGUID, p_password ) = @OK );
+  SET l_shared   = IF( l_verified = 1, access_can_run_shared( @US3_ID, p_protocolID ), 0 );
+  IF ( l_shared = 1 ) THEN
     SET @US3_LAST_ERRNO = @OK;
     SET @US3_LAST_ERROR = '';
     RETURN @OK;

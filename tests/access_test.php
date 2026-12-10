@@ -408,3 +408,20 @@ function test_the_entitlement_status_has_a_status_on_a_fresh_connection_and_a_mi
   assert_true( astatus( 'access_component_grant_create', 103, array( 'buffer', 987654, 104 ) ) !== 0, 'a component that does not exist is refused' );
   assert_eq( 0, (int) q1( connect( 'app' ), 'SELECT COUNT(*) FROM component_reuse_grant' ), 'and no grant row is made' );
 }
+
+function test_the_institution_policy_decides_who_adds_buffer_components_among_levels_2_to_4()
+{
+  access_reset();
+  access_entitle();
+  $app = connect( 'app' );
+  $add = function ( $who, $n ) use ( $app ) {
+    return (int) multi( $app, "CALL create_buffer_component( '" . acct_guid( $who ) . "', '" . acct_pw( $who ) . "', UUID(), 'comp-$n', 'M', '0-1', 0, '1', '1' )" )[0][0]['status'];
+  };
+  assert_eq( 0, $add( 103, 1 ), 'an analyst adds a component by default' );
+  assert_eq( 0, astatus( 'access_policy_publish', 105, array( 'no analyst components', 'buffer_components.create:2:0' ) ), 'policy removes it for analysts' );
+  assert_true( $add( 103, 2 ) !== 0, 'an analyst is now refused' );
+  assert_eq( 0, $add( 104, 3 ), 'a data manager still may' );
+  assert_eq( 0, $add( 106, 4 ), 'a host operator is not governed by the editable cells' );
+  access_entitle( -3, -1 );
+  assert_eq( 0, $add( 103, 5 ), 'at expiry the baseline applies again' );
+}
