@@ -878,7 +878,7 @@ BEGIN
   END IF;
 END$$
 
--- The stored revision of one solution, for the caller to pass as expected_revision. Same access as get_solution.
+-- The stored revision and owner of one solution, for the caller to pass as expected_revision. Same access as get_solution.
 DROP PROCEDURE IF EXISTS get_solution_revision$$
 CREATE PROCEDURE get_solution_revision( p_person_guid CHAR(36),
                                      p_credential  VARCHAR(80),
@@ -902,13 +902,15 @@ BEGIN
   SET @US3_COORDINATED = l_prev_coord;
 
   IF ( l_status <> @OK ) THEN
-    SELECT 'NOT_PERMITTED' AS outcome, NULL AS revision;
+    SELECT 'NOT_PERMITTED' AS outcome, NULL AS revision, NULL AS ownerID;
   ELSEIF ( ( SELECT COUNT(*) FROM solution WHERE solutionID = p_solution_id ) = 0 ) THEN
-    SELECT 'NOT_FOUND' AS outcome, NULL AS revision;
+    SELECT 'NOT_FOUND' AS outcome, NULL AS revision, NULL AS ownerID;
   ELSEIF ( l_allowed = 0 ) THEN
-    SELECT 'NOT_PERMITTED' AS outcome, NULL AS revision;
+    SELECT 'NOT_PERMITTED' AS outcome, NULL AS revision, NULL AS ownerID;
   ELSE
-    SELECT 'OK' AS outcome, rowVersion AS revision FROM solution WHERE solutionID = p_solution_id;
+    SELECT 'OK' AS outcome, rowVersion AS revision,
+           ( SELECT MIN( personID ) FROM solutionPerson WHERE solutionID = p_solution_id ) AS ownerID
+      FROM solution WHERE solutionID = p_solution_id;
   END IF;
 END$$
 

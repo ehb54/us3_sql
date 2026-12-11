@@ -1451,10 +1451,12 @@ function test_s1_get_solution_revision_follows_get_solution_access()
       $row  = s1_revision_read( $db, $who, $id );
       assert_eq( $info === 0 ? 'OK' : 'NOT_PERMITTED', $row['outcome'], "$who reads solution $id as get_solution allows" );
       assert_eq( $info === 0 ? s1_stored_revision( $id ) : null, $row['revision'] === null ? null : (int) $row['revision'], "$who reads solution $id: the stored revision only when allowed" );
+      assert_eq( $info === 0 ? 2 : null, ( $row['ownerID'] ?? null ) === null ? null : (int) $row['ownerID'], "$who reads solution $id: the owner only when allowed" );
       $n++;
     }
   assert_eq( 8, $n, 'the whole matrix ran' );
   assert_eq( 'NOT_FOUND', s1_revision_read( $db, 'alice', 99 )['outcome'], 'no such solution' );
+  assert_eq( null, s1_revision_read( $db, 'alice', 99 )['ownerID'], 'no owner for a missing solution' );
   assert_eq( 'NOT_PERMITTED', s1_revision_read( $db, 'alice', 1, 'wrong' )['outcome'], 'bad credential' );
   assert_eq( 'NOT_PERMITTED', s1_revision_read( $db, 'alice', 99, 'wrong' )['outcome'], 'bad credential on a missing solution' );
 }
@@ -1465,6 +1467,7 @@ function test_s1_the_revision_read_is_the_revision_the_next_edit_expects()
   $db   = s1_connect();
   $ids  = s1_ids();
   $rev  = (int) s1_revision_read( $db, 'alice', 1 )['revision'];
+  assert_eq( 2, (int) s1_revision_read( $db, 'admin', 1 )['ownerID'], 'an admin reads the stored owner, not their own ID' );
   $edit = s1_save( $db, 'alice', uuid(), $rev, s1_edit_body( $ids['S1'], array( 'notes' => 'first' ), array() ) );
   assert_eq( 'SAVED', $edit['outcome'], 'an edit at the read revision' );
   assert_eq( (int) $edit['revision'], (int) s1_revision_read( $db, 'alice', 1 )['revision'], 'the read after the save equals the save result' );
