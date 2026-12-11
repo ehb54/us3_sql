@@ -593,7 +593,10 @@ END$$
 
 -- DELETEs an project, plus information in related tables
 --  Refuses while any experiment is linked to the project, since deleting
---  the project would set projectID to NULL in all of those experiments
+--  the project would set projectID to NULL in all of those experiments.
+--  The check and the deletes are one transaction that holds the project
+--  row, so an experiment save that links to the project either finishes
+--  first and is counted, or waits and then fails on the foreign key
 DROP PROCEDURE IF EXISTS delete_project$$
 CREATE PROCEDURE delete_project ( p_personGUID  CHAR(36),
                                   p_password    VARCHAR(80),
@@ -601,7 +604,15 @@ CREATE PROCEDURE delete_project ( p_personGUID  CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
-  DECLARE count_linked INT;
+  DECLARE count_projects INT;
+  DECLARE count_linked   INT;
+
+  -- An error must not leave the transaction open, holding its locks
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    ROLLBACK;
+    RESIGNAL;
+  END;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -609,10 +620,23 @@ BEGIN
 
   IF ( verify_project_permission( p_personGUID, p_password, p_projectID ) = @OK ) THEN
 
-    -- Find out if any experiment is linked to this project first
+    START TRANSACTION;
+
+    -- Lock the project row first. Linking an experiment to the project
+    --  reads this row for the foreign key, so a save already in progress
+    --  commits before the lock is granted, and a later save waits for this
+    --  transaction to end
+    SELECT COUNT(*) INTO count_projects
+    FROM project
+    WHERE projectID = p_projectID
+    FOR UPDATE;
+
+    -- A locking read, so the count includes a link committed while this
+    --  call waited for the project row
     SELECT COUNT(*) INTO count_linked
     FROM experiment
-    WHERE projectID = p_projectID;
+    WHERE projectID = p_projectID
+    LOCK IN SHARE MODE;
 
     IF ( count_linked = 0 ) THEN
 
@@ -622,7 +646,11 @@ BEGIN
       DELETE FROM project
       WHERE projectID = p_projectID;
 
+      COMMIT;
+
     ELSE
+      ROLLBACK;
+
       SET @US3_LAST_ERRNO = @PROJECT_IN_USE;
       SET @US3_LAST_ERROR = CONCAT( 'The project is in use by ', count_linked,
                                     ' experiment(s)' );
