@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/save_lib.php';
 // Atomic analyte save (save_analyte, save_analyte_in_import, analyte_save_capabilities).
 // Run with: php tests/run.php an_
 //
@@ -29,15 +30,7 @@ function an_allowlist()
 
 function an_connect( $who = 'app', $name = null )
 {
-  if ( $who === 'root' )
-    $db = new mysqli( cfg( 'host' ), 'root', cfg( 'rootpw' ), $name ?: an_name(), cfg( 'port' ) );
-  else
-  {
-    list( $u, $p ) = an_logins()[ $who ];
-    $db = new mysqli( cfg( 'host' ), $u, $p, $name ?: an_name(), cfg( 'port' ) );
-  }
-  $db->set_charset( 'utf8mb4' );
-  return $db;
+  return tl_connect( 'an', $who, $name );
 }
 
 // People: GUID, password, personID, level
@@ -54,11 +47,7 @@ function an_people()
 
 function an_insert_people( $root )
 {
-  foreach ( an_people() as $who => $p )
-    $root->query( "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated,
-                                        userlevel, gmpReviewerRole, userNamePAM )
-                   VALUES ( {$p[2]}, '{$p[0]}', '$who', 'Test', '$who@example.org', MD5( '{$p[1]}' ), 1,
-                            {$p[3]}, 'NONE', '$who' )" );
+  tl_insert_people( 'an', $root );
 }
 
 function an_boot()
@@ -140,30 +129,23 @@ function an_seed()
   $f->close();
 }
 
-function an_json( $payload )
-{
-  return json_encode( $payload, JSON_UNESCAPED_SLASHES );
-}
-
 // CALL a procedure as a person, returning every result set
 function an_call( $db, $proc, $who, $args = array() )
 {
-  $p   = an_people()[ $who ];
-  $all = array_merge( array( $p[0], $p[1] ), $args );
-  return multi( $db, "CALL $proc(" . implode( ', ', array_map( function ( $v ) use ( $db ) { return sql_literal( $db, $v ); }, $all ) ) . ')' );
+  return tl_call( 'an', $db, $proc, $who, $args );
 }
 
 function an_save_sql( $db, $who, $key, $revision, $body, $entry = 'save_analyte' )
 {
   $p = an_people()[ $who ];
   return "CALL $entry(" . implode( ', ', array_map( function ( $v ) use ( $db ) { return sql_literal( $db, $v ); },
-                                                   array( $p[0], $p[1], 1, $key, $revision, is_array( $body ) ? an_json( $body ) : $body ) ) ) . ')';
+                                                   array( $p[0], $p[1], 1, $key, $revision, is_array( $body ) ? tl_json( $body ) : $body ) ) ) . ')';
 }
 
 // save_analyte (or the import entry) and return its one result row
 function an_save( $db, $who, $key, $revision, $payload, $version = 1, $entry = 'save_analyte' )
 {
-  $sets = an_call( $db, $entry, $who, array( $version, $key, $revision, is_array( $payload ) ? an_json( $payload ) : $payload ) );
+  $sets = an_call( $db, $entry, $who, array( $version, $key, $revision, is_array( $payload ) ? tl_json( $payload ) : $payload ) );
   assert_eq( 1, count( $sets ), "$entry returns one result set" );
   assert_eq( 1, count( $sets[0] ), "$entry returns one row" );
   return $sets[0][0];
@@ -238,10 +220,7 @@ function an_analyte( $guid )
 
 function an_count( $sql )
 {
-  $reader = an_connect( 'reader' );
-  $n      = q1( $reader, $sql );
-  $reader->close();
-  return (int) $n;
+  return tl_count( 'an', $sql );
 }
 
 function an_rev( $id )
@@ -264,64 +243,22 @@ function assert_f32_an( $text, $actual, $msg = '' )
 
 function an_obs( $where = '1' )
 {
-  $reader = an_connect( 'reader' );
-  $rows   = q( $reader, "SELECT * FROM an_obs WHERE $where ORDER BY seq" );
-  $reader->close();
-  return $rows;
+  return tl_obs( 'an', $where );
 }
 
 function an_clear_obs()
 {
-  $f = an_connect( 'fixture' );
-  $f->query( 'DELETE FROM an_obs' );
-  $f->close();
+  tl_clear_obs( 'an' );
 }
 
 function an_arm( $tbl, $n, $action = 'signal', $sleep = 0 )
 {
-  $f = an_connect( 'fixture' );
-  $f->query( "INSERT INTO an_fail ( tbl, n, action, sleep_s ) VALUES ( '$tbl', $n, '$action', $sleep )" );
-  $f->close();
+  tl_arm( 'an', $tbl, $n, $action, $sleep );
 }
 
 function an_disarm()
 {
-  $f = an_connect( 'fixture' );
-  $f->query( 'DELETE FROM an_fail' );
-  $f->close();
-}
-
-function an_async( $db, $sql )
-{
-  $db->query( $sql, MYSQLI_ASYNC );
-}
-
-function an_reap( $db )
-{
-  $r    = $db->reap_async_query();
-  $rows = $r instanceof mysqli_result ? $r->fetch_all( MYSQLI_ASSOC ) : array();
-  if ( $r instanceof mysqli_result )
-    $r->free();
-  while ( $db->more_results() && $db->next_result() )
-  {
-    $x = $db->store_result();
-    if ( $x instanceof mysqli_result )
-      $x->free();
-  }
-  return $rows;
-}
-
-function an_error_code( callable $fn )
-{
-  try
-  {
-    $fn();
-  }
-  catch ( mysqli_sql_exception $e )
-  {
-    return $e->getCode();
-  }
-  return 0;
+  tl_disarm( 'an' );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -588,7 +525,7 @@ function test_an_an_observer_sees_only_complete_states_during_the_save()
   $guid   = uuid();
   $before = an_state();
   an_arm( 'extinctionProfile', 1, 'sleep', 3 );
-  an_async( $db, an_save_sql( $db, 'alice', uuid(), null, an_create_body( $guid, array( 'extinction' => array( an_pair( '280', '1' ) ) ) ) ) );
+  tl_async( $db, an_save_sql( $db, 'alice', uuid(), null, an_create_body( $guid, array( 'extinction' => array( an_pair( '280', '1' ) ) ) ) ) );
   // The observation tables are locked while the hook sleeps, so the wait watches the server's thread list
   $root     = an_connect( 'root' );
   $deadline = microtime( true ) + 10;
@@ -600,7 +537,7 @@ function test_an_an_observer_sees_only_complete_states_during_the_save()
   }
   assert_true( $asleep >= 1, 'the save reached its profile write' );
   assert_eq( $before, an_state( $obs ), 'during the open transaction the observer sees the previous state only' );
-  assert_eq( 'SAVED', an_reap( $db )[0]['outcome'], 'save finishes' );
+  assert_eq( 'SAVED', tl_reap( $db )[0]['outcome'], 'save finishes' );
   an_disarm();
   assert_eq( 1, count( an_analyte( $guid )['profile'] ), 'the committed state is complete' );
 }
@@ -678,16 +615,7 @@ function test_an_same_key_with_changed_contents_conflicts()
 // statement, so the races run without the operationRecord insert trigger.
 function an_without_claim_trigger( callable $fn )
 {
-  $root = an_connect( 'root' );
-  $root->query( 'DROP TRIGGER IF EXISTS an_ai_operationRecord' );
-  try
-  {
-    $fn();
-  }
-  finally
-  {
-    $root->query( "CREATE TRIGGER an_ai_operationRecord AFTER INSERT ON operationRecord FOR EACH ROW CALL an_hook( 'operationRecord', 'I' )" );
-  }
+  tl_without_claim_trigger( 'an', $fn );
 }
 
 function test_an_concurrent_identical_requests_commit_once()
@@ -700,10 +628,10 @@ function test_an_concurrent_identical_requests_commit_once()
       $b    = an_connect();
       $key  = uuid();
       $sql  = an_save_sql( $a, 'alice', $key, null, an_create_body( uuid(), array( 'extinction' => array( an_pair( '280', '1' ) ) ) ) );
-      an_async( $a, $sql );
-      an_async( $b, $sql );
-      $ra = an_reap( $a )[0];
-      $rb = an_reap( $b )[0];
+      tl_async( $a, $sql );
+      tl_async( $b, $sql );
+      $ra = tl_reap( $a )[0];
+      $rb = tl_reap( $b )[0];
       $o  = array( $ra['outcome'], $rb['outcome'] );
       sort( $o );
       assert_eq( array( 'REPLAYED', 'SAVED' ), $o, "round $round outcomes" );
@@ -726,10 +654,10 @@ function test_an_racing_edits_from_one_revision_commit_one()
       $b   = an_connect();
       $ea  = an_edit_body( $g, array( 'description' => 'from A' ), array( an_pair( '280', '7' ) ) );
       $eb  = an_edit_body( $g, array( 'vbar' => '0.65' ) );
-      an_async( $a, an_save_sql( $a, 'alice', uuid(), $new['revision'], $ea ) );
-      an_async( $b, an_save_sql( $b, 'alice', uuid(), $new['revision'], $eb ) );
-      $ra = an_reap( $a )[0];
-      $rb = an_reap( $b )[0];
+      tl_async( $a, an_save_sql( $a, 'alice', uuid(), $new['revision'], $ea ) );
+      tl_async( $b, an_save_sql( $b, 'alice', uuid(), $new['revision'], $eb ) );
+      $ra = tl_reap( $a )[0];
+      $rb = tl_reap( $b )[0];
       $o  = array( $ra['outcome'], $rb['outcome'] );
       sort( $o );
       assert_eq( array( 'SAVED', 'STALE_REVISION' ), $o, "round $round exactly one commits" );
@@ -779,9 +707,9 @@ function test_an_negative_control_without_the_analyte_lock_both_racing_edits_com
     $rev = (int) q1( $root, 'SELECT rowVersion FROM analyte WHERE analyteID = 1' );
     $a   = an_connect( 'root', $name );
     $b   = an_connect( 'root', $name );
-    an_async( $a, an_save_sql( $a, 'alice', uuid(), $rev, an_edit_body( $ids['A1'], array( 'description' => "A$round" ) ) ) );
-    an_async( $b, an_save_sql( $b, 'alice', uuid(), $rev, an_edit_body( $ids['A1'], array( 'vbar' => '0.65' ) ) ) );
-    $o = array( an_reap( $a )[0]['outcome'], an_reap( $b )[0]['outcome'] );
+    tl_async( $a, an_save_sql( $a, 'alice', uuid(), $rev, an_edit_body( $ids['A1'], array( 'description' => "A$round" ) ) ) );
+    tl_async( $b, an_save_sql( $b, 'alice', uuid(), $rev, an_edit_body( $ids['A1'], array( 'vbar' => '0.65' ) ) ) );
+    $o = array( tl_reap( $a )[0]['outcome'], tl_reap( $b )[0]['outcome'] );
     if ( $o === array( 'SAVED', 'SAVED' ) )
       $both++;
   }
@@ -838,7 +766,7 @@ function test_an_a_wrong_credential_and_an_unsupported_version_are_refused_befor
   $db     = an_connect();
   $before = an_state();
   $p      = an_people()['alice'];
-  $sets   = multi( $db, 'CALL save_analyte( ' . sql_literal( $db, $p[0] ) . ", 'wrong', 1, '" . uuid() . "', NULL, " . sql_literal( $db, an_json( an_create_body( uuid() ) ) ) . ' )' );
+  $sets   = multi( $db, 'CALL save_analyte( ' . sql_literal( $db, $p[0] ) . ", 'wrong', 1, '" . uuid() . "', NULL, " . sql_literal( $db, tl_json( an_create_body( uuid() ) ) ) . ' )' );
   assert_eq( 'NOT_PERMITTED', $sets[0][0]['outcome'], 'wrong credential' );
   // An unsupported version is refused before replay or mutation, even for a key that already committed
   $key  = uuid();
@@ -874,14 +802,14 @@ function test_an_the_execute_only_account_saves_and_cannot_write_directly()
   foreach ( array( 'INSERT INTO analyte ( analyteGUID ) VALUES ( UUID() )', 'UPDATE analyte SET description = \'x\'', 'DELETE FROM analyte',
                    'UPDATE analytePerson SET personID = 3', 'DELETE FROM analytePerson', 'DELETE FROM extinctionProfile',
                    'UPDATE extinctionProfile SET xml = \'x\'', 'DELETE FROM spectrum', 'DELETE FROM operationRecord' ) as $stmt )
-    assert_eq( 1142, an_error_code( function () use ( $db, $stmt ) { $db->query( $stmt ); } ), "direct write refused: $stmt" );
+    assert_eq( 1142, tl_error_code( function () use ( $db, $stmt ) { $db->query( $stmt ); } ), "direct write refused: $stmt" );
   $legacy = array( 'new_analyte' => array( uuid(), 'Protein', 'A', 1, 'x', '', 1, 0, 2 ), 'update_analyte' => array( 1, 'Protein', 'A', 1, 'x', '', 1, 0 ),
                    'set_nucleotide_info' => array( 3, 1, 0, 1, 0, 0, 0, 0, 0, 0 ), 'new_eprofile' => array( 1, 'Analyte', 'molarExtinction', '<x/>' ),
                    'new_spectrum' => array( 1, 'Analyte', 'Extinction', 280, 1 ) );
   foreach ( $legacy as $proc => $args )
-    assert_eq( 1370, an_error_code( function () use ( $db, $proc, $args ) { an_call( $db, $proc, 'alice', $args ); } ), "$proc is refused (routine permission denied)" );
-  assert_eq( 1370, an_error_code( function () use ( $db ) {
-    an_call( $db, 'analyte_save_core', 'alice', array( 'standalone', 1, uuid(), null, an_json( an_create_body( uuid() ) ) ) ); } ), 'the shared body is not callable' );
+    assert_eq( 1370, tl_error_code( function () use ( $db, $proc, $args ) { an_call( $db, $proc, 'alice', $args ); } ), "$proc is refused (routine permission denied)" );
+  assert_eq( 1370, tl_error_code( function () use ( $db ) {
+    an_call( $db, 'analyte_save_core', 'alice', array( 'standalone', 1, uuid(), null, tl_json( an_create_body( uuid() ) ) ) ); } ), 'the shared body is not callable' );
   assert_eq( $before, an_state(), 'refused calls changed nothing' );
   // The shipped desktop principal can still call the legacy mutators (pre-cutover state)
   $legacyDb = an_connect( 'legacy' );
@@ -923,12 +851,12 @@ function test_an_an_analyte_edit_and_a_solution_save_on_the_same_analyte_do_not_
       $sol = array( 'intent' => 'create', 'solution_guid' => uuid(), 'owner_id' => 2,
                     'fields' => (object) array( 'description' => 'S-new', 'common_vbar20' => 0.73, 'storage_temp' => 4, 'notes' => 'n' ),
                     'constituents' => (object) array( 'buffer_guid' => $ids['B1'], 'upsert' => array( array( 'analyte_guid' => $ids['A1'], 'amount' => '0.5' ) ) ) );
-      an_async( $a, an_save_sql( $a, 'alice', uuid(), an_rev( 1 ), an_edit_body( $ids['A1'], array( 'description' => "r$round" ), array( an_pair( '280', '1' ) ) ) ) );
+      tl_async( $a, an_save_sql( $a, 'alice', uuid(), an_rev( 1 ), an_edit_body( $ids['A1'], array( 'description' => "r$round" ), array( an_pair( '280', '1' ) ) ) ) );
       $p = an_people()['alice'];
-      an_async( $b, 'CALL save_solution(' . implode( ', ', array_map( function ( $v ) use ( $b ) { return sql_literal( $b, $v ); },
-                  array( $p[0], $p[1], 1, uuid(), null, an_json( $sol ) ) ) ) . ')' );
-      $ra = an_reap( $a )[0];
-      $rb = an_reap( $b )[0];
+      tl_async( $b, 'CALL save_solution(' . implode( ', ', array_map( function ( $v ) use ( $b ) { return sql_literal( $b, $v ); },
+                  array( $p[0], $p[1], 1, uuid(), null, tl_json( $sol ) ) ) ) . ')' );
+      $ra = tl_reap( $a )[0];
+      $rb = tl_reap( $b )[0];
       assert_eq( array( 'SAVED', 'SAVED' ), array( $ra['outcome'], $rb['outcome'] ), "round $round: both complete, no deadlock" );
     }
   } );
@@ -943,11 +871,11 @@ function test_an_an_analyte_edit_and_a_delete_do_not_deadlock()
       an_seed();
       $a = an_connect();
       $b = an_connect();
-      an_async( $a, an_save_sql( $a, 'carol', uuid(), an_rev( 2 ), an_body( 'edit', $ids['A2'], 3, array( 'description' => "r$round" ), array( an_pair( '280', '1' ) ) ) ) );
+      tl_async( $a, an_save_sql( $a, 'carol', uuid(), an_rev( 2 ), an_body( 'edit', $ids['A2'], 3, array( 'description' => "r$round" ), array( an_pair( '280', '1' ) ) ) ) );
       $p = an_people()['carol'];
-      an_async( $b, 'CALL delete_analyte(' . implode( ', ', array_map( function ( $v ) use ( $b ) { return sql_literal( $b, $v ); }, array( $p[0], $p[1], 2 ) ) ) . ')' );
-      $ra = an_reap( $a )[0];
-      $rb = an_reap( $b )[0];
+      tl_async( $b, 'CALL delete_analyte(' . implode( ', ', array_map( function ( $v ) use ( $b ) { return sql_literal( $b, $v ); }, array( $p[0], $p[1], 2 ) ) ) . ')' );
+      $ra = tl_reap( $a )[0];
+      $rb = tl_reap( $b )[0];
       assert_true( in_array( $ra['outcome'], array( 'SAVED', 'NOT_FOUND' ), true ), "round $round: save outcome {$ra['outcome']}" );
       assert_eq( 0, (int) $rb['status'], "round $round: the delete completes" );
       assert_eq( 0, an_count( 'SELECT COUNT(*) FROM analyte WHERE analyteID = 2' ), "round $round: the analyte is gone" );
@@ -1073,7 +1001,7 @@ function test_an_invalid_requests_are_refused_without_a_write()
   $mut = function ( $base, $fn ) { $b = $base; $fn( $b ); return $b; };
   $create = an_create_body( uuid() );
   $edit   = an_edit_body( $ids['A1'], array( 'description' => 'n' ) );
-  $raw    = function ( $body, $from, $to ) { return str_replace( $from, $to, an_json( $body ) ); };
+  $raw    = function ( $body, $from, $to ) { return str_replace( $from, $to, tl_json( $body ) ); };
   $fl = function ( $over ) { return (object) an_fields( $over ); };
   $ex = function ( $x ) use ( $mut, $create ) { return $mut( $create, function ( &$b ) use ( $x ) { $b['extinction'] = $x; } ); };
   $bad = array(
@@ -1244,7 +1172,7 @@ function test_an_a_deadlock_in_an_import_reports_transaction_lost_and_leaves_the
 
     $a->query( 'START TRANSACTION' );
     // The save locks analyte 3, then waits for X on its profile row
-    an_async( $a, an_save_sql( $a, 'alice', uuid(), an_rev( 3 ), an_edit_body( $ids['A3'], array( 'description' => 'dl' ),
+    tl_async( $a, an_save_sql( $a, 'alice', uuid(), an_rev( 3 ), an_edit_body( $ids['A3'], array( 'description' => 'dl' ),
               array( an_pair( '280', '1' ) ) ), 'save_analyte_in_import' ) );
     usleep( 1000000 );
     $dead = false;
@@ -1256,7 +1184,7 @@ function test_an_a_deadlock_in_an_import_reports_transaction_lost_and_leaves_the
     {
       $dead = true;
     }
-    $rows = an_reap( $a );
+    $rows = tl_reap( $a );
     $x->query( 'ROLLBACK' );
     if ( $dead || $rows[0]['outcome'] !== 'TRANSACTION_LOST' )
     {

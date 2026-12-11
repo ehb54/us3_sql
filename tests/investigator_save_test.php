@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/save_lib.php';
 // Atomic investigator save (save_investigator, save_investigator_in_import, get_investigator,
 // investigator_save_capabilities).
 // Run with: php tests/run.php iv_
@@ -30,15 +31,7 @@ function iv_allowlist()
 
 function iv_connect( $who = 'app', $name = null )
 {
-  if ( $who === 'root' )
-    $db = new mysqli( cfg( 'host' ), 'root', cfg( 'rootpw' ), $name ?: iv_name(), cfg( 'port' ) );
-  else
-  {
-    list( $u, $p ) = iv_logins()[ $who ];
-    $db = new mysqli( cfg( 'host' ), $u, $p, $name ?: iv_name(), cfg( 'port' ) );
-  }
-  $db->set_charset( 'utf8mb4' );
-  return $db;
+  return tl_connect( 'iv', $who, $name );
 }
 
 // People: GUID, password, personID, level, extra columns
@@ -106,11 +99,6 @@ function iv_seed()
   $f->close();
 }
 
-function iv_json( $payload )
-{
-  return json_encode( $payload, JSON_UNESCAPED_SLASHES );
-}
-
 // CALL a procedure as a person (or with a given credential), returning every result set
 function iv_call( $db, $proc, $who, $args = array(), $credential = null )
 {
@@ -123,13 +111,13 @@ function iv_save_sql( $db, $who, $key, $revision, $body, $entry = 'save_investig
 {
   $p = iv_people()[ $who ];
   return "CALL $entry(" . implode( ', ', array_map( function ( $v ) use ( $db ) { return sql_literal( $db, $v ); },
-                                                  array( $p[0], $p[1], 1, $key, $revision, is_array( $body ) ? iv_json( $body ) : $body ) ) ) . ')';
+                                                  array( $p[0], $p[1], 1, $key, $revision, is_array( $body ) ? tl_json( $body ) : $body ) ) ) . ')';
 }
 
 // save_investigator (or the import entry) and return its one result row
 function iv_save( $db, $who, $key, $revision, $payload, $version = 1, $entry = 'save_investigator', $credential = null )
 {
-  $sets = iv_call( $db, $entry, $who, array( $version, $key, $revision, is_array( $payload ) ? iv_json( $payload ) : $payload ), $credential );
+  $sets = iv_call( $db, $entry, $who, array( $version, $key, $revision, is_array( $payload ) ? tl_json( $payload ) : $payload ), $credential );
   assert_eq( 1, count( $sets ), "$entry returns one result set" );
   assert_eq( 1, count( $sets[0] ), "$entry returns one row" );
   return $sets[0][0];
@@ -147,10 +135,7 @@ function iv_rev( $who )
 
 function iv_count( $sql )
 {
-  $reader = iv_connect( 'reader' );
-  $n      = q1( $reader, $sql );
-  $reader->close();
-  return (int) $n;
+  return tl_count( 'iv', $sql );
 }
 
 // The durable state the independent reader sees
@@ -178,64 +163,22 @@ function iv_person( $who )
 
 function iv_obs( $where = '1' )
 {
-  $reader = iv_connect( 'reader' );
-  $rows   = q( $reader, "SELECT * FROM iv_obs WHERE $where ORDER BY seq" );
-  $reader->close();
-  return $rows;
+  return tl_obs( 'iv', $where );
 }
 
 function iv_clear_obs()
 {
-  $f = iv_connect( 'fixture' );
-  $f->query( 'DELETE FROM iv_obs' );
-  $f->close();
+  tl_clear_obs( 'iv' );
 }
 
 function iv_arm( $tbl, $n, $action = 'signal', $sleep = 0 )
 {
-  $f = iv_connect( 'fixture' );
-  $f->query( "INSERT INTO iv_fail ( tbl, n, action, sleep_s ) VALUES ( '$tbl', $n, '$action', $sleep )" );
-  $f->close();
+  tl_arm( 'iv', $tbl, $n, $action, $sleep );
 }
 
 function iv_disarm()
 {
-  $f = iv_connect( 'fixture' );
-  $f->query( 'DELETE FROM iv_fail' );
-  $f->close();
-}
-
-function iv_async( $db, $sql )
-{
-  $db->query( $sql, MYSQLI_ASYNC );
-}
-
-function iv_reap( $db )
-{
-  $r    = $db->reap_async_query();
-  $rows = $r instanceof mysqli_result ? $r->fetch_all( MYSQLI_ASSOC ) : array();
-  if ( $r instanceof mysqli_result )
-    $r->free();
-  while ( $db->more_results() && $db->next_result() )
-  {
-    $x = $db->store_result();
-    if ( $x instanceof mysqli_result )
-      $x->free();
-  }
-  return $rows;
-}
-
-function iv_error_code( callable $fn )
-{
-  try
-  {
-    $fn();
-  }
-  catch ( mysqli_sql_exception $e )
-  {
-    return $e->getCode();
-  }
-  return 0;
+  tl_disarm( 'iv' );
 }
 
 // The columns a contact save must never touch
@@ -287,7 +230,7 @@ function test_iv_t1_update_person_is_the_oracle_for_who_may_edit_whom()
   $db->query( 'CALL config()' );
   $dup = (int) q1( $db, 'SELECT @INSERTDUP' );
   assert_eq( $dup, iv_legacy_update( $db, 'admin', 3, array( 'email' => 'a1@example.org' ) ), 'a taken email is a duplicate' );
-  $code = iv_error_code( function () use ( $db ) { iv_legacy_update( $db, 'admin', 3, array( 'state' => 'Texas', 'email' => 'c4@example.org' ) ); } );
+  $code = tl_error_code( function () use ( $db ) { iv_legacy_update( $db, 'admin', 3, array( 'state' => 'Texas', 'email' => 'c4@example.org' ) ); } );
   $stored = iv_person( 'carol' )['state'];
   assert_eq( 0, $code, 'update_person accepts a state longer than 2 characters' );
   assert_eq( 'Texas', $stored, 'update_person stores the state whole, as the column allows' );
@@ -651,16 +594,7 @@ function test_iv_same_key_with_changed_contents_conflicts()
 // statement, so the races run without the operationRecord insert trigger.
 function iv_without_claim_trigger( callable $fn )
 {
-  $root = iv_connect( 'root' );
-  $root->query( 'DROP TRIGGER IF EXISTS iv_ai_operationRecord' );
-  try
-  {
-    $fn();
-  }
-  finally
-  {
-    $root->query( "CREATE TRIGGER iv_ai_operationRecord AFTER INSERT ON operationRecord FOR EACH ROW CALL iv_hook( 'operationRecord', 'I' )" );
-  }
+  tl_without_claim_trigger( 'iv', $fn );
 }
 
 function test_iv_concurrent_identical_requests_commit_once()
@@ -672,10 +606,10 @@ function test_iv_concurrent_identical_requests_commit_once()
       $a   = iv_connect();
       $b   = iv_connect();
       $sql = iv_save_sql( $a, 'alice', uuid(), iv_rev( 'alice' ), iv_body( 'alice', array( 'phone' => "race$round" ) ) );
-      iv_async( $a, $sql );
-      iv_async( $b, $sql );
-      $ra = iv_reap( $a )[0];
-      $rb = iv_reap( $b )[0];
+      tl_async( $a, $sql );
+      tl_async( $b, $sql );
+      $ra = tl_reap( $a )[0];
+      $rb = tl_reap( $b )[0];
       $o  = array( $ra['outcome'], $rb['outcome'] );
       sort( $o );
       assert_eq( array( 'REPLAYED', 'SAVED' ), $o, "round $round outcomes" );
@@ -694,10 +628,10 @@ function test_iv_racing_edits_from_one_revision_commit_one()
       $rev = iv_rev( 'alice' );
       $a   = iv_connect();
       $b   = iv_connect();
-      iv_async( $a, iv_save_sql( $a, 'alice', uuid(), $rev, iv_body( 'alice', array( 'city' => 'FromA' ) ) ) );
-      iv_async( $b, iv_save_sql( $b, 'admin', uuid(), $rev, iv_body( 'alice', array( 'zip' => '99999' ) ) ) );
-      $ra = iv_reap( $a )[0];
-      $rb = iv_reap( $b )[0];
+      tl_async( $a, iv_save_sql( $a, 'alice', uuid(), $rev, iv_body( 'alice', array( 'city' => 'FromA' ) ) ) );
+      tl_async( $b, iv_save_sql( $b, 'admin', uuid(), $rev, iv_body( 'alice', array( 'zip' => '99999' ) ) ) );
+      $ra = tl_reap( $a )[0];
+      $rb = tl_reap( $b )[0];
       $o  = array( $ra['outcome'], $rb['outcome'] );
       sort( $o );
       assert_eq( array( 'SAVED', 'STALE_REVISION' ), $o, "round $round exactly one commits" );
@@ -736,9 +670,9 @@ function test_iv_negative_control_without_the_person_lock_both_racing_edits_comm
     $rev = (int) q1( $root, 'SELECT rowVersion FROM people WHERE personID = 2' );
     $a   = iv_connect( 'root', $name );
     $b   = iv_connect( 'root', $name );
-    iv_async( $a, iv_save_sql( $a, 'alice', uuid(), $rev, iv_body( 'alice', array( 'city' => "A$round" ) ) ) );
-    iv_async( $b, iv_save_sql( $b, 'admin', uuid(), $rev, iv_body( 'alice', array( 'zip' => "9000$round" ) ) ) );
-    $o = array( iv_reap( $a )[0]['outcome'], iv_reap( $b )[0]['outcome'] );
+    tl_async( $a, iv_save_sql( $a, 'alice', uuid(), $rev, iv_body( 'alice', array( 'city' => "A$round" ) ) ) );
+    tl_async( $b, iv_save_sql( $b, 'admin', uuid(), $rev, iv_body( 'alice', array( 'zip' => "9000$round" ) ) ) );
+    $o = array( tl_reap( $a )[0]['outcome'], tl_reap( $b )[0]['outcome'] );
     if ( $o === array( 'SAVED', 'SAVED' ) )
       $both++;
   }
@@ -781,7 +715,7 @@ function test_iv_an_observer_sees_only_complete_states_during_the_save()
   $obs    = iv_connect( 'reader' );
   $before = iv_state();
   iv_arm( 'people', 1, 'sleep', 3 );
-  iv_async( $db, iv_save_sql( $db, 'alice', uuid(), iv_rev( 'alice' ), iv_body( 'alice', array( 'city' => 'Mid', 'phone' => 'Mid' ) ) ) );
+  tl_async( $db, iv_save_sql( $db, 'alice', uuid(), iv_rev( 'alice' ), iv_body( 'alice', array( 'city' => 'Mid', 'phone' => 'Mid' ) ) ) );
   // The observation table is locked for the whole sleeping statement, so wait on the process list instead
   $root     = iv_connect( 'root' );
   $deadline = microtime( true ) + 10;
@@ -793,7 +727,7 @@ function test_iv_an_observer_sees_only_complete_states_during_the_save()
   }
   assert_true( $asleep > 0, 'the save reached its person write' );
   assert_eq( $before, iv_state( $obs ), 'during the open transaction the observer sees the previous state only' );
-  assert_eq( 'SAVED', iv_reap( $db )[0]['outcome'], 'save finishes' );
+  assert_eq( 'SAVED', tl_reap( $db )[0]['outcome'], 'save finishes' );
   iv_disarm();
   assert_eq( 'Mid', iv_person( 'alice' )['city'], 'the committed state is complete' );
 }
@@ -914,12 +848,12 @@ function test_iv_the_execute_only_account_saves_and_cannot_write_directly()
   foreach ( array( 'INSERT INTO people ( personGUID, email, password, userNamePAM ) VALUES ( UUID(), \'x@y\', \'p\', \'x\' )',
                    'UPDATE people SET userlevel = 3', 'UPDATE people SET password = \'x\'', 'DELETE FROM people',
                    'DELETE FROM operationRecord' ) as $stmt )
-    assert_eq( 1142, iv_error_code( function () use ( $db, $stmt ) { $db->query( $stmt ); } ), "direct write refused: $stmt" );
-  assert_eq( 1142, iv_error_code( function () use ( $db ) { $db->query( 'SELECT password FROM people' ); } ), 'the person table is not readable' );
+    assert_eq( 1142, tl_error_code( function () use ( $db, $stmt ) { $db->query( $stmt ); } ), "direct write refused: $stmt" );
+  assert_eq( 1142, tl_error_code( function () use ( $db ) { $db->query( 'SELECT password FROM people' ); } ), 'the person table is not readable' );
   foreach ( array( 'update_person' => array( 2, 'a', 'b', 'c', 'd', 'NY', '1', '2', 'x@example.org', 'o', 'pw' ), 'new_person' => array( 'a', 'b', 'c', 'd', 'NY', '1', '2', 'x@example.org', uuid(), 'o', 'pw' ),
                    'delete_person' => array( 3 ) ) as $proc => $args )
-    assert_eq( 1370, iv_error_code( function () use ( $db, $proc, $args ) { iv_call( $db, $proc, 'alice', $args ); } ), "$proc is refused (routine permission denied)" );
-  assert_eq( 1370, iv_error_code( function () use ( $db ) {
+    assert_eq( 1370, tl_error_code( function () use ( $db, $proc, $args ) { iv_call( $db, $proc, 'alice', $args ); } ), "$proc is refused (routine permission denied)" );
+  assert_eq( 1370, tl_error_code( function () use ( $db ) {
     iv_call( $db, 'investigator_save_core', 'alice', array( 'standalone', 1, uuid(), 1, '{}' ) ); } ), 'the shared body is not callable' );
   assert_eq( $before, iv_state(), 'refused calls changed nothing' );
   // The shipped desktop principal can still call the legacy procedures (pre-cutover state)

@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/save_lib.php';
 // Atomic GMP run creation and failed-run reset (save_gmp_run, reset_gmp_run, gmp_run_capabilities).
 // Run with: php tests/run.php test_gr_
 //
@@ -27,15 +28,7 @@ function gr_allowlist()
 
 function gr_connect( $who = 'app' )
 {
-  if ( $who === 'root' )
-    $db = new mysqli( cfg( 'host' ), 'root', cfg( 'rootpw' ), gr_name(), cfg( 'port' ) );
-  else
-  {
-    list( $u, $p ) = gr_logins()[ $who ];
-    $db = new mysqli( cfg( 'host' ), $u, $p, gr_name(), cfg( 'port' ) );
-  }
-  $db->set_charset( 'utf8mb4' );
-  return $db;
+  return tl_connect( 'gr', $who );
 }
 
 // People: GUID, password, personID, level, activated
@@ -104,16 +97,9 @@ function gr_seed()
   $f->close();
 }
 
-function gr_json( $v )
-{
-  return json_encode( $v, JSON_UNESCAPED_SLASHES );
-}
-
 function gr_call( $db, $proc, $who, $args = array() )
 {
-  $p   = gr_people()[ $who ];
-  $all = array_merge( array( $p[0], $p[1] ), $args );
-  return multi( $db, "CALL $proc(" . implode( ', ', array_map( function ( $v ) use ( $db ) { return sql_literal( $db, $v ); }, $all ) ) . ')' );
+  return tl_call( 'gr', $db, $proc, $who, $args );
 }
 
 // The call text with a person's credentials; $cred overrides the password
@@ -121,7 +107,7 @@ function gr_sql( $db, $proc, $who, $key, $payload, $version = 1, $cred = null )
 {
   $p = gr_people()[ $who ];
   return "CALL $proc(" . implode( ', ', array_map( function ( $v ) use ( $db ) { return sql_literal( $db, $v ); },
-                                                   array( $p[0], $cred ?: $p[1], $version, $key, is_array( $payload ) ? gr_json( $payload ) : $payload ) ) ) . ')';
+                                                   array( $p[0], $cred ?: $p[1], $version, $key, is_array( $payload ) ? tl_json( $payload ) : $payload ) ) ) . ')';
 }
 
 function gr_run( $db, $proc, $who, $key, $payload, $version = 1, $cred = null )
@@ -191,25 +177,17 @@ function gr_state()
 
 function gr_count( $sql )
 {
-  $reader = gr_connect( 'reader' );
-  $reader->query( 'COMMIT' );
-  $n = q1( $reader, $sql );
-  $reader->close();
-  return (int) $n;
+  return tl_count( 'gr', $sql, true );
 }
 
 function gr_arm( $tbl, $n, $action = 'signal', $sleep = 0 )
 {
-  $f = gr_connect( 'fixture' );
-  $f->query( "INSERT INTO gr_fail ( tbl, n, action, sleep_s ) VALUES ( '$tbl', $n, '$action', $sleep )" );
-  $f->close();
+  tl_arm( 'gr', $tbl, $n, $action, $sleep );
 }
 
 function gr_disarm()
 {
-  $f = gr_connect( 'fixture' );
-  $f->query( 'DELETE FROM gr_fail' );
-  $f->close();
+  tl_disarm( 'gr' );
 }
 
 // The rows of one run with run-specific values removed, for comparing two runs
@@ -547,13 +525,13 @@ function test_gr_the_same_people_are_accepted_as_by_the_existing_procedures()
                          $r['invid'], $r['label'], $r['gmprun'], $r['aprofileguid'], $r['operatorid'], $r['exptype'] ) ) ) . ')' )[0][0]['status'];
     $ok  = $oldStatus === 0;
     $new = multi( $db, 'CALL save_gmp_run(' . implode( ', ', array_map( function ( $x ) use ( $db ) { return sql_literal( $db, $x ); },
-                  array( $guid, $pw, 1, uuid(), gr_json( $s ) ) ) ) . ')' )[0][0]['outcome'];
+                  array( $guid, $pw, 1, uuid(), tl_json( $s ) ) ) ) . ')' )[0][0]['outcome'];
     assert_eq( $ok ? 'SAVED' : 'NOT_PERMITTED', $new, "$who: create decision" );
 
     $oldReset = (int) multi( $legacy, 'CALL autoflow_stages_revert(' . implode( ', ', array_map( function ( $x ) use ( $legacy ) { return sql_literal( $legacy, $x ); },
                   array( $guid, $pw, 1 ) ) ) . ')' )[0][0]['status'];
     $newReset = multi( $db, 'CALL reset_gmp_run(' . implode( ', ', array_map( function ( $x ) use ( $db ) { return sql_literal( $db, $x ); },
-                  array( $guid, $pw, 1, uuid(), gr_json( gr_reset_payload( 1 ) ) ) ) ) . ')' )[0][0]['outcome'];
+                  array( $guid, $pw, 1, uuid(), tl_json( gr_reset_payload( 1 ) ) ) ) ) . ')' )[0][0]['outcome'];
     // Run 1 exists after the first accepted create above; the decision under test is the person's
     assert_eq( $oldReset === 0 ? true : false, $newReset !== 'NOT_PERMITTED', "$who: reset decision" );
     $n++;
@@ -625,8 +603,8 @@ function test_gr_concurrent_identical_requests_commit_once()
       $a->query( $sql, MYSQLI_ASYNC );
       usleep( 100000 );
       $b->query( $sql, MYSQLI_ASYNC );
-      $ra = gr_reap( $a )[0];
-      $rb = gr_reap( $b )[0];
+      $ra = tl_reap( $a )[0];
+      $rb = tl_reap( $b )[0];
       $o  = array( $ra['outcome'], $rb['outcome'] );
       sort( $o );
       assert_eq( array( 'REPLAYED', 'SAVED' ), $o, "round $round outcomes" );
@@ -655,28 +633,13 @@ function test_gr_concurrent_requests_with_different_keys_each_make_a_run()
   $ids = array();
   foreach ( $conns as $c )
   {
-    $r = gr_reap( $c )[0];
+    $r = tl_reap( $c )[0];
     assert_eq( 'SAVED', $r['outcome'], 'each request saves' );
     $ids[] = (int) $r['autoflow_id'];
   }
   assert_eq( 4, count( array_unique( $ids ) ), 'four distinct runs' );
   assert_true( min( $ids ) > 500, 'all above the history' );
   assert_eq( 4, gr_count( 'SELECT COUNT(*) FROM autoflowGMPReportEsign' ), 'four review records' );
-}
-
-function gr_reap( $db )
-{
-  $r    = $db->reap_async_query();
-  $rows = $r instanceof mysqli_result ? $r->fetch_all( MYSQLI_ASSOC ) : array();
-  if ( $r instanceof mysqli_result )
-    $r->free();
-  while ( $db->more_results() && $db->next_result() )
-  {
-    $x = $db->store_result();
-    if ( $x instanceof mysqli_result )
-      $x->free();
-  }
-  return $rows;
 }
 
 // ---------------------------------------------------------------------------------------------

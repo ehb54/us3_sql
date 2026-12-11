@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/save_lib.php';
 // Atomic replace of a run's data for a re-import (replace_run_data_in_import, import_run_capabilities).
 // Run with: php tests/run.php test_ir_
 //
@@ -27,15 +28,7 @@ function ir_allowlist()
 
 function ir_connect( $who = 'app' )
 {
-  if ( $who === 'root' )
-    $db = new mysqli( cfg( 'host' ), 'root', cfg( 'rootpw' ), ir_name(), cfg( 'port' ) );
-  else
-  {
-    list( $u, $p ) = ir_logins()[ $who ];
-    $db = new mysqli( cfg( 'host' ), $u, $p, ir_name(), cfg( 'port' ) );
-  }
-  $db->set_charset( 'utf8mb4' );
-  return $db;
+  return tl_connect( 'ir', $who );
 }
 
 function ir_people()
@@ -174,9 +167,7 @@ function ir_empty_state()
 
 function ir_call( $db, $proc, $who, $args = array() )
 {
-  $p   = ir_people()[ $who ];
-  $all = array_merge( array( $p[0], $p[1] ), $args );
-  return multi( $db, "CALL $proc(" . implode( ', ', array_map( function ( $v ) use ( $db ) { return sql_literal( $db, $v ); }, $all ) ) . ')' );
+  return tl_call( 'ir', $db, $proc, $who, $args );
 }
 
 function ir_replace( $db, $who, $exp, $expected = null, $contract = 1 )

@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/save_lib.php';
 // GMP e-signature record: authority on the existing procedures, sign_gmp_review_record,
 // archive_gmp_review_record, gmp_review_capabilities and get_gmp_review_revision.
 // Run with: php tests/run.php ge_
@@ -32,15 +33,7 @@ function ge_allowlist()
 
 function ge_connect( $who = 'fixture', $name = null )
 {
-  if ( $who === 'root' )
-    $db = new mysqli( cfg( 'host' ), 'root', cfg( 'rootpw' ), $name ?: ge_name(), cfg( 'port' ) );
-  else
-  {
-    list( $u, $p ) = ge_logins()[ $who ];
-    $db = new mysqli( cfg( 'host' ), $u, $p, $name ?: ge_name(), cfg( 'port' ) );
-  }
-  $db->set_charset( 'utf8mb4' );
-  return $db;
+  return tl_connect( 'ge', $who, $name );
 }
 
 // People: GUID, password, personID, level
@@ -57,11 +50,7 @@ function ge_people()
 
 function ge_insert_people( $root )
 {
-  foreach ( ge_people() as $who => $p )
-    $root->query( "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated,
-                                        userlevel, gmpReviewerRole, userNamePAM )
-                   VALUES ( {$p[2]}, '{$p[0]}', '$who', 'Test', '$who@example.org', MD5( '{$p[1]}' ), 1,
-                            {$p[3]}, 'NONE', '$who' )" );
+  tl_insert_people( 'ge', $root );
 }
 
 // The SQL the change started from, exported to a directory; null when git cannot supply it
@@ -163,9 +152,7 @@ function ge_seed( $name = null )
 
 function ge_call( $db, $proc, $who, $args = array() )
 {
-  $p   = ge_people()[ $who ];
-  $all = array_merge( array( $p[0], $p[1] ), $args );
-  return multi( $db, "CALL $proc(" . implode( ', ', array_map( function ( $v ) use ( $db ) { return sql_literal( $db, $v ); }, $all ) ) . ')' );
+  return tl_call( 'ge', $db, $proc, $who, $args );
 }
 
 function ge_rev( $id = 11 )

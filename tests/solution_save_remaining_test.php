@@ -50,7 +50,7 @@ function s1_boot_other()
 function s1_other_save( $db, $guid, $pw, $key, $revision, $body )
 {
   $sets = multi( $db, 'CALL save_solution(' . implode( ', ', array_map( function ( $v ) use ( $db ) { return s1_literal( $db, $v ); },
-                 array( $guid, $pw, 1, $key, $revision, s1_json( $body ) ) ) ) . ')' );
+                 array( $guid, $pw, 1, $key, $revision, tl_json( $body ) ) ) ) . ')' );
   return $sets[0][0];
 }
 
@@ -83,7 +83,7 @@ function test_s1_t17_ids_and_credentials_from_another_instance_are_refused()
   assert_eq( 'NOT_FOUND', s1_save( $a, 'alice', uuid(), $revA, s1_body( 'edit', $gb, 2, array( 'notes' => 'x' ), array() ) )['outcome'], 'its solution GUID' );
   // Its person and password do not sign in here
   $p = multi( $a, 'CALL save_solution(' . implode( ', ', array_map( function ( $v ) use ( $a ) { return s1_literal( $a, $v ); },
-              array( $six, 'six-pw', 1, uuid(), null, s1_json( s1_create_body( uuid(), array( 'owner_id' => 6 ) ) ) ) ) ) . ')' );
+              array( $six, 'six-pw', 1, uuid(), null, tl_json( s1_create_body( uuid(), array( 'owner_id' => 6 ) ) ) ) ) ) . ')' );
   assert_eq( 'NOT_PERMITTED', $p[0][0]['outcome'], 'its person' );
   // A person ID that exists only there cannot own a solution here
   $o = s1_save( $a, 'alice', uuid(), null, s1_create_body( uuid(), array( 'owner_id' => 6 ) ) );

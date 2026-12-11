@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/save_lib.php';
 // Atomic deletes of a solution, a buffer and an analyte (delete_*_atomic, delete_atomic_capabilities) and the
 // legacy delete_solution fix. Run with: php tests/run.php da_
 //
@@ -28,15 +29,7 @@ function da_allowlist()
 
 function da_connect( $who = 'app', $name = null )
 {
-  if ( $who === 'root' )
-    $db = new mysqli( cfg( 'host' ), 'root', cfg( 'rootpw' ), $name ?: da_name(), cfg( 'port' ) );
-  else
-  {
-    list( $u, $p ) = da_logins()[ $who ];
-    $db = new mysqli( cfg( 'host' ), $u, $p, $name ?: da_name(), cfg( 'port' ) );
-  }
-  $db->set_charset( 'utf8mb4' );
-  return $db;
+  return tl_connect( 'da', $who, $name );
 }
 
 function da_people()
@@ -51,11 +44,7 @@ function da_people()
 
 function da_insert_people( $root )
 {
-  foreach ( da_people() as $who => $p )
-    $root->query( "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated,
-                                        userlevel, gmpReviewerRole, userNamePAM )
-                   VALUES ( {$p[2]}, '{$p[0]}', '$who', 'Test', '$who@example.org', MD5( '{$p[1]}' ), 1,
-                            {$p[3]}, 'NONE', '$who' )" );
+  tl_insert_people( 'da', $root );
 }
 
 function da_grant( $root, $name )
@@ -171,9 +160,7 @@ function da_seed()
 
 function da_call( $db, $proc, $who, $args = array() )
 {
-  $p   = da_people()[ $who ];
-  $all = array_merge( array( $p[0], $p[1] ), $args );
-  return multi( $db, "CALL $proc(" . implode( ', ', array_map( function ( $v ) use ( $db ) { return sql_literal( $db, $v ); }, $all ) ) . ')' );
+  return tl_call( 'da', $db, $proc, $who, $args );
 }
 
 function da_sql( $db, $entry, $who, $key, $revision, $id )
@@ -238,11 +225,7 @@ function da_state( $reader = null )
 
 function da_count( $sql )
 {
-  $reader = da_connect( 'reader' );
-  $reader->query( 'COMMIT' );
-  $n = q1( $reader, $sql );
-  $reader->close();
-  return (int) $n;
+  return tl_count( 'da', $sql, true );
 }
 
 // The revision the caller would read: the stored row version
@@ -253,10 +236,7 @@ function da_rev( $kind, $id )
 
 function da_obs( $where = '1' )
 {
-  $reader = da_connect( 'reader' );
-  $rows   = q( $reader, "SELECT * FROM da_obs WHERE $where ORDER BY seq" );
-  $reader->close();
-  return $rows;
+  return tl_obs( 'da', $where );
 }
 
 function da_arm( $tbl, $n, $action = 'signal', $sleep = 0, $db = null )
@@ -271,39 +251,6 @@ function da_disarm( $db = null )
   $f = da_connect( 'fixture', $db );
   $f->query( 'DELETE FROM da_fail' );
   $f->close();
-}
-
-function da_async( $db, $sql )
-{
-  $db->query( $sql, MYSQLI_ASYNC );
-}
-
-function da_reap( $db )
-{
-  $r    = $db->reap_async_query();
-  $rows = $r instanceof mysqli_result ? $r->fetch_all( MYSQLI_ASSOC ) : array();
-  if ( $r instanceof mysqli_result )
-    $r->free();
-  while ( $db->more_results() && $db->next_result() )
-  {
-    $x = $db->store_result();
-    if ( $x instanceof mysqli_result )
-      $x->free();
-  }
-  return $rows;
-}
-
-function da_error_code( callable $fn )
-{
-  try
-  {
-    $fn();
-  }
-  catch ( mysqli_sql_exception $e )
-  {
-    return $e->getCode();
-  }
-  return 0;
 }
 
 // Waits until some session of the test database is in the given state
@@ -338,16 +285,7 @@ function da_wait_lock( $secs = 10 )
 
 function da_without_claim_trigger( callable $fn )
 {
-  $root = da_connect( 'root' );
-  $root->query( 'DROP TRIGGER IF EXISTS da_ai_operationRecord' );
-  try
-  {
-    $fn();
-  }
-  finally
-  {
-    $root->query( "CREATE TRIGGER da_ai_operationRecord AFTER INSERT ON operationRecord FOR EACH ROW CALL da_hook( 'operationRecord', 'I' )" );
-  }
+  tl_without_claim_trigger( 'da', $fn );
 }
 
 // The state with the rows of one table that match $pred removed
@@ -703,9 +641,9 @@ function test_da_the_execute_only_account_deletes_and_cannot_write_directly()
   $before = da_state();
   foreach ( array( 'DELETE FROM buffer', 'DELETE FROM solution', 'DELETE FROM analyte', 'DELETE FROM spectrum', 'DELETE FROM extinctionProfile',
                    'DELETE FROM solutionBuffer', 'DELETE FROM operationRecord' ) as $stmt )
-    assert_eq( 1142, da_error_code( function () use ( $db, $stmt ) { $db->query( $stmt ); } ), "direct write refused: $stmt" );
-  assert_eq( 1370, da_error_code( function () use ( $db ) { da_call( $db, 'delete_atomic_core', 'alice', array( 'buffer', 1, uuid(), 1, 1 ) ); } ), 'the shared body is not callable' );
-  assert_eq( 1370, da_error_code( function () use ( $db ) { da_call( $db, 'delete_solution', 'alice', array( 2 ) ); } ), 'the legacy delete is not on the allowlist' );
+    assert_eq( 1142, tl_error_code( function () use ( $db, $stmt ) { $db->query( $stmt ); } ), "direct write refused: $stmt" );
+  assert_eq( 1370, tl_error_code( function () use ( $db ) { da_call( $db, 'delete_atomic_core', 'alice', array( 'buffer', 1, uuid(), 1, 1 ) ); } ), 'the shared body is not callable' );
+  assert_eq( 1370, tl_error_code( function () use ( $db ) { da_call( $db, 'delete_solution', 'alice', array( 2 ) ); } ), 'the legacy delete is not on the allowlist' );
   assert_eq( $before, da_state(), 'refused calls changed nothing' );
 }
 
@@ -768,7 +706,7 @@ function test_da_the_legacy_delete_solution_is_no_longer_half_done_after_a_failu
     $db     = da_connect( 'legacy' );
     $before = da_state();
     da_arm( $tbl, 1 );
-    $code = da_error_code( function () use ( $db ) { da_call( $db, 'delete_solution', 'alice', array( 2 ) ); } );
+    $code = tl_error_code( function () use ( $db ) { da_call( $db, 'delete_solution', 'alice', array( 2 ) ); } );
     assert_true( $code !== 0, "the failure at $tbl is reported" );
     assert_eq( $before, da_state(), "failure at $tbl: the solution, its buffer link and its analytes are all still there" );
     assert_eq( 0, (int) q1( $db, 'SELECT @@in_transaction' ), "failure at $tbl: no transaction left open" );
@@ -805,11 +743,11 @@ function da_race_link_added_during_delete( $useAtomic )
   $b = da_connect( 'fixture' );
   da_arm( 'solutionBuffer', 1, 'sleep', 3 );
   $rev = da_rev( 'solution', 2 );
-  da_async( $a, $useAtomic ? da_sql( $a, 'delete_solution_atomic', 'alice', uuid(), $rev, 2 )
+  tl_async( $a, $useAtomic ? da_sql( $a, 'delete_solution_atomic', 'alice', uuid(), $rev, 2 )
                            : "CALL delete_solution('" . da_people()['alice'][0] . "', 'analyst-pw', 2)" );
   assert_true( da_wait_state( 'User sleep' ) >= 1, 'the delete is asleep inside its first child delete' );
-  $err = da_error_code( function () use ( $b ) { $b->query( 'SET innodb_lock_wait_timeout = 20' ); $b->query( 'INSERT INTO experimentSolutionChannel ( experimentID, solutionID, channelID ) VALUES ( 2, 2, 1 )' ); } );
-  $row = da_reap( $a )[0];
+  $err = tl_error_code( function () use ( $b ) { $b->query( 'SET innodb_lock_wait_timeout = 20' ); $b->query( 'INSERT INTO experimentSolutionChannel ( experimentID, solutionID, channelID ) VALUES ( 2, 2, 1 )' ); } );
+  $row = tl_reap( $a )[0];
   da_disarm();
   return array( $row, $err );
 }
@@ -849,10 +787,10 @@ function test_da_a_legacy_delete_whose_row_is_deleted_meanwhile_answers_ok()
     foreach ( $case[1] as $sql )
       $b->query( $sql );
     $p = da_people()['alice'];
-    da_async( $a, "CALL $proc('{$p[0]}', '{$p[1]}', {$case[0]})" );
+    tl_async( $a, "CALL $proc('{$p[0]}', '{$p[1]}', {$case[0]})" );
     assert_true( da_wait_lock() >= 1, "$proc waits for the uncommitted delete" );
     $b->query( 'COMMIT' );
-    assert_eq( 0, (int) da_reap( $a )[0]['status'], "$proc: the row is already gone" );
+    assert_eq( 0, (int) tl_reap( $a )[0]['status'], "$proc: the row is already gone" );
   }
 }
 
@@ -865,11 +803,11 @@ function da_race_link_committed_before_delete( $useAtomic )
   $b->query( 'START TRANSACTION' );
   $b->query( 'INSERT INTO experimentSolutionChannel ( experimentID, solutionID, channelID ) VALUES ( 2, 2, 1 )' );
   $rev = da_rev( 'solution', 2 );
-  da_async( $a, $useAtomic ? da_sql( $a, 'delete_solution_atomic', 'alice', uuid(), $rev, 2 )
+  tl_async( $a, $useAtomic ? da_sql( $a, 'delete_solution_atomic', 'alice', uuid(), $rev, 2 )
                            : "CALL delete_solution('" . da_people()['alice'][0] . "', 'analyst-pw', 2)" );
   assert_true( da_wait_lock() >= 1, 'the delete waits for the uncommitted link' );
   $b->query( 'COMMIT' );
-  return da_reap( $a )[0];
+  return tl_reap( $a )[0];
 }
 
 function test_da_a_link_committed_during_a_solution_delete_makes_it_in_use()
@@ -917,7 +855,7 @@ function test_da_negative_control_the_original_delete_solution_silently_removes_
   $a = da_connect( 'root', $name );
   $b = da_connect( 'root', $name );
   // The original takes the caller from the session, so an administrator (who needs no ownership row) runs it
-  da_async( $a, "CALL delete_solution('" . da_people()['admin'][0] . "', 'admin-pw', 2)" );
+  tl_async( $a, "CALL delete_solution('" . da_people()['admin'][0] . "', 'admin-pw', 2)" );
   $deadline = microtime( true ) + 10;
   $asleep   = 0;
   while ( microtime( true ) < $deadline && $asleep < 1 )
@@ -927,7 +865,7 @@ function test_da_negative_control_the_original_delete_solution_silently_removes_
   }
   assert_true( $asleep >= 1, 'the original delete is asleep after its check' );
   $b->query( 'INSERT INTO experimentSolutionChannel ( experimentID, solutionID, channelID ) VALUES ( 2, 2, 1 )' );
-  da_reap( $a );
+  tl_reap( $a );
   $links = (int) q1( $root, 'SELECT COUNT(*) FROM experimentSolutionChannel WHERE solutionID = 2' );
   $sols  = (int) q1( $root, 'SELECT COUNT(*) FROM solution WHERE solutionID = 2' );
   $root->query( "DROP DATABASE `$name`" );
@@ -955,11 +893,11 @@ function test_da_a_solution_save_cannot_attach_a_buffer_that_is_being_deleted()
   $a   = da_connect();
   $b   = da_connect();
   da_arm( 'bufferLink', 1, 'sleep', 3 );
-  da_async( $a, da_sql( $a, 'delete_buffer_atomic', 'alice', uuid(), da_rev( 'buffer', 1 ), 1 ) );
+  tl_async( $a, da_sql( $a, 'delete_buffer_atomic', 'alice', uuid(), da_rev( 'buffer', 1 ), 1 ) );
   assert_true( da_wait_state( 'User sleep' ) >= 1, 'the delete is asleep inside its first write' );
-  da_async( $b, da_solution_save_sql( $b, $ids['B1'], uuid() ) );
-  $ra = da_reap( $a )[0];
-  $rb = da_reap( $b )[0];
+  tl_async( $b, da_solution_save_sql( $b, $ids['B1'], uuid() ) );
+  $ra = tl_reap( $a )[0];
+  $rb = tl_reap( $b )[0];
   da_disarm();
   assert_eq( 'DELETED', $ra['outcome'], 'the delete completes' );
   assert_eq( 'CONSTITUENT_NOT_FOUND', $rb['outcome'], 'the save finds the buffer gone' );
@@ -974,11 +912,11 @@ function test_da_a_buffer_attached_by_a_solution_save_in_progress_makes_the_dele
   $a   = da_connect();
   $b   = da_connect();
   da_arm( 'solution', 1, 'sleep', 3 );
-  da_async( $a, da_solution_save_sql( $a, $ids['B1'], uuid() ) );
+  tl_async( $a, da_solution_save_sql( $a, $ids['B1'], uuid() ) );
   assert_true( da_wait_state( 'User sleep' ) >= 1, 'the save is asleep inside its solution write' );
-  da_async( $b, da_sql( $b, 'delete_buffer_atomic', 'alice', uuid(), da_rev( 'buffer', 1 ), 1 ) );
-  $ra = da_reap( $a )[0];
-  $rb = da_reap( $b )[0];
+  tl_async( $b, da_sql( $b, 'delete_buffer_atomic', 'alice', uuid(), da_rev( 'buffer', 1 ), 1 ) );
+  $ra = tl_reap( $a )[0];
+  $rb = tl_reap( $b )[0];
   da_disarm();
   assert_eq( 'SAVED', $ra['outcome'], 'the save completes' );
   assert_eq( 'IN_USE', $rb['outcome'], 'the delete finds the buffer in use' );
@@ -995,10 +933,10 @@ function test_da_concurrent_identical_requests_delete_once()
         $a   = da_connect();
         $b   = da_connect();
         $sql = da_sql( $a, da_entry( $kind ), 'alice', $key = uuid(), da_rev( $kind, $id ), $id );
-        da_async( $a, $sql );
-        da_async( $b, $sql );
-        $ra = da_reap( $a )[0];
-        $rb = da_reap( $b )[0];
+        tl_async( $a, $sql );
+        tl_async( $b, $sql );
+        $ra = tl_reap( $a )[0];
+        $rb = tl_reap( $b )[0];
         $o  = array( $ra['outcome'], $rb['outcome'] );
         sort( $o );
         assert_eq( array( 'DELETED', 'REPLAYED' ), $o, "$kind round $round outcomes" );
@@ -1017,9 +955,9 @@ function test_da_two_deletes_of_the_same_record_with_different_keys_delete_once(
       $a   = da_connect();
       $b   = da_connect();
       $rev = da_rev( $kind, $id );
-      da_async( $a, da_sql( $a, da_entry( $kind ), 'alice', uuid(), $rev, $id ) );
-      da_async( $b, da_sql( $b, da_entry( $kind ), 'alice', uuid(), $rev, $id ) );
-      $o = array( da_reap( $a )[0]['outcome'], da_reap( $b )[0]['outcome'] );
+      tl_async( $a, da_sql( $a, da_entry( $kind ), 'alice', uuid(), $rev, $id ) );
+      tl_async( $b, da_sql( $b, da_entry( $kind ), 'alice', uuid(), $rev, $id ) );
+      $o = array( tl_reap( $a )[0]['outcome'], tl_reap( $b )[0]['outcome'] );
       sort( $o );
       assert_eq( 'DELETED', $o[0], "$kind: one deletes" );
       assert_true( in_array( $o[1], array( 'NOT_FOUND', 'NOT_PERMITTED' ), true ), "$kind: the other finds it gone ({$o[1]})" );
@@ -1041,11 +979,11 @@ function test_da_a_delete_racing_a_solution_edit_from_one_revision_has_one_winne
       $edit = array( 'intent' => 'edit', 'solution_guid' => $ids['S2'], 'owner_id' => 2,
                      'fields' => (object) array( 'notes' => "edited $round" ), 'constituents' => (object) array() );
       $p    = da_people()['alice'];
-      da_async( $a, da_sql( $a, 'delete_solution_atomic', 'alice', uuid(), $rev, 2 ) );
-      da_async( $b, 'CALL save_solution(' . implode( ', ', array( sql_literal( $b, $p[0] ), sql_literal( $b, $p[1] ), 1, sql_literal( $b, uuid() ), $rev,
+      tl_async( $a, da_sql( $a, 'delete_solution_atomic', 'alice', uuid(), $rev, 2 ) );
+      tl_async( $b, 'CALL save_solution(' . implode( ', ', array( sql_literal( $b, $p[0] ), sql_literal( $b, $p[1] ), 1, sql_literal( $b, uuid() ), $rev,
                                                                   sql_literal( $b, json_encode( $edit ) ) ) ) . ')' );
-      $ra = da_reap( $a )[0]['outcome'];
-      $rb = da_reap( $b )[0]['outcome'];
+      $ra = tl_reap( $a )[0]['outcome'];
+      $rb = tl_reap( $b )[0]['outcome'];
       $ok = ( $ra === 'DELETED' && $rb === 'NOT_FOUND' ) || ( $ra === 'STALE_REVISION' && $rb === 'SAVED' );
       assert_true( $ok, "round $round: one winner ($ra, $rb)" );
       assert_eq( $ra === 'DELETED' ? 0 : 1, da_count( 'SELECT COUNT(*) FROM solution WHERE solutionID = 2' ), "round $round: the stored state is the winner's" );
@@ -1070,10 +1008,10 @@ function test_da_deletes_of_a_solution_and_its_constituents_do_not_deadlock()
       $a = da_connect();
       $b = da_connect();
       $c = da_connect();
-      da_async( $a, da_sql( $a, 'delete_solution_atomic', 'alice', uuid(), da_rev( 'solution', 2 ), 2 ) );
-      da_async( $b, da_sql( $b, 'delete_buffer_atomic', 'alice', uuid(), da_rev( 'buffer', 1 ), 1 ) );
-      da_async( $c, da_sql( $c, 'delete_analyte_atomic', 'alice', uuid(), da_rev( 'analyte', 2 ), 2 ) );
-      $o = array( da_reap( $a )[0]['outcome'], da_reap( $b )[0]['outcome'], da_reap( $c )[0]['outcome'] );
+      tl_async( $a, da_sql( $a, 'delete_solution_atomic', 'alice', uuid(), da_rev( 'solution', 2 ), 2 ) );
+      tl_async( $b, da_sql( $b, 'delete_buffer_atomic', 'alice', uuid(), da_rev( 'buffer', 1 ), 1 ) );
+      tl_async( $c, da_sql( $c, 'delete_analyte_atomic', 'alice', uuid(), da_rev( 'analyte', 2 ), 2 ) );
+      $o = array( tl_reap( $a )[0]['outcome'], tl_reap( $b )[0]['outcome'], tl_reap( $c )[0]['outcome'] );
       foreach ( $o as $x )
         assert_true( in_array( $x, array( 'DELETED', 'IN_USE' ), true ), "round $round: only DELETED or IN_USE ($x)" );
       assert_eq( 'DELETED', $o[0], "round $round: the solution delete wins or waits but completes" );

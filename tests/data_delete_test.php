@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/save_lib.php';
 // Atomic deletes of experiment data: delete_experiment, clear_data_for_experiment, delete_rawData, delete_editedData,
 // delete_rawData_record, delete_editedData_checked, data_delete_capabilities.
 // Run with: php tests/run.php test_dd_
