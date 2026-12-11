@@ -78,7 +78,7 @@ BEGIN
   SET @CLAIM_BAD_STAGE   = 560;  -- unknown claim stage or action
   SET @STATUS_CHANGED    = 561;  -- the run is not at the status the caller expected
   SET @REPORT_LINKED_ELSEWHERE = 562;  -- a report the profile names is linked to another profile
-  SET @LAB_IN_USE        = 564;  -- the lab still has instruments, rotors or experiments
+  SET @LAB_IN_USE        = 566;  -- the lab still has instruments, rotors or experiments
  
   -- Some user levels
   SET @US3_USER       = 0;
