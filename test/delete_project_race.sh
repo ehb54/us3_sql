@@ -12,9 +12,11 @@
 #                 key (1452), and the experiment stays unlinked
 #
 # and, as a baseline, a project that is already linked (556, nothing deleted)
-# and an empty project (0, project and owner deleted).  Last, a delete that
-# times out waiting for the project must not leave its transaction open on
-# the connection.
+# and an empty project (0, project and owner deleted).  A delete that times
+# out waiting for the project must not leave its transaction open on the
+# connection.  Last, a delete called inside the caller's own transaction
+# (START TRANSACTION, or autocommit off) must refuse (-1) and leave that
+# transaction for the caller to roll back.
 #
 # usage: test/delete_project_race.sh <database> <mysql client options>
 #   e.g. test/delete_project_race.sh us3_race_test -h127.0.0.1 -uroot -psecret
@@ -27,7 +29,7 @@
 set -u
 
 if [ $# -lt 1 ]; then
-   sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'
+   sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'
    exit 2
 fi
 
@@ -38,6 +40,9 @@ ROOT=$( cd "$( dirname "$0" )/.." && pwd )
 TMP=$( mktemp -d )
 HOLD_FD_OPEN=0
 FAILED=0
+# Set only once this run has created the database, so cleanup never drops
+# one it did not create, whatever the environment holds
+CREATED_DB=0
 
 GUID=11111111-1111-1111-1111-111111111111
 PROJECT=2
@@ -53,7 +58,7 @@ cleanup()
    [ $HOLD_FD_OPEN = 1 ] && exec 3>&-
    kill $( jobs -p ) 2> /dev/null
    wait 2> /dev/null
-   if [ "${KEEP_DB:-0}" != 1 ] && [ "${CREATED_DB:-0}" = 1 ]; then
+   if [ "${KEEP_DB:-0}" != 1 ] && [ $CREATED_DB = 1 ]; then
       "${MYSQL[@]}" -e "DROP DATABASE \`$DB\`"
    fi
    rm -rf "$TMP"
@@ -221,6 +226,26 @@ hold_end
 check "delete" "$( sed -n 's/^ERROR \([0-9]*\).*/\1/p' "$TMP/error.out" )" 1205
 check "transaction left open" "$( sed -n 's/^open transactions //p' "$TMP/error.out" )" 0
 check "project owner link" "$( state )" "1 1 NULL"
+
+# An empty project, so a delete that ran would remove it
+for begin in "START TRANSACTION" "SET autocommit = 0"; do
+   echo "caller's transaction ($begin): the caller edits the project, then deletes it"
+   reset_rows NULL
+   "${MYSQL[@]}" --force -N -B "$DB" > "$TMP/caller.out" 2>&1 <<SQL
+$begin;
+UPDATE project SET description = 'edited' WHERE projectID = $PROJECT;
+CALL validate_user( '$GUID', '', 'pw' );
+CALL delete_project( '$GUID', 'pw', $PROJECT );
+SELECT CONCAT( 'last error ', @US3_LAST_ERROR );
+ROLLBACK;
+SQL
+   check "delete status" "$( grep -x -- '-\{0,1\}[0-9]\{1,\}' "$TMP/caller.out" | tail -n 1 )" -1
+   check "last error" "$( sed -n 's/^last error //p' "$TMP/caller.out" )" \
+         "MySQL: delete_project cannot run inside an open transaction"
+   check "description after the caller's rollback" \
+         "$( q "SELECT description FROM project WHERE projectID = $PROJECT" )" "race test project"
+   check "project owner link" "$( state )" "1 1 NULL"
+done
 
 if [ $FAILED = 0 ]; then
    echo "PASS"

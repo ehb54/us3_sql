@@ -596,7 +596,9 @@ END$$
 --  the project would set projectID to NULL in all of those experiments.
 --  The check and the deletes are one transaction that holds the project
 --  row, so an experiment save that links to the project either finishes
---  first and is counted, or waits and then fails on the foreign key
+--  first and is counted, or waits and then fails on the foreign key.
+--  Refuses to run inside a transaction the caller has open, since its own
+--  START TRANSACTION would commit the caller's pending work
 DROP PROCEDURE IF EXISTS delete_project$$
 CREATE PROCEDURE delete_project ( p_personGUID  CHAR(36),
                                   p_password    VARCHAR(80),
@@ -607,55 +609,62 @@ BEGIN
   DECLARE count_projects INT;
   DECLARE count_linked   INT;
 
-  -- An error must not leave the transaction open, holding its locks
-  DECLARE EXIT HANDLER FOR SQLEXCEPTION
-  BEGIN
-    ROLLBACK;
-    RESIGNAL;
-  END;
-
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_project_permission( p_personGUID, p_password, p_projectID ) = @OK ) THEN
+  IF ( @@in_transaction = 1 ) THEN
+    SET @US3_LAST_ERRNO = @ERROR;
+    SET @US3_LAST_ERROR = 'MySQL: delete_project cannot run inside an open transaction';
 
-    START TRANSACTION;
+  ELSEIF ( verify_project_permission( p_personGUID, p_password, p_projectID ) = @OK ) THEN
 
-    -- Lock the project row first. Linking an experiment to the project
-    --  reads this row for the foreign key, so a save already in progress
-    --  commits before the lock is granted, and a later save waits for this
-    --  transaction to end
-    SELECT COUNT(*) INTO count_projects
-    FROM project
-    WHERE projectID = p_projectID
-    FOR UPDATE;
+    BEGIN
+      -- An error must not leave this transaction open, holding its locks
+      DECLARE EXIT HANDLER FOR SQLEXCEPTION
+      BEGIN
+        ROLLBACK;
+        RESIGNAL;
+      END;
 
-    -- A locking read, so the count includes a link committed while this
-    --  call waited for the project row
-    SELECT COUNT(*) INTO count_linked
-    FROM experiment
-    WHERE projectID = p_projectID
-    LOCK IN SHARE MODE;
+      START TRANSACTION;
 
-    IF ( count_linked = 0 ) THEN
+      -- Lock the project row first. Linking an experiment to the project
+      --  reads this row for the foreign key, so a save already in progress
+      --  commits before the lock is granted, and a later save waits for
+      --  this transaction to end
+      SELECT COUNT(*) INTO count_projects
+      FROM project
+      WHERE projectID = p_projectID
+      FOR UPDATE;
 
-      DELETE FROM projectPerson
-      WHERE projectID = p_projectID;
+      -- A locking read, so the count includes a link committed while this
+      --  call waited for the project row
+      SELECT COUNT(*) INTO count_linked
+      FROM experiment
+      WHERE projectID = p_projectID
+      LOCK IN SHARE MODE;
 
-      DELETE FROM project
-      WHERE projectID = p_projectID;
+      IF ( count_linked = 0 ) THEN
 
-      COMMIT;
+        DELETE FROM projectPerson
+        WHERE projectID = p_projectID;
 
-    ELSE
-      ROLLBACK;
+        DELETE FROM project
+        WHERE projectID = p_projectID;
 
-      SET @US3_LAST_ERRNO = @PROJECT_IN_USE;
-      SET @US3_LAST_ERROR = CONCAT( 'The project is in use by ', count_linked,
-                                    ' experiment(s)' );
+        COMMIT;
 
-    END IF;
+      ELSE
+        ROLLBACK;
+
+        SET @US3_LAST_ERRNO = @PROJECT_IN_USE;
+        SET @US3_LAST_ERROR = CONCAT( 'The project is in use by ', count_linked,
+                                      ' experiment(s)' );
+
+      END IF;
+
+    END;
 
   END IF;
 
