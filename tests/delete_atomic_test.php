@@ -808,6 +808,32 @@ function test_da_a_link_added_while_the_legacy_delete_solution_runs_is_refused_n
   assert_eq( 0, da_count( 'SELECT COUNT(*) FROM experimentSolutionChannel WHERE solutionID = 2' ), 'no link to the deleted solution' );
 }
 
+// A legacy delete that finds its row gone after the permission check answers OK, as the base procedure did
+function test_da_a_legacy_delete_whose_row_is_deleted_meanwhile_answers_ok()
+{
+  $cases = array(
+    'delete_solution' => array( 2, array( 'DELETE FROM solutionBuffer WHERE solutionID = 2', 'DELETE FROM solutionAnalyte WHERE solutionID = 2',
+                                          'DELETE FROM solutionPerson WHERE solutionID = 2', 'DELETE FROM solution WHERE solutionID = 2' ) ),
+    'delete_buffer'   => array( 1, array( 'DELETE FROM bufferLink WHERE bufferID = 1', 'DELETE FROM bufferPerson WHERE bufferID = 1',
+                                          'DELETE FROM buffer WHERE bufferID = 1' ) ),
+    'delete_analyte'  => array( 2, array( 'DELETE FROM analytePerson WHERE analyteID = 2', 'DELETE FROM analyte WHERE analyteID = 2' ) ),
+  );
+  foreach ( $cases as $proc => $case )
+  {
+    da_seed();
+    $a = da_connect( 'legacy' );
+    $b = da_connect( 'fixture' );
+    $b->query( 'START TRANSACTION' );
+    foreach ( $case[1] as $sql )
+      $b->query( $sql );
+    $p = da_people()['alice'];
+    da_async( $a, "CALL $proc('{$p[0]}', '{$p[1]}', {$case[0]})" );
+    assert_true( da_wait_lock() >= 1, "$proc waits for the uncommitted delete" );
+    $b->query( 'COMMIT' );
+    assert_eq( 0, (int) da_reap( $a )[0]['status'], "$proc: the row is already gone" );
+  }
+}
+
 // The other order: the link is added first and not yet committed; the delete waits for it and then refuses
 function da_race_link_committed_before_delete( $useAtomic )
 {

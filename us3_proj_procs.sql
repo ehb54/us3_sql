@@ -642,11 +642,7 @@ BEGIN
     WHERE projectID = p_projectID
     FOR UPDATE;
 
-    IF ( l_present = 0 ) THEN
-      SET @US3_LAST_ERRNO = @NO_PROJECT;
-      SET @US3_LAST_ERROR = 'MySQL: the specified project does not exist';
-
-    ELSEIF ( count_linked = 0 ) THEN
+    IF ( count_linked = 0 ) THEN
 
       DELETE FROM projectPerson
       WHERE projectID = p_projectID;

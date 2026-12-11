@@ -451,11 +451,7 @@ BEGIN
     WHERE analyteID = p_analyteID
     FOR UPDATE;
 
-    IF ( l_present = 0 ) THEN
-      SET @US3_LAST_ERRNO = @NO_ANALYTE;
-      SET @US3_LAST_ERROR = 'MySQL: the specified analyte does not exist';
-
-    ELSEIF ( count_analytes = 0 ) THEN
+    IF ( count_analytes = 0 ) THEN
     
       DELETE FROM analytePerson
       WHERE analyteID = p_analyteID;

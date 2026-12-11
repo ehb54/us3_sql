@@ -464,11 +464,7 @@ BEGIN
     WHERE bufferID = p_bufferID
     FOR UPDATE;
 
-    IF ( l_present = 0 ) THEN
-      SET @US3_LAST_ERRNO = @NO_BUFFER;
-      SET @US3_LAST_ERROR = 'MySQL: the specified buffer does not exist';
-
-    ELSEIF ( count_buffers = 0 ) THEN
+    IF ( count_buffers = 0 ) THEN
 
       DELETE FROM bufferLink
       WHERE bufferID = p_bufferID;

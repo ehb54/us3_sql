@@ -567,11 +567,7 @@ BEGIN
     WHERE solution1 = l_desc OR solution2 = l_desc
     LOCK IN SHARE MODE;
 
-    IF ( l_present = 0 ) THEN
-      SET @US3_LAST_ERRNO = @NO_SOLUTION;
-      SET @US3_LAST_ERROR = 'MySQL: the specified solution does not exist';
-
-    ELSEIF ( ( count_solutions = 0 ) && ( count_protosols = 0 ) ) THEN
+    IF ( ( count_solutions = 0 ) && ( count_protosols = 0 ) ) THEN
     
       -- Make sure records match if they have related tables or not
       -- Have to do it in a couple of stages because of the constraints

@@ -604,6 +604,29 @@ function test_ps_delete_refuses_a_project_that_experiments_reference()
   assert_eq( 1, ps_count( 'SELECT COUNT(*) FROM project' ), 'only P3 remains' );
 }
 
+// A delete that finds the project gone after the permission check answers OK, as the base procedure did
+function test_ps_a_delete_whose_project_is_deleted_meanwhile_answers_ok()
+{
+  ps_seed();
+  $a = ps_connect();
+  $b = ps_connect( 'fixture' );
+  $b->query( 'START TRANSACTION' );
+  $b->query( 'DELETE FROM projectPerson WHERE projectID = 1' );
+  $b->query( 'DELETE FROM project WHERE projectID = 1' );
+  $p = ps_people()['alice'];
+  ps_async( $a, "CALL delete_project('{$p[0]}', '{$p[1]}', 1)" );
+  $root = connect( 'root' );
+  for ( $i = 0, $n = 0; $i < 100 && $n < 1; $i++ )
+  {
+    usleep( 100000 );
+    $n = (int) q1( $root, 'SELECT COUNT(*) FROM information_schema.INNODB_LOCK_WAITS' );
+  }
+  $root->close();
+  assert_true( $n >= 1, 'the delete waits for the uncommitted delete' );
+  $b->query( 'COMMIT' );
+  assert_eq( 0, (int) ps_reap( $a )[0]['status'], 'the project is already gone' );
+}
+
 function test_ps_delete_and_save_do_not_deadlock_and_leave_one_consistent_result()
 {
   ps_without_claim_trigger( function () {
