@@ -39,7 +39,7 @@ function changed_routines()
     'investigator_save_core', 'save_investigator', 'save_investigator_in_import', 'get_investigator',
     'investigator_save_capabilities', 'verify_person_edit_permission', 'new_person',
     // Replace of a run's data inside the importer's transaction
-    'replace_run_data_in_import', 'import_run_capabilities',
+    'replace_run_data_in_import', 'import_run_capabilities', 'get_run_revision',
     // Schema fixes
     'release_run_reservations', 'new_experiment', 'update_experiment', 'delete_experiment', 'clear_data_for_experiment',
     'new_aprofile', 'create_buffer_component', 'update_autoflow_report_at_import_for_run', 'get_report_info_by_id_for_run',

@@ -6,6 +6,7 @@
 --                                links of one run so the importer can write the new ones in the same
 --                                transaction; it never commits
 --   import_run_capabilities      supported operation and version pairs
+--   get_run_revision             the stored revision of one run
 -- Run as us3admin, after us3_exp_procs.sql, us3_expdata_procs.sql and us3_report_procs.sql
 --
 -- Its deletes cover the same tables as the rawset level of expdel_core in us3_data_delete_procs.sql, plus the cell and solution links.
@@ -205,6 +206,38 @@ BEGIN
     SELECT 'OK' AS outcome, 'replace_run_data_in_import' AS operation, 1 AS contract_version;
   ELSE
     SELECT 'NOT_PERMITTED' AS outcome, NULL AS operation, NULL AS contract_version;
+  END IF;
+END$$
+
+-- The stored revision of one run, for the caller to pass as p_expected_revision. Same access as the run's raw data delete.
+DROP PROCEDURE IF EXISTS get_run_revision$$
+CREATE PROCEDURE get_run_revision( p_person_guid   CHAR(36),
+                                   p_credential    VARCHAR(80),
+                                   p_experiment_id INT )
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_prev_coord INT;
+  DECLARE l_status     INT;
+  DECLARE l_verified   INT;
+
+  CALL config();
+  SET l_prev_coord = @US3_COORDINATED;
+  SET @US3_COORDINATED = 1;
+  SET l_verified = verify_user( p_person_guid, p_credential );
+  IF ( l_verified = @OK ) THEN
+    SET l_status = verify_experiment_permission( p_person_guid, p_credential, p_experiment_id );
+  END IF;
+  SET @US3_COORDINATED = l_prev_coord;
+
+  IF ( l_verified <> @OK ) THEN
+    SELECT 'NOT_PERMITTED' AS outcome, NULL AS revision;
+  ELSEIF ( l_status = @NO_EXPERIMENT ) THEN
+    SELECT 'NOT_FOUND' AS outcome, NULL AS revision;
+  ELSEIF ( l_status <> @OK ) THEN
+    SELECT 'NOT_PERMITTED' AS outcome, NULL AS revision;
+  ELSE
+    SELECT 'OK' AS outcome, rowVersion AS revision FROM experiment WHERE experimentID = p_experiment_id;
   END IF;
 END$$
 

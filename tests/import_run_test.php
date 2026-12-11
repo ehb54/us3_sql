@@ -21,7 +21,7 @@ function ir_logins()
 
 function ir_allowlist()
 {
-  return array( 'validate_user', 'import_run_capabilities', 'replace_run_data_in_import', 'new_rawData',
+  return array( 'validate_user', 'import_run_capabilities', 'replace_run_data_in_import', 'get_run_revision', 'new_rawData',
                 'upload_aucData', 'new_cell_experiment', 'new_experiment_solution' );
 }
 
@@ -379,6 +379,47 @@ function test_ir_a_stale_revision_is_refused_and_a_current_one_is_accepted()
   $row = ir_replace( $db, 'alice', 10, $rev );
   assert_eq( 'REPLACED', $row['outcome'], 'the current revision' );
   assert_true( (int) $row['revision'] >= $rev, 'a revision is returned' );
+  $db->query( 'ROLLBACK' );
+}
+
+function ir_run_revision( $db, $who, $exp )
+{
+  return ir_call( $db, 'get_run_revision', $who, array( $exp ) )[0][0];
+}
+
+function test_ir_get_run_revision_follows_the_experiment_permission()
+{
+  ir_seed();
+  $db  = ir_connect();
+  $r   = ir_connect( 'reader' );
+  $rev = (int) q1( $r, 'SELECT rowVersion FROM experiment WHERE experimentID = 10' );
+  $row = ir_run_revision( $db, 'alice', 10 );
+  assert_eq( 'OK', $row['outcome'], 'the owner' );
+  assert_eq( $rev, (int) $row['revision'], 'the stored revision' );
+  assert_eq( 'OK', ir_run_revision( $db, 'admin', 12 )['outcome'], 'an administrator reads any run' );
+  assert_eq( 'NOT_PERMITTED', ir_run_revision( $db, 'carol', 10 )['outcome'], 'another analyst' );
+  assert_eq( 'NOT_FOUND', ir_run_revision( $db, 'alice', 999 )['outcome'], 'no such run' );
+  $p   = ir_people()['alice'];
+  $bad = multi( $db, 'CALL get_run_revision( ' . sql_literal( $db, $p[0] ) . ", 'wrong', 10 )" )[0][0];
+  assert_eq( 'NOT_PERMITTED', $bad['outcome'], 'bad password' );
+  assert_true( $bad['revision'] === null, 'no revision for a refusal' );
+}
+
+function test_ir_the_revision_read_round_trips_through_replace()
+{
+  ir_seed();
+  $db  = ir_connect();
+  $f   = ir_connect( 'fixture' );
+  $rev = (int) ir_run_revision( $db, 'alice', 10 )['revision'];
+  $f->query( "UPDATE experiment SET comment = 'changed' WHERE experimentID = 10" );
+  $new = (int) ir_run_revision( $db, 'alice', 10 )['revision'];
+  assert_true( $new > $rev, 'a change moves the revision' );
+
+  $db->query( 'START TRANSACTION' );
+  assert_eq( 'STALE_REVISION', ir_replace( $db, 'alice', 10, $rev )['outcome'], 'the revision read before the change is stale' );
+  $db->query( 'ROLLBACK' );
+  $db->query( 'START TRANSACTION' );
+  assert_eq( 'REPLACED', ir_replace( $db, 'alice', 10, $new )['outcome'], 'the revision read now is accepted' );
   $db->query( 'ROLLBACK' );
 }
 
