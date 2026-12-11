@@ -898,6 +898,40 @@ function test_da_a_solution_save_cannot_attach_a_buffer_that_is_being_deleted()
   assert_eq( 0, da_count( 'SELECT COUNT(*) FROM solutionBuffer WHERE bufferID = 1' ), 'no solution names the deleted buffer' );
 }
 
+// Saves racing a buffer delete without a pause: a save either wins and the delete is refused, or finds the buffer gone
+function test_da_solution_saves_racing_a_buffer_delete_never_report_a_write_failure()
+{
+  da_boot();
+  da_without_claim_trigger( function () {
+    for ( $round = 0; $round < 10; $round++ )
+    {
+      da_seed();
+      $ids = da_ids();
+      $d = da_connect();
+      tl_async( $d, da_sql( $d, 'delete_buffer_atomic', 'alice', uuid(), da_rev( 'buffer', 1 ), 1 ) );
+      // The saves start while the delete runs, so some read the buffer just as the delete commits
+      $saves = array();
+      for ( $i = 0; $i < 8; $i++ )
+      {
+        usleep( 300 );
+        $saves[ $i ] = da_connect();
+        tl_async( $saves[ $i ], da_solution_save_sql( $saves[ $i ], $ids['B1'], uuid() ) );
+      }
+      $out = array();
+      foreach ( $saves as $db )
+        $out[] = tl_reap( $db )[0]['outcome'];
+      $rd = tl_reap( $d )[0]['outcome'];
+      foreach ( $out as $o )
+        assert_true( in_array( $o, array( 'SAVED', 'CONSTITUENT_NOT_FOUND' ), true ), "round $round: a save reports $o" );
+      if ( $rd === 'DELETED' )
+        assert_eq( array( 0, 0 ), array( count( array_diff( $out, array( 'CONSTITUENT_NOT_FOUND' ) ) ),
+                                         da_count( 'SELECT COUNT(*) FROM solutionBuffer WHERE bufferID = 1' ) ), "round $round: no save or link names the deleted buffer" );
+      else
+        assert_eq( 'IN_USE', $rd, "round $round: a refused delete is IN_USE" );
+    }
+  } );
+}
+
 // The save commits first: the delete then finds the buffer in use
 function test_da_a_buffer_attached_by_a_solution_save_in_progress_makes_the_delete_refuse()
 {

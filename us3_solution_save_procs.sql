@@ -469,13 +469,13 @@ main: BEGIN
     SET @s1_stage = 'resolve';
     resolve: BEGIN
       IF ( l_buffer_guid IS NOT NULL ) THEN
-        SELECT COUNT(*) INTO l_count FROM buffer WHERE bufferGUID = l_buffer_guid;
+        -- One statement: a buffer deleted between a count and a second read would leave l_buffer_id NULL
+        SELECT COUNT(*), MIN( bufferID ) INTO l_count, l_buffer_id FROM buffer WHERE bufferGUID = l_buffer_guid;
         IF ( l_count <> 1 ) THEN
           SET l_pending = 'CONSTITUENT_NOT_FOUND';
           SET l_pending_msg = 'the buffer does not exist';
           LEAVE resolve;
         END IF;
-        SELECT bufferID INTO l_buffer_id FROM buffer WHERE bufferGUID = l_buffer_guid;
       END IF;
 
       UPDATE s1_up u SET u.analyte_id = ( SELECT MIN( a.analyteID ) FROM analyte a WHERE a.analyteGUID = u.guid );
