@@ -54,6 +54,26 @@ function person( $name )
   return $people[ $name ];
 }
 
+function acct_guid( $id )
+{
+  return sprintf( '00000000-0000-4000-8000-%012d', $id );
+}
+
+function acct_pw( $id )
+{
+  return "pw-$id";
+}
+
+// Inserts an active account at the given level on a root connection, with the fixture GUID and password
+function make_person( $db, $id, $level, $email = null )
+{
+  $email = $email === null ? "u$id@example.org" : $email;
+  $db->query( "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, account_enabled,
+                                    userlevel, userNamePAM, phone )
+               VALUES ( $id, '" . acct_guid( $id ) . "', 'F$id', 'L$id', '$email', MD5( '" . acct_pw( $id ) . "' ), 1, 1,
+                        $level, 'u$id', '555' )" );
+}
+
 function connect( $login = 'secure' )
 {
   if ( $login === 'root' )

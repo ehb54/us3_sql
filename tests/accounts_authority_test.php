@@ -8,16 +8,6 @@ function acct_levels()
   return array( 101 => 0, 102 => 1, 103 => 2, 104 => 3, 105 => 4, 106 => 5, 107 => 9, 108 => 0 );
 }
 
-function acct_guid( $id )
-{
-  return sprintf( '00000000-0000-4000-8000-%012d', $id );
-}
-
-function acct_pw( $id )
-{
-  return "pw-$id";
-}
-
 // Recreates the fixture accounts, written without a declared actor (provisioning path)
 function acct_fixture()
 {
@@ -26,10 +16,7 @@ function acct_fixture()
   $root->query( 'DELETE FROM people WHERE personID >= 101' );
   $root->query( 'DELETE FROM people_audit WHERE personID >= 101' );
   foreach ( acct_levels() as $id => $level )
-    $root->query( "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated,
-                                        account_enabled, userlevel, userNamePAM, phone )
-                   VALUES ( $id, '" . acct_guid( $id ) . "', 'F$id', 'L$id', 'u$id@example.org',
-                            MD5( '" . acct_pw( $id ) . "' ), 1, 1, $level, 'u$id', '555' )" );
+    make_person( $root, $id, $level );
   $root->query( 'DELETE FROM people_audit WHERE personID >= 101' );
   $root->close();
 }
@@ -329,9 +316,7 @@ function test_upgrading_from_the_previous_procedures_preserves_assignments()
   $root->select_db( $name );
   $levels = acct_levels() + array( 109 => -1, 110 => 127 );
   foreach ( $levels as $id => $level )
-    $root->query( "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, account_enabled,
-                                        userlevel, userNamePAM )
-                   VALUES ( $id, '" . acct_guid( $id ) . "', 'F$id', 'L$id', 'u$id@example.org', MD5( 'x' ), 1, 1, $level, 'u$id' )" );
+    make_person( $root, $id, $level );
   $before = q( $root, 'SELECT personID, userlevel, activated, account_enabled, password FROM people ORDER BY personID' );
   $root->close();
 

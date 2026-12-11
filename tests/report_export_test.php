@@ -25,10 +25,7 @@ function s5_fixture()
     $root->query( "DELETE FROM $t" );
   $root->query( 'DELETE FROM people WHERE personID IN ( 109, 110 )' );
   foreach ( array( 109, 110 ) as $id )
-    $root->query( "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, account_enabled,
-                                        userlevel, userNamePAM, phone )
-                   VALUES ( $id, '" . acct_guid( $id ) . "', 'F$id', 'L$id', 'u$id@example.org',
-                            MD5( '" . acct_pw( $id ) . "' ), 1, 1, 2, 'u$id', '555' )" );
+    make_person( $root, $id, 2 );
   $root->query( "INSERT INTO report ( reportID, reportGUID, experimentID, runID, title ) VALUES
                  ( 9701, '" . uuid() . "', 9401, 'run9401', 't1' ), ( 9702, '" . uuid() . "', 9402, 'run9402', 't2' )" );
   $root->query( 'INSERT INTO reportPerson ( reportID, personID ) VALUES ( 9701, 103 ), ( 9702, 110 )' );
@@ -162,9 +159,7 @@ function s5_old_database()
   $root = connect( 'root' );
   $root->select_db( $name );
   $root->query( 'SET FOREIGN_KEY_CHECKS = 0' );
-  $root->query( "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, account_enabled,
-                                      userlevel, userNamePAM, phone )
-                 VALUES ( 103, '" . acct_guid( 103 ) . "', 'F', 'L', 'u@example.org', MD5( '" . acct_pw( 103 ) . "' ), 1, 1, 2, 'u103', '555' )" );
+  make_person( $root, 103, 2, 'u@example.org' );
   $root->query( "INSERT INTO experiment ( experimentID, runID, instrumentID, operatorID, dateBegin ) VALUES ( 9401, 'run9401', 9501, 103, CURDATE() )" );
   $root->query( "INSERT INTO report ( reportID, reportGUID, experimentID, runID, title ) VALUES ( 9701, '" . uuid() . "', 9401, 'run9401', 't' )" );
   $root->query( 'INSERT INTO reportPerson ( reportID, personID ) VALUES ( 9701, 103 )' );

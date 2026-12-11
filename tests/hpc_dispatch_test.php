@@ -13,10 +13,7 @@ function s3_fixture()
     $root->query( "DELETE FROM $t" );
   $root->query( 'DELETE FROM people WHERE personID IN ( 109, 110, 111 )' );
   foreach ( array( 109 => '3@example.org', 110 => 'u110@example.org', 111 => 'u111@example.org' ) as $id => $email )
-    $root->query( "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, account_enabled,
-                                        userlevel, userNamePAM, phone )
-                   VALUES ( $id, '" . acct_guid( $id ) . "', 'F$id', 'L$id', '$email', MD5( '" . acct_pw( $id ) . "' ),
-                            1, 1, 2, 'u$id', '555' )" );
+    make_person( $root, $id, 2, $email );
   // 9001: submitted by 103 for investigator 110, waiting in the dispatcher (8001); 9002: 111's own
   foreach ( array( array( 9001, 103, 110, 8001 ), array( 9002, 111, 111, 8002 ) ) as $r )
   {
