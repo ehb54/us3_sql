@@ -5913,7 +5913,11 @@ BEGIN
   SET @US3_LAST_ERROR = '';
   SET @LAST_INSERT_ID = 0;
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( verify_user( p_personGUID, p_password ) = @OK AND gmp_esign_may_archive( p_ID ) = 0 ) THEN
+    SET @US3_LAST_ERRNO = @NOTPERMITTED;
+    SET @US3_LAST_ERROR = 'MySQL: not permitted to copy this e-signature record to history';
+
+  ELSEIF ( @US3_LAST_ERRNO = @OK ) THEN
     -- Explicit columns: the row-version columns are the history row's own
     INSERT INTO autoflowGMPReportEsignHistory ( ID, autoflowID, autoflowName, operatorListJson,
                                                 reviewersListJson, approversListJson, smeListJson,
@@ -5961,6 +5965,10 @@ BEGIN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'Record cannot be deleted as it does not exist for current experiment run';   
 
+    ELSEIF ( gmp_esign_may_archive( p_ID ) = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NOTPERMITTED;
+      SET @US3_LAST_ERROR = 'MySQL: not permitted to delete this e-signature record';
+
     ELSE
       DELETE FROM autoflowGMPReportEsign
       WHERE ID = p_ID;
@@ -6004,6 +6012,10 @@ BEGIN
     IF ( count_records = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
+
+    ELSEIF ( gmp_esign_is_run_manager( p_autoflowID ) = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NOTPERMITTED;
+      SET @US3_LAST_ERROR = 'MySQL: not permitted to reassign signers of this run';
 
     ELSE
       UPDATE   autoflowGMPReportEsign
@@ -6049,6 +6061,12 @@ BEGIN
     IF ( count_records = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
+
+    ELSEIF ( gmp_esign_is_run_manager( p_autoflowID ) = 0 AND
+             NOT ( gmp_esign_head_id( ( SELECT eSignStatusJson FROM autoflowGMPReportEsign
+                                        WHERE ID = p_eSignID AND autoflowID = p_autoflowID ) ) <=> @US3_ID ) ) THEN
+      SET @US3_LAST_ERRNO = @NOTPERMITTED;
+      SET @US3_LAST_ERROR = 'MySQL: not permitted to change this e-signature record';
 
     ELSE
       UPDATE   autoflowGMPReportEsign
