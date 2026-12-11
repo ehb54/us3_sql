@@ -476,6 +476,10 @@ BEGIN
       WHERE componentID = p_bufferID
       AND   componentType = 'Buffer';
 
+      DELETE FROM spectrum
+      WHERE componentID = p_bufferID
+      AND   componentType = 'Buffer';
+
       DELETE FROM buffer
       WHERE bufferID = p_bufferID;
 

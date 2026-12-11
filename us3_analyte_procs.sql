@@ -459,6 +459,10 @@ BEGIN
       DELETE FROM spectrum
       WHERE componentID = p_analyteID
       AND   componentType = 'Analyte';
+
+      DELETE FROM extinctionProfile
+      WHERE componentID = p_analyteID
+      AND   componentType = 'Analyte';
       
       DELETE FROM analyte
       WHERE analyteID = p_analyteID;

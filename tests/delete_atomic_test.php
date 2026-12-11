@@ -442,15 +442,18 @@ function test_da_each_delete_removes_the_record_and_all_its_dependent_rows_and_n
   }
 }
 
-function test_da_orphan_spectrum_and_extinction_rows_are_removed_where_the_legacy_delete_leaves_them()
+function test_da_the_legacy_buffer_and_analyte_deletes_remove_their_spectrum_and_extinction_rows()
 {
   da_seed();
   $legacy = da_connect( 'legacy' );
   assert_eq( 0, (int) da_call( $legacy, 'delete_buffer', 'alice', array( 1 ) )[0][0]['status'], 'legacy buffer delete' );
-  assert_eq( 2, da_count( "SELECT COUNT(*) FROM spectrum WHERE componentType = 'Buffer' AND componentID = 1" ), 'the legacy delete leaves the buffer spectrum' );
-  assert_eq( 0, da_count( "SELECT COUNT(*) FROM extinctionProfile WHERE componentType = 'Buffer' AND componentID = 1" ), 'and removes its extinction profile' );
+  assert_eq( 0, da_count( "SELECT COUNT(*) FROM spectrum WHERE componentType = 'Buffer' AND componentID = 1" ), 'no buffer spectrum left' );
+  assert_eq( 0, da_count( "SELECT COUNT(*) FROM extinctionProfile WHERE componentType = 'Buffer' AND componentID = 1" ), 'no buffer extinction profile left' );
+  assert_eq( 2, da_count( "SELECT COUNT(*) FROM spectrum WHERE componentID = 1 AND componentType = 'Analyte'" ), 'the analyte with the same ID keeps its spectrum' );
   assert_eq( 0, (int) da_call( $legacy, 'delete_analyte', 'alice', array( 2 ) )[0][0]['status'], 'legacy analyte delete' );
-  assert_eq( 1, da_count( "SELECT COUNT(*) FROM extinctionProfile WHERE componentType = 'Analyte' AND componentID = 2" ), 'the legacy delete leaves the analyte extinction profile' );
+  assert_eq( 0, da_count( "SELECT COUNT(*) FROM spectrum WHERE componentType = 'Analyte' AND componentID = 2" ), 'no analyte spectrum left' );
+  assert_eq( 0, da_count( "SELECT COUNT(*) FROM extinctionProfile WHERE componentType = 'Analyte' AND componentID = 2" ), 'no analyte extinction profile left' );
+  assert_eq( 1, da_count( "SELECT COUNT(*) FROM extinctionProfile WHERE componentType = 'Buffer' AND componentID = 2" ), 'the buffer with the same ID keeps its profile' );
 
   da_seed();
   $db = da_connect();
