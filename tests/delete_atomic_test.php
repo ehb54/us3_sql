@@ -1046,6 +1046,34 @@ function test_da_a_solution_delete_and_a_constituent_delete_queue_instead_of_dea
   } );
 }
 
+// A deadlock that still happens (another session takes a lock out of order) rolls the delete back and is reported as TRANSACTION_LOST
+function test_da_a_delete_chosen_as_a_deadlock_victim_reports_transaction_lost()
+{
+  da_boot();
+  da_without_claim_trigger( function () {
+    da_seed();
+    $f = da_connect( 'fixture' );
+    $f->query( 'DELETE FROM solutionBuffer WHERE solutionID = 2' );
+    $f->query( 'DELETE FROM solutionAnalyte WHERE solutionID = 2' );
+    $f->query( 'INSERT INTO solutionBuffer ( solutionID, bufferID ) VALUES ( 2, 1 )' );
+    // The other session is the heavier transaction, so the delete is the one InnoDB rolls back
+    $f->query( 'START TRANSACTION' );
+    $f->query( 'UPDATE spectrum SET molarCoefficient = molarCoefficient + 1' );
+    $f->query( "UPDATE extinctionProfile SET xml = CONCAT( xml, ' ' )" );
+    $f->query( 'UPDATE bufferLink SET concentration = concentration + 1' );
+    $f->query( 'SELECT COUNT(*) FROM solutionPerson WHERE solutionID = 2 FOR UPDATE' );
+    $a = da_connect();
+    tl_async( $a, da_sql( $a, 'delete_solution_atomic', 'alice', uuid(), da_rev( 'solution', 2 ), 2 ) );
+    assert_true( da_wait_lock() >= 1, 'the delete waits for the owner row' );
+    $f->query( 'SELECT COUNT(*) FROM buffer WHERE bufferID = 1 FOR UPDATE' );
+    $row = tl_reap( $a )[0];
+    $f->query( 'ROLLBACK' );
+    $f->close();
+    assert_eq( 'TRANSACTION_LOST', $row['outcome'], 'the delete reports its transaction lost' );
+    assert_eq( 1, da_count( 'SELECT COUNT(*) FROM solution WHERE solutionID = 2' ), 'nothing was deleted' );
+  } );
+}
+
 // Joined transaction
 
 function test_da_inside_a_callers_transaction_the_delete_joins_it()

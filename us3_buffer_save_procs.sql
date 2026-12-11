@@ -95,15 +95,13 @@ main: BEGIN
     SET @s1_stage = NULL;
     DROP TEMPORARY TABLE IF EXISTS s1_bup;
     DROP TEMPORARY TABLE IF EXISTS s1_brm;
-    IF l_sp = 1 THEN
-      IF l_errno = 1213 THEN
-        SET l_lost = 1;
-      ELSE
-        BEGIN
-          DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SET l_lost = 1;
-          ROLLBACK TO SAVEPOINT s1_buffer_save;
-        END;
-      END IF;
+    IF l_errno = 1213 THEN
+      SET l_lost = 1;
+    ELSEIF l_sp = 1 THEN
+      BEGIN
+        DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SET l_lost = 1;
+        ROLLBACK TO SAVEPOINT s1_buffer_save;
+      END;
     ELSEIF l_own = 1 THEN
       ROLLBACK;
     END IF;

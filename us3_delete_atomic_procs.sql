@@ -48,15 +48,13 @@ main: BEGIN
     SET @US3_ACTING_ID = l_prev_acting;
     SET @s1_verified_actor = NULL;
     SET @s1_stage = NULL;
-    IF l_sp = 1 THEN
-      IF l_errno = 1213 THEN
-        SET l_lost = 1;
-      ELSE
-        BEGIN
-          DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SET l_lost = 1;
-          ROLLBACK TO SAVEPOINT s1_delete;
-        END;
-      END IF;
+    IF l_errno = 1213 THEN
+      SET l_lost = 1;
+    ELSEIF l_sp = 1 THEN
+      BEGIN
+        DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SET l_lost = 1;
+        ROLLBACK TO SAVEPOINT s1_delete;
+      END;
     ELSEIF l_own = 1 THEN
       ROLLBACK;
     END IF;
