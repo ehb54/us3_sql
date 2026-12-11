@@ -641,6 +641,29 @@ function test_gr_concurrent_identical_requests_commit_once()
   }
 }
 
+function test_gr_concurrent_requests_with_different_keys_each_make_a_run()
+{
+  gr_seed();
+  gr_seed_history( 500 );
+  $conns = array();
+  for ( $i = 0; $i < 4; $i++ )
+  {
+    $c = gr_connect();
+    $c->query( gr_sql( $c, 'save_gmp_run', 'alice', uuid(), gr_shape( 'instrument', 'ABDE', true, array( 'run' => gr_run_fields( 'instrument', array( 'exptype' => 'ABDE', 'runname' => "c$i" ) ) ) ) ), MYSQLI_ASYNC );
+    $conns[] = $c;
+  }
+  $ids = array();
+  foreach ( $conns as $c )
+  {
+    $r = gr_reap( $c )[0];
+    assert_eq( 'SAVED', $r['outcome'], 'each request saves' );
+    $ids[] = (int) $r['autoflow_id'];
+  }
+  assert_eq( 4, count( array_unique( $ids ) ), 'four distinct runs' );
+  assert_true( min( $ids ) > 500, 'all above the history' );
+  assert_eq( 4, gr_count( 'SELECT COUNT(*) FROM autoflowGMPReportEsign' ), 'four review records' );
+}
+
 function gr_reap( $db )
 {
   $r    = $db->reap_async_query();
