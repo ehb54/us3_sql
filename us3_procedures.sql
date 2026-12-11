@@ -774,5 +774,6 @@ SOURCE us3_session_procs.sql
 SOURCE us3_claim_procs.sql
 SOURCE us3_autoflow_txn_procs.sql
 SOURCE us3_gmp_esign_procs.sql
+SOURCE us3_gmp_run_procs.sql
 
 DELIMITER ;
