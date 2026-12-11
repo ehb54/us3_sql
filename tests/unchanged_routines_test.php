@@ -46,7 +46,8 @@ function changed_routines()
     'autoflow_abde_analysis_status_revert', 'autoflow_velmwl_analysis_status_revert', 'new_gmp_review_history_record',
     'upload_referenceScanData', 'upload_gmpReportData', 'upload_gmpReportData_html', 'upload_gmpReportEsignData',
     'new_timestate', 'update_editedData', 'delete_eprofile', 'new_solutionBuffer', 'set_autoflow_auto_increment',
-    'delete_report_rows', 'delete_report', 'delete_rawData', 'update_instrument_select_by_id',
+    'delete_report_rows', 'delete_report', 'delete_rawData', 'delete_editedData', 'expdel_core', 'delete_rawData_record',
+    'delete_editedData_checked', 'data_delete_capabilities', 'update_instrument_select_by_id',
     'verify_owner_permission', 'new_report', 'new_project2', 'new_protocol',
     'new_gmp_review_record', 'update_gmp_review_record_by_admin', 'update_gmp_review_record_by_esigner',
     // GMP e-signature authority and atomic operations

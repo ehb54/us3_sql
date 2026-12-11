@@ -82,6 +82,8 @@ BEGIN
   SET @STATUS_CHANGED    = 561;  -- the run is not at the status the caller expected
   SET @REPORT_LINKED_ELSEWHERE = 562;  -- a report the profile names is linked to another profile
   SET @PROJECT_IN_USE    = 563;  -- the project has experiments linked to it
+  SET @DATA_IN_USE       = 564;  -- the data is required by a GMP run
+  SET @STALE_REVISION    = 565;  -- the record changed since the caller read it
  
   -- Some user levels
   SET @US3_USER       = 0;
@@ -766,6 +768,7 @@ SOURCE us3_eprofile_procs.sql
 SOURCE us3_protocol_procs.sql
 SOURCE us3_aprofile_procs.sql
 SOURCE us3_autoflow_procs.sql
+SOURCE us3_data_delete_procs.sql
 SOURCE us3_refscan_procs.sql
 SOURCE us3_session_procs.sql
 SOURCE us3_claim_procs.sql
