@@ -32,7 +32,7 @@ function changed_routines()
     'end_session', 'renew_session',
     // Atomic investigator save
     'investigator_save_core', 'save_investigator', 'save_investigator_in_import', 'get_investigator',
-    'investigator_save_capabilities', 'verify_person_edit_permission',
+    'investigator_save_capabilities', 'verify_person_edit_permission', 'new_person',
     // Schema fixes
     'release_run_reservations', 'new_experiment', 'update_experiment', 'delete_experiment', 'clear_data_for_experiment',
     'new_aprofile', 'create_buffer_component', 'update_autoflow_report_at_import_for_run', 'get_report_info_by_id_for_run',

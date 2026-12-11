@@ -282,14 +282,15 @@ function test_iv_t1_update_person_is_the_oracle_for_who_may_edit_whom()
   iv_legacy_update( $db, 'admin', 6, array( 'email' => 'p1@example.org' ), 'ignored' );
   assert_eq( '__invalid__', iv_person( 'pam' )['password'], 'a PAM account keeps its placeholder' );
 
-  // An unknown ID is reported as success; a taken email is a duplicate; a long state is not stored whole
+  // An unknown ID is reported as success; a taken email is a duplicate; a state of up to 20 characters is stored whole
   assert_eq( 0, iv_legacy_update( $db, 'admin', 999, array( 'email' => 'nobody@example.org' ) ), 'update_person reports success for an unknown person' );
   $db->query( 'CALL config()' );
   $dup = (int) q1( $db, 'SELECT @INSERTDUP' );
   assert_eq( $dup, iv_legacy_update( $db, 'admin', 3, array( 'email' => 'a1@example.org' ) ), 'a taken email is a duplicate' );
   $code = iv_error_code( function () use ( $db ) { iv_legacy_update( $db, 'admin', 3, array( 'state' => 'Texas', 'email' => 'c4@example.org' ) ); } );
   $stored = iv_person( 'carol' )['state'];
-  assert_true( $code !== 0 || $stored === 'Te', 'a state of more than 2 characters is refused or cut to 2 by update_person (code ' . $code . ', stored ' . $stored . ')' );
+  assert_eq( 0, $code, 'update_person accepts a state longer than 2 characters' );
+  assert_eq( 'Texas', $stored, 'update_person stores the state whole, as the column allows' );
 }
 
 // ---------------------------------------------------------------------------------------------
