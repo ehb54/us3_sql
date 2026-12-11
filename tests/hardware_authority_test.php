@@ -266,7 +266,7 @@ function test_a_lab_with_dependents_is_refused_and_nothing_cascades()
   hw_fixture();
   $app = connect( 'app' );
   $d = acall( 'lab_delete', 105, array( 9001 ) );
-  assert_eq( 564, (int) $d[0][0]['status'], 'lab 9001 has instruments and rotors' );
+  assert_eq( 566, (int) $d[0][0]['status'], 'lab 9001 has instruments and rotors' );
   assert_eq( 'instrument:2,rotor:2', $d[0][0]['dependents'] );
   assert_eq( 2, hw_count( 'instrument', 'instrumentID' ), 'the instruments stay' );
   assert_eq( 2, hw_count( 'rotor', 'rotorID' ), 'the rotors stay' );
@@ -297,7 +297,7 @@ function test_a_lab_with_dependents_is_refused_and_nothing_cascades()
   }
   assert_true( $waited, 'the delete waits for the session that is adding a dependent' );
   $writer->query( 'COMMIT' );
-  assert_eq( 564, (int) acall( 'lab_delete', 105, array( 9002 ) )[0][0]['status'], 'once committed the dependent blocks it' );
+  assert_eq( 566, (int) acall( 'lab_delete', 105, array( 9002 ) )[0][0]['status'], 'once committed the dependent blocks it' );
   assert_eq( 1, (int) q1( connect( 'app' ), "SELECT COUNT(*) FROM instrument WHERE name = 'late'" ), 'the instrument stayed' );
   $root->close();
 }
