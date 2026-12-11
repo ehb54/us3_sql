@@ -624,17 +624,7 @@ END$$
 
 
 
--- Account authority.
---
--- The rules live in us3_people_authorize(), called by the people table's AFTER triggers whenever
--- @US3_ACTOR_ID is set. The account_* procedures below set it from their p_actor argument after
--- reading that account's level, status and role from people on every call, and clear it afterwards.
--- The desktop *_person procedures set it from the verified caller.
---
--- The runtime accounts of the LIMS web application hold no direct write on the authority columns
--- of people (see tools/web_runtime_grants.sh), so a writer on those accounts reaches them only
--- through these procedures; the triggers stay as a second check and cover the accounts that still
--- hold full privileges (installation, upgrade, provisioning).
+-- Account authority: us3_people_authorize() is called by the people AFTER triggers whenever @US3_ACTOR_ID is set.
 --
 --   Actor level   May change                                   Role ceiling   Targets
 --   0, 4, 5       contact fields, email, other fields, status  0:3  4,5:4      0: levels 0-3. 4: 0-5. 5: any
@@ -643,9 +633,6 @@ END$$
 --   Level 5 accounts: only a level 5 actor changes their role or status or deletes them.
 --   Nobody grants level 5. Nobody changes another account's password or GUID.
 -- "Other fields": advancelevel, reviewer role, cluster authorizations, PAM identity, username.
--- The triggers run AFTER the row change and refuse by SIGNAL, which rolls the statement back; they are
--- not BEFORE triggers because the row-version preflight rejects any other BEFORE INSERT/UPDATE
--- trigger on a versioned table.
 DROP PROCEDURE IF EXISTS us3_people_authorize$$
 CREATE PROCEDURE us3_people_authorize( p_op          VARCHAR(8),
                                        p_actor_id    INT,
