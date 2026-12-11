@@ -53,3 +53,8 @@ Placeholder IDs. Before upgrading, run the read-only report of databases where t
 data records (ID 1) hold real data; it changes nothing, and a count of 0 is no finding:
 
   CALL access_sentinel_check();
+
+Sign-in tokens. The web login opens an account_session token with account_session_open or account_session_open_pam, and
+the account_*, access_*, job_*, report_* and host procedures that take a token check it with us3_session_actor. The token
+lasts 12 hours and has no renewal. A token from another instance database is refused. The desktop's
+authSession token (the data-save procedures) is a separate system; signing in on the web issues only an account_session token.
