@@ -19,8 +19,8 @@ DELIMITER $$
 -- p_enforce = 1 refuses data that a GMP (autoflow) run needs. p_expected, when not NULL, is the
 -- row version the caller read; a different stored version refuses with STALE_REVISION.
 -- The result is left in @US3_LAST_ERRNO and @US3_LAST_ERROR; the callers select it.
--- Locks are taken in the order experiment, raw data, edit, model, report, so two deletes and the
--- atomic saves cannot wait on each other in a cycle. Outside a transaction this routine owns its own;
+-- Locks are taken in the order experiment, raw data, edit, report; model and noise rows are locked
+-- only by the deletes that remove them. Two deletes and the atomic saves cannot wait on each other in a cycle. Outside a transaction this routine owns its own;
 -- inside one it joins it with a savepoint, so its own failure leaves the caller's earlier work alone.
 DROP PROCEDURE IF EXISTS expdel_core$$
 CREATE PROCEDURE expdel_core( p_personGUID CHAR(36),
@@ -108,7 +108,7 @@ BEGIN
       SET l_sp = 1;
     END IF;
 
-    -- Lock, in order: experiment, raw data, edits, models, reports
+    -- Lock, in order: experiment, raw data, edits, reports
     SELECT COUNT(*), MAX( runID ), MAX( rowVersion ) INTO l_present, l_runID, l_version
     FROM   experiment
     WHERE  experimentID = l_experimentID
