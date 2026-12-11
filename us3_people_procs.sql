@@ -1185,6 +1185,17 @@ BEGIN
   RETURN l_id;
 END$$
 
+-- How long a sign-in token stays valid
+DROP FUNCTION IF EXISTS us3_session_expiry$$
+CREATE FUNCTION us3_session_expiry()
+  RETURNS DATETIME
+  NOT DETERMINISTIC
+  READS SQL DATA
+
+BEGIN
+  RETURN UTC_TIMESTAMP() + INTERVAL 12 HOUR;
+END$$
+
 -- Opens a sign-in for an account with its own password. The database checks the password hash itself,
 -- the same comparison the login page makes; the token is the caller's own random value (32 or more
 -- characters). Returns the status and the person.
@@ -1212,7 +1223,7 @@ BEGIN
     ELSE
       DELETE FROM account_session WHERE expires_at_utc <= UTC_TIMESTAMP();
       INSERT INTO account_session ( tokenHash, personID, created_at_utc, expires_at_utc )
-      VALUES ( SHA2( p_token, 256 ), l_id, UTC_TIMESTAMP(), UTC_TIMESTAMP() + INTERVAL 12 HOUR );
+      VALUES ( SHA2( p_token, 256 ), l_id, UTC_TIMESTAMP(), us3_session_expiry() );
       SELECT @OK AS status, l_id AS personID;
     END IF;
   END IF;
@@ -1242,7 +1253,7 @@ BEGIN
     ELSE
       DELETE FROM account_session WHERE expires_at_utc <= UTC_TIMESTAMP();
       INSERT INTO account_session ( tokenHash, personID, created_at_utc, expires_at_utc )
-      VALUES ( SHA2( p_token, 256 ), l_id, UTC_TIMESTAMP(), UTC_TIMESTAMP() + INTERVAL 12 HOUR );
+      VALUES ( SHA2( p_token, 256 ), l_id, UTC_TIMESTAMP(), us3_session_expiry() );
       SELECT @OK AS status, l_id AS personID;
     END IF;
   END IF;
