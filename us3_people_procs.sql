@@ -624,7 +624,7 @@ END$$
 
 
 
--- Account authority (4.3 accounts slice).
+-- Account authority.
 --
 -- The rules live in us3_people_authorize(), called by the people table's AFTER triggers whenever
 -- @US3_ACTOR_ID is set. The account_* procedures below set it from their p_actor argument after

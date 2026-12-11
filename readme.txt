@@ -28,13 +28,13 @@ them on an existing instance only after it has the release's schema: on an
 upgraded host, us3lims_dbutils' uslims_upgrade.php loads them, then the row-version
 triggers (us3_row_version_triggers.sql), in that order.
 
-Signed GMP evidence (4.3). Triggers refuse changes to signed report evidence, and the web account can only read
+Signed GMP evidence. Triggers refuse changes to signed report evidence, and the web account can only read
 and add rows to autoflowGMPReportEsignHistory. Before upgrading a production instance, run the read-only report of
 signing anomalies already stored (it changes nothing; a section with no rows has no findings):
 
   mysql DBNAME < tools/gmp_integrity_report.sql
 
-Instruments, labs and reference data (4.3). Every change to a rotor, rotor calibration, radial calibration, lab,
+Instruments, labs and reference data. Every change to a rotor, rotor calibration, radial calibration, lab,
 instrument or reference scan, and every read of an instrument's connection secret through
 decode_instrument_passw, writes a row to access_audit (target types rotor, calibration, instrument, lab,
 reference_scan). The delete procedures refuse while something still uses the item and name what it is in

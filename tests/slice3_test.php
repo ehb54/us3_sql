@@ -43,7 +43,7 @@ function s3_cancel( $actor, $hpc, $disp, $audit = 0 )
   return acall( 'job_cancel_decision', $actor, array( $hpc, $disp, $audit ) )[0][0];
 }
 
-// What the worker read before this slice: the raw row, no state, no groups
+// What the worker read before the identity rule: the raw row, no state, no groups
 function s3_legacy_worker_row( $id )
 {
   return q( connect( 'app' ), "SELECT userlevel, clusterAuthorizations FROM people WHERE personID = $id" )[0];

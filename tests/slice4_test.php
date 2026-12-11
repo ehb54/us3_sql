@@ -597,7 +597,7 @@ function test_s4_the_4_2_procedures_allowed_what_the_new_ones_refuse_and_the_upg
     return;
   }
   $name = cfg( 'db' ) . '_s4';
-  // This release's schema (slice 4 adds no table) with the 4.2 routines on top
+  // This release's schema with the 4.2 routines on top
   $root = connect( 'root' );
   $root->query( "DROP DATABASE IF EXISTS `$name`" );
   $root->query( "CREATE DATABASE `$name`" );

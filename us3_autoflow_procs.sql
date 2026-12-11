@@ -6634,7 +6634,7 @@ BEGIN
 
 END$$
 
--- GMP workflow, signing and evidence (4.3 slice 4).
+-- GMP workflow, signing and evidence.
 --
 -- Run authority: a run's owner is autoflow.invID, its operator is autoflow.operatorID, an administrator is a
 -- person whose effective level is 3 or above. A selected or delegated investigator is never the owner. The guards

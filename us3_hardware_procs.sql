@@ -9,7 +9,7 @@
 DELIMITER $$
 
 --
--- Hardware audit and dependents (authorization 4.3)
+-- Hardware audit and dependents
 --
 
 -- Records a hardware change in access_audit as the caller the preceding verify call accepted.
