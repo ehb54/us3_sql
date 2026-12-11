@@ -8,7 +8,7 @@
 --   import_run_capabilities      supported operation and version pairs
 -- Run as us3admin, after us3_exp_procs.sql, us3_expdata_procs.sql and us3_report_procs.sql
 --
--- The existing delete_rawData, delete_experiment_solutions and delete_cell_experiments are unchanged.
+-- Its deletes cover the same tables as the rawset level of expdel_core in us3_data_delete_procs.sql, plus the cell and solution links.
 --
 
 DELIMITER $$
