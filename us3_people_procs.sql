@@ -1178,7 +1178,7 @@ BEGIN
   FROM   account_session s
   JOIN   people p ON p.personID = s.personID
   WHERE  s.tokenHash = SHA2( p_token, 256 )
-    AND  s.expires_at_utc > UTC_TIMESTAMP()
+    AND  s.expires_at_utc > claim_clock_utc()
     AND  p.activated = 1
     AND  p.account_enabled = 1;
 
@@ -1193,7 +1193,7 @@ CREATE FUNCTION us3_session_expiry()
   READS SQL DATA
 
 BEGIN
-  RETURN UTC_TIMESTAMP() + INTERVAL 12 HOUR;
+  RETURN claim_clock_utc() + INTERVAL 12 HOUR;
 END$$
 
 -- Opens a sign-in for an account with its own password. The database checks the password hash itself,
@@ -1221,9 +1221,9 @@ BEGIN
     IF ( l_id IS NULL ) THEN
       SELECT @NOTPERMITTED AS status, 0 AS personID;
     ELSE
-      DELETE FROM account_session WHERE expires_at_utc <= UTC_TIMESTAMP();
+      DELETE FROM account_session WHERE expires_at_utc <= claim_clock_utc();
       INSERT INTO account_session ( tokenHash, personID, created_at_utc, expires_at_utc )
-      VALUES ( SHA2( p_token, 256 ), l_id, UTC_TIMESTAMP(), us3_session_expiry() );
+      VALUES ( SHA2( p_token, 256 ), l_id, claim_clock_utc(), us3_session_expiry() );
       SELECT @OK AS status, l_id AS personID;
     END IF;
   END IF;
@@ -1251,9 +1251,9 @@ BEGIN
     IF ( l_id IS NULL ) THEN
       SELECT @NOTPERMITTED AS status, 0 AS personID;
     ELSE
-      DELETE FROM account_session WHERE expires_at_utc <= UTC_TIMESTAMP();
+      DELETE FROM account_session WHERE expires_at_utc <= claim_clock_utc();
       INSERT INTO account_session ( tokenHash, personID, created_at_utc, expires_at_utc )
-      VALUES ( SHA2( p_token, 256 ), l_id, UTC_TIMESTAMP(), us3_session_expiry() );
+      VALUES ( SHA2( p_token, 256 ), l_id, claim_clock_utc(), us3_session_expiry() );
       SELECT @OK AS status, l_id AS personID;
     END IF;
   END IF;

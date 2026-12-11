@@ -390,6 +390,17 @@ function token_for( $personID, $hours = 12 )
   return $token;
 }
 
+function test_an_expired_sign_in_stays_expired_when_the_session_clock_is_moved_back()
+{
+  acct_fixture();
+  $db = connect( 'app' );
+  $expired = token_for( 101, -1 );
+  assert_true( q1( $db, "SELECT us3_session_actor( '$expired' )" ) === null, 'expired' );
+  $db->query( 'SET timestamp = ' . ( time() - 3 * 3600 ) );
+  assert_true( q1( $db, "SELECT us3_session_actor( '$expired' )" ) === null, 'a session clock set into the past does not revive a sign-in' );
+  $db->query( 'SET timestamp = DEFAULT' );
+}
+
 function try_sql( $db, $sql )
 {
   try
@@ -773,6 +784,30 @@ function test_the_audit_names_the_person_the_token_belongs_to()
   assert_eq( config_code( 'OK' ), acct_update( $rt, $t, 102, array( 'userlevel' => 3 ) ) );
   $a = audit_rows( 102 );
   assert_eq( 101, (int) $a[ count( $a ) - 1 ]['changed_by_personID'] );
+}
+
+function test_signing_in_opens_one_token_in_account_session_and_no_other_session_table()
+{
+  acct_fixture();
+  $rt = runtime_db();
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  $root->query( "UPDATE people SET password = MD5( 'pw-one' ), email = 'one101@example.org', authenticatePAM = 0 WHERE personID = 101" );
+  $tables = array();
+  foreach ( q( $root, "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()"
+                    . " AND TABLE_NAME LIKE '%session%' AND TABLE_NAME NOT LIKE '\\_dbutils%'" ) as $r )
+    $tables[] = $r['TABLE_NAME'];
+  $count = function () use ( $root, $tables ) {
+    $n = array();
+    foreach ( $tables as $t )
+      $n[ $t ] = (int) q1( $root, "SELECT COUNT(*) FROM `$t`" );
+    return $n;
+  };
+  $before = $count();
+  multi( $rt, "CALL account_session_open( '" . bin2hex( random_bytes( 24 ) ) . "', 'one101@example.org', '" . md5( 'pw-one' ) . "' )" );
+  $after = $count();
+  $changed = array_keys( array_diff_assoc( $after, $before ) );
+  assert_eq( array( 'account_session' ), $changed, 'a sign-in changes only account_session' );
 }
 
 function test_signing_in_checks_the_credential_in_the_database()
