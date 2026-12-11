@@ -91,6 +91,18 @@ function test_the_database_clock_cannot_be_moved_back_to_extend_the_entitlement(
   $db->query( 'SET timestamp = DEFAULT' );
 }
 
+function test_the_access_clock_is_utc_whatever_the_session_zone_and_timestamp_are()
+{
+  access_reset();
+  $db = connect( 'app' );
+  $db->query( "SET time_zone = '+05:00'" );
+  $db->query( 'SET timestamp = ' . ( time() - 3 * 86400 ) );
+  $diff = abs( strtotime( q1( $db, 'SELECT us3_utc_now()' ) . ' UTC' ) - time() );
+  assert_true( $diff < 5, 'a moved session clock and zone do not change the access clock' );
+  assert_eq( '+05:00', q1( $db, 'SELECT @@session.time_zone' ), 'the session zone is put back' );
+  $db->query( 'SET timestamp = DEFAULT' );
+}
+
 function test_the_runtime_account_cannot_write_access_tables_directly()
 {
   access_reset();

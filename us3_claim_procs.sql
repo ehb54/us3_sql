@@ -33,6 +33,24 @@ BEGIN
   RETURN 300;
 END$$
 
+-- The server's real UTC time.  UTC_TIMESTAMP() follows a caller's SET timestamp and
+-- SYSDATE() follows the caller's time_zone, so read SYSDATE() with the zone pinned to
+-- UTC and put the caller's zone back.
+DROP FUNCTION IF EXISTS claim_clock_utc$$
+CREATE FUNCTION claim_clock_utc()
+  RETURNS DATETIME
+  NOT DETERMINISTIC NO SQL
+BEGIN
+  DECLARE l_zone VARCHAR(64) DEFAULT @@session.time_zone;
+  DECLARE l_now  DATETIME;
+
+  SET @@session.time_zone = '+00:00';
+  SET l_now = SYSDATE();
+  SET @@session.time_zone = l_zone;
+
+  RETURN l_now;
+END$$
+
 DROP FUNCTION IF EXISTS claim_stage_valid$$
 CREATE FUNCTION claim_stage_valid( p_stage VARCHAR(32) )
   RETURNS TINYINT

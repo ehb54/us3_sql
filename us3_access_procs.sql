@@ -13,8 +13,7 @@ CREATE FUNCTION us3_utc_now()
   READS SQL DATA
 
 BEGIN
-  -- SYSDATE() ignores SET TIMESTAMP; the offset is the same for NOW() and UTC_TIMESTAMP() even when it is set
-  RETURN SYSDATE() - INTERVAL TIMESTAMPDIFF( SECOND, UTC_TIMESTAMP(), NOW() ) SECOND;
+  RETURN claim_clock_utc();
 END$$
 
 DROP FUNCTION IF EXISTS us3_access_valid$$
