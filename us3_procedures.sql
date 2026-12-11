@@ -764,6 +764,7 @@ SOURCE us3_model_procs.sql
 SOURCE us3_mrecs_procs.sql
 SOURCE us3_noise_procs.sql
 SOURCE us3_report_procs.sql
+SOURCE us3_import_run_procs.sql
 SOURCE us3_timestate_procs.sql
 SOURCE us3_eprofile_procs.sql
 SOURCE us3_protocol_procs.sql
