@@ -1,5 +1,5 @@
 <?php
-// Slice 5, reporting and export: one rule for who reads an ordinary report in the web pages, a delete that
+// Reporting and export: one rule for who reads an ordinary report in the web pages, a delete that
 // is audited and refused for a bound run, the actor binding of the report writers, and the export check.
 // Builds on the account fixture (accounts 101..108: level 0,1,2,3,4,5,9,0) and import_fixture() of access_test.php
 // (experiments 9401..9403, permit of 103 on instrument 9501) and adds 109 (level 2, outsider) and 110 (level 2,

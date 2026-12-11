@@ -1,5 +1,5 @@
 <?php
-// Slice 6, host operations and instance provisioning: the PAM identity name that host grants are made
+// Host operations and instance provisioning: the PAM identity name that host grants are made
 // for, and the audit procedures the host pages call. Builds on the account fixture (accounts 101..108:
 // level 0,1,2,3,4,5,9,0). 4.2 stored any text as a PAM name and had no host audit.
 

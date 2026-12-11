@@ -1,5 +1,5 @@
 <?php
-// Slice 4: GMP workflow, signing and evidence.
+// GMP workflow, signing and evidence.
 //
 // Accounts 101..108 (acct_fixture) are the people: 103 level 2 (the run's owner), 104 level 3, 105 level 4,
 // 102 level 1, 101 level 0, 107 level 9. 'analyst' (2) is the operator and 'analyst2' (3) a stranger of level 2.

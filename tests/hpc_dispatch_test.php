@@ -1,5 +1,5 @@
 <?php
-// Slice 3, HPC and dispatch: one identity-based cancel rule, the view scope, submit binding, the
+// HPC and dispatch: one identity-based cancel rule, the view scope, submit binding, the
 // dispatch recheck of the submitter, and delete_HPCRequest. Builds on the account fixture
 // (accounts 101..108: level 0,1,2,3,4,5,9,0) and adds 109 (level 2, email a substring of 103's),
 // 110 (level 2, investigator only) and 111 (level 2, third party).

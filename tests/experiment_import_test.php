@@ -1,5 +1,5 @@
 <?php
-// Slice 2: experiment import and analysis records. Each test names the 4.2 behavior it differs from.
+// Experiment import and analysis records. Each test names the 4.2 behavior it differs from.
 // Builds on the account fixture (101..108: level 0,1,2,3,4,5,9,0) and import_fixture() of access_test.php:
 // experiments 9401 and 9402 (operator 103) and 9403 (operator 105), each with record person 104.
 
