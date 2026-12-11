@@ -259,6 +259,21 @@ function da_wait_state( $like, $secs = 10 )
   return $n;
 }
 
+// Waits until at least $n InnoDB lock waits exist
+function da_wait_lock_count( $n, $secs = 10 )
+{
+  $deadline = microtime( true ) + $secs;
+  $have     = 0;
+  while ( microtime( true ) < $deadline && $have < $n )
+  {
+    usleep( 100000 );
+    $root = da_connect( 'root' );
+    $have = (int) q1( $root, 'SELECT COUNT(*) FROM information_schema.INNODB_LOCK_WAITS' );
+    $root->close();
+  }
+  return $have;
+}
+
 // Waits until some session of the test database waits for an InnoDB row lock
 function da_wait_lock( $secs = 10 )
 {
@@ -994,6 +1009,39 @@ function test_da_deletes_of_a_solution_and_its_constituents_do_not_deadlock()
       foreach ( $o as $x )
         assert_true( in_array( $x, array( 'DELETED', 'IN_USE' ), true ), "round $round: only DELETED or IN_USE ($x)" );
       assert_eq( 'DELETED', $o[0], "round $round: the solution delete wins or waits but completes" );
+    }
+  } );
+}
+
+// The solution delete holds its link rows when a buffer or analyte delete reaches the same link by its other index:
+// the solution delete locks the buffer and analyte rows first, so the second delete queues and neither is lost
+function test_da_a_solution_delete_and_a_constituent_delete_queue_instead_of_deadlocking()
+{
+  da_boot();
+  da_without_claim_trigger( function () {
+    foreach ( array( 'buffer' => 1, 'analyte' => 2 ) as $kind => $id )
+    {
+      da_seed();
+      $f = da_connect( 'fixture' );
+      $f->query( 'DELETE FROM solutionBuffer WHERE solutionID = 2' );
+      $f->query( 'DELETE FROM solutionAnalyte WHERE solutionID = 2' );
+      $f->query( 'INSERT INTO solutionBuffer ( solutionID, bufferID ) VALUES ( 2, 1 )' );
+      $f->query( 'INSERT INTO solutionAnalyte ( solutionID, analyteID, amount ) VALUES ( 2, 2, 0.5 )' );
+      // Holds the owner row so the solution delete stops after it has read its link rows under lock
+      $f->query( 'START TRANSACTION' );
+      $f->query( 'SELECT COUNT(*) FROM solutionPerson WHERE solutionID = 2 FOR UPDATE' );
+      $a = da_connect();
+      $b = da_connect();
+      tl_async( $a, da_sql( $a, 'delete_solution_atomic', 'alice', uuid(), da_rev( 'solution', 2 ), 2 ) );
+      assert_true( da_wait_lock() >= 1, "$kind: the solution delete waits for the owner row" );
+      tl_async( $b, da_sql( $b, da_entry( $kind ), 'alice', uuid(), da_rev( $kind, $id ), $id ) );
+      assert_true( da_wait_lock_count( 2 ) >= 2, "$kind: the constituent delete waits too" );
+      $f->query( 'ROLLBACK' );
+      $ra = tl_reap( $a )[0]['outcome'];
+      $rb = tl_reap( $b )[0]['outcome'];
+      $f->close();
+      assert_eq( 'DELETED', $ra, "$kind: the solution delete completes" );
+      assert_eq( 'DELETED', $rb, "$kind: the constituent delete runs after it and finds the record free" );
     }
   } );
 }

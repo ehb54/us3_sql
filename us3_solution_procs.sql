@@ -514,8 +514,44 @@ BEGIN
 
 END$$
 
+-- Lock order for every writer of the record tables: buffer row, analyte rows by ID, solution row, then the link rows.
+-- Locks the buffer and analyte rows a solution names, so a delete of the solution queues behind a buffer or analyte
+-- delete as the saves do. p_current = 1 reads the links under lock; 0 reads the transaction's snapshot.
+DROP PROCEDURE IF EXISTS lock_solution_constituents$$
+CREATE PROCEDURE lock_solution_constituents ( p_solutionID INT,
+                                              p_current    TINYINT )
+  MODIFIES SQL DATA
+
+BEGIN
+  DECLARE l_id    INT;
+  DECLARE l_last  INT DEFAULT 0;
+  DECLARE l_count INT;
+
+  IF ( p_current = 1 ) THEN
+    SELECT MIN( bufferID ) INTO l_id FROM solutionBuffer WHERE solutionID = p_solutionID FOR UPDATE;
+  ELSE
+    SELECT MIN( bufferID ) INTO l_id FROM solutionBuffer WHERE solutionID = p_solutionID;
+  END IF;
+  IF ( l_id IS NOT NULL ) THEN
+    SELECT COUNT(*) INTO l_count FROM buffer WHERE bufferID = l_id FOR UPDATE;
+  END IF;
+
+  lock_analytes: LOOP
+    IF ( p_current = 1 ) THEN
+      SELECT MIN( analyteID ) INTO l_id FROM solutionAnalyte WHERE solutionID = p_solutionID AND analyteID > l_last FOR UPDATE;
+    ELSE
+      SELECT MIN( analyteID ) INTO l_id FROM solutionAnalyte WHERE solutionID = p_solutionID AND analyteID > l_last;
+    END IF;
+    IF ( l_id IS NULL ) THEN
+      LEAVE lock_analytes;
+    END IF;
+    SELECT COUNT(*) INTO l_count FROM analyte WHERE analyteID = l_id FOR UPDATE;
+    SET l_last = l_id;
+  END LOOP lock_analytes;
+END$$
+
 -- DELETEs an individual solution, plus information in related tables.
--- Locks the solution row, then the rows that make it in use; joins the caller's transaction or owns its own.
+-- Locks the constituents, the solution row, then the rows that make it in use; joins the caller's transaction or owns its own.
 DROP PROCEDURE IF EXISTS delete_solution$$
 CREATE PROCEDURE delete_solution ( p_personGUID   CHAR(36),
                                    p_password     VARCHAR(80),
@@ -548,10 +584,15 @@ BEGIN
       SET l_own = 1;
     END IF;
 
+    CALL lock_solution_constituents( p_solutionID, 0 );
+
     SELECT COUNT(*), MAX( description ) INTO l_present, l_desc
     FROM solution
     WHERE solutionID = p_solutionID
     FOR UPDATE;
+
+    -- A link added since the first read is locked now, out of order; a deadlock there is the caller's retry
+    CALL lock_solution_constituents( p_solutionID, 1 );
 
     -- Find out if this solution is used in any experiment first (read after the lock)
     SELECT COUNT(*) INTO count_solutions

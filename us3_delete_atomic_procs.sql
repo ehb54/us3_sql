@@ -3,7 +3,8 @@
 
 DELIMITER $$
 
--- Returns outcome, target_id, revision (the revision the deleted row had). Locks the record, its link rows, then the rows that use it.
+-- Returns outcome, target_id, revision (the revision the deleted row had).
+-- Lock order: buffer row, analyte rows by ID, solution row, link rows, in-use reference rows, protocols (share), spectrum and profile rows.
 DROP PROCEDURE IF EXISTS delete_atomic_core$$
 CREATE PROCEDURE delete_atomic_core( p_kind             VARCHAR(10),
                                      p_person_guid      CHAR(36),
@@ -180,8 +181,11 @@ main: BEGIN
 
     SET @s1_stage = 'lock';
     IF ( p_kind = 'solution' ) THEN
+      CALL lock_solution_constituents( p_id, 0 );
       SELECT COUNT(*), MAX( rowVersion ), MAX( description ) INTO l_count, l_cur_rev, l_desc
       FROM   solution WHERE solutionID = p_id FOR UPDATE;
+      -- A link added since the first read is locked now, out of order; a deadlock there is TRANSACTION_LOST
+      CALL lock_solution_constituents( p_id, 1 );
     ELSEIF ( p_kind = 'buffer' ) THEN
       SELECT COUNT(*), MAX( rowVersion ) INTO l_count, l_cur_rev
       FROM   buffer WHERE bufferID = p_id FOR UPDATE;

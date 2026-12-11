@@ -24,7 +24,7 @@ function changed_routines()
     'delete_buffer', 'delete_analyte', 'get_solution_revision',
     // Atomic deletes and the legacy solution delete, which now runs in one transaction
     'delete_atomic_core', 'delete_solution_atomic', 'delete_buffer_atomic', 'delete_analyte_atomic', 'delete_atomic_capabilities',
-    'delete_solution',
+    'delete_solution', 'lock_solution_constituents',
     // Atomic buffer save
     'buffer_save_core', 'save_buffer', 'save_buffer_in_import', 'buffer_save_capabilities', 'get_buffer_revision',
     // Atomic analyte save
