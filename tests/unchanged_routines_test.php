@@ -17,6 +17,8 @@ function changed_routines()
     'velmwl_row_for_update', 'update_autoflowAnalysisVelMwl_channel_decision_in_txn',
     'update_autoflowAnalysisVelMwl_channel_filename_in_txn', 'update_autoflowAnalysisVelMwl_channel_2dsaModel_in_txn',
     'update_autoflowAnalysisVelMwl_channel_prepDone_in_txn', 'reset_autoflowAnalysisVelMwl_channel_incomplete_in_txn',
+    // Atomic GMP run creation and failed-run reset
+    'save_gmp_run', 'reset_gmp_run', 'gmp_run_capabilities',
     // Atomic solution save and the constituent deletes that share its locks
     'solution_save_core', 'save_solution', 'save_solution_in_import', 'solution_save_capabilities',
     'delete_buffer', 'delete_analyte', 'get_solution_revision',
