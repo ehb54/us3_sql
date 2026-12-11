@@ -48,3 +48,8 @@ name an instrument that no longer exists:
    WHERE p.instrumentID IS NOT NULL AND i.instrumentID IS NULL;
   SELECT r.ID, r.instrumentID FROM referenceScan r LEFT JOIN instrument i ON i.instrumentID = r.instrumentID
    WHERE i.instrumentID IS NULL;
+
+Placeholder IDs. Before upgrading, run the read-only report of databases where the placeholder experiment and edited
+data records (ID 1) hold real data; it changes nothing, and a count of 0 is no finding:
+
+  CALL access_sentinel_check();
