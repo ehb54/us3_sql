@@ -1,18 +1,5 @@
---
--- us3_investigator_save_procs.sql
---
--- Atomic investigator save, contract version 1. An investigator is a people row.
--- Only the contact fields are saved here: first and last name, address, city, state, zip,
--- phone, email and organization. Passwords, userlevel, activation, account enablement,
--- PAM settings, cluster authorizations and review roles stay on the existing procedures.
--- A person is created by new_person and disabled by delete_person; this save only edits.
---   save_investigator              standalone entry: owns the transaction
---   save_investigator_in_import    entry for a caller that already holds a transaction
---   get_investigator               one person's contact fields, revision and whether the caller may edit
---   investigator_save_capabilities supported operation and version pairs
---   investigator_save_core         shared body; not for application grants
--- Run as us3admin, after us3_people_procs.sql
---
+-- us3_investigator_save_procs.sql: atomic save of a person's contact fields; passwords, levels and roles stay on the existing procedures.
+-- Run as us3admin after us3_people_procs.sql. Outcome names are listed in us3_procedures.sql.
 
 DELIMITER $$
 
@@ -45,25 +32,8 @@ BEGIN
 
 END$$
 
--- Shared body of both save entries. p_mode is 'standalone' or 'import'.
--- It verifies the caller itself, so a grant on it would still not skip authentication.
---
--- Returns one row: outcome, person_id, person_guid, revision. The ID, GUID and revision are
--- NULL unless the outcome is SAVED or REPLAYED. The detail of a refusal is left in @US3_LAST_ERROR.
---   SAVED                  the person was written (in import mode, until the caller commits)
---   REPLAYED               the same request was saved before; the original result is returned
---   TRANSACTION_ACTIVE     standalone entry called inside a transaction; nothing was done
---   TRANSACTION_REQUIRED   import entry called outside a transaction; nothing was done
---   NOT_PERMITTED          bad credentials, or the caller is neither the person nor an administrator
---   INCOMPATIBLE_CONTRACT  unsupported contract version
---   INVALID_PAYLOAD        malformed request, unknown field, a value longer than its column
---   NOT_FOUND              no person with that GUID (shown only to an administrator)
---   STALE_REVISION         the person changed since expected_revision
---   DUPLICATE_EMAIL        another person already has this email
---   KEY_CONFLICT           request key reused with other contents or by another person
---   WRITE_FAILED           a database error; the changes of this save were rolled back
---   TRANSACTION_LOST       import mode only: the database ended the caller's whole transaction
---                          (a deadlock), so the importer must restart the entire import
+-- Shared body of both save entries (p_mode is 'standalone' or 'import'); it verifies the caller itself.
+-- Returns outcome, person_id, person_guid, revision; also DUPLICATE_EMAIL. NOT_FOUND is shown only to an administrator.
 DROP PROCEDURE IF EXISTS investigator_save_core$$
 CREATE PROCEDURE investigator_save_core( p_mode              VARCHAR(10),
                                          p_personGUID        CHAR(36),
@@ -137,10 +107,7 @@ main: BEGIN
   DECLARE t_email        LONGTEXT DEFAULT '~';
   DECLARE t_org          LONGTEXT DEFAULT '~';
 
-  -- Any database error: restore the session, then undo this call's writes and report it.
-  -- A caller's own transaction is rolled back only as far as this call's savepoint. If InnoDB
-  -- already ended the whole transaction (a deadlock), the savepoint is gone: the outcome is
-  -- TRANSACTION_LOST and the importer must restart the entire import.
+  -- On a database error, undo this call's writes to its savepoint; after a deadlock the transaction is gone (TRANSACTION_LOST).
   DECLARE EXIT HANDLER FOR SQLEXCEPTION
   BEGIN
     DECLARE l_lost  TINYINT DEFAULT 0;
@@ -218,7 +185,7 @@ main: BEGIN
       LEAVE body;
     END IF;
 
-    -- ---- Validate the request, without reading any state ----
+    -- Validate the request, without reading any state
     SET @s1_stage = 'validate';
     SET l_outcome = 'INVALID_PAYLOAD';
 
@@ -323,9 +290,8 @@ main: BEGIN
                              t_fname, t_lname, t_address, t_city, t_state, t_zip, t_phone, t_email, t_org );
     SET l_sha = SHA2( l_canon, 256 );
 
-    -- ---- Resolve the target (re-checked under lock below) ----
-    -- A refusal here is held back until the request key is claimed: a retry of a request that
-    -- already committed must return its original result even if the state has moved on since.
+    -- Resolve the target (re-checked under lock below)
+    -- A refusal here waits until the request key is claimed, so a retry of a committed request returns its first result.
     SET @s1_stage = 'resolve';
     SELECT COUNT(*) INTO l_count FROM people WHERE personGUID = l_target_guid;
     IF ( l_count = 0 ) THEN
@@ -341,7 +307,7 @@ main: BEGIN
       SELECT personID INTO l_target_id FROM people WHERE personGUID = l_target_guid;
     END IF;
 
-    -- ---- The unit of work ----
+    -- The unit of work
     SET @s1_stage = 'begin';
     IF ( p_mode = 'standalone' ) THEN
       START TRANSACTION;
@@ -413,7 +379,7 @@ main: BEGIN
       LEAVE body;
     END IF;
 
-    -- ---- Authority, after the lock ----
+    -- Authority, after the lock
     SET @s1_stage = 'authority';
     IF ( verify_person_edit_permission( p_personGUID, p_credential, l_target_id ) <> @OK ) THEN
       SET l_outcome = 'NOT_PERMITTED';
@@ -425,7 +391,7 @@ main: BEGIN
       LEAVE body;
     END IF;
 
-    -- ---- Write ----
+    -- Write
     -- Only the supplied contact fields change. The row version moves only if a value differs.
     SET @s1_stage = 'update_person';
     SET l_dup = 0;
@@ -461,7 +427,7 @@ main: BEGIN
     SET l_outcome = 'SAVED';
   END body;
 
-  -- ---- Finish: commit what this call owns, or undo it ----
+  -- Finish: commit what this call owns, or undo it
   SET @s1_stage = 'finish';
   IF ( l_outcome = 'SAVED' ) THEN
     IF ( l_own = 1 ) THEN

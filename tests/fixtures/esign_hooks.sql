@@ -1,6 +1,5 @@
--- Test-only failure injection for the e-signature tests. Load into a disposable test database only.
--- A row in ge_fail makes the next write to that table fail: 'history' is the history insert, 'live' the
--- delete of the live record.
+-- Test-only failure injection for the e-signature tests; load into a disposable database only.
+-- A row in ge_fail makes the next write to that table fail: history is the history insert, live the delete of the live record.
 
 DROP TABLE IF EXISTS ge_fail;
 CREATE TABLE ge_fail ( tbl VARCHAR(16) NOT NULL ) ENGINE = MyISAM;

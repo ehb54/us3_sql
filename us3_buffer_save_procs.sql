@@ -1,37 +1,10 @@
---
--- us3_buffer_save_procs.sql
---
--- Atomic buffer save, contract version 1.
---   save_buffer              standalone entry: owns the transaction
---   save_buffer_in_import    entry for a caller that already holds a transaction
---   buffer_save_capabilities supported operation and version pairs
---   buffer_save_core         shared body; not for application grants
--- Buffer components are shared reference data: they are checked, never created or changed.
--- Spectra (extinctionProfile, spectrum) are not touched. Run as us3admin, after us3_buffer_procs.sql
---
+-- us3_buffer_save_procs.sql: atomic buffer save and its capabilities entry; buffer components are checked, never changed.
+-- Run as us3admin after us3_buffer_procs.sql. Outcome names are listed in us3_procedures.sql.
 
 DELIMITER $$
 
--- Shared body of both save entries. p_mode is 'standalone' or 'import'.
--- It verifies the caller itself, so a grant on it would still not skip authentication.
---
--- Returns one row: outcome, buffer_id, buffer_guid, revision. The ID, GUID and revision are
--- NULL unless the outcome is SAVED or REPLAYED. The detail of a refusal is left in @US3_LAST_ERROR.
---   SAVED                  the aggregate was written (in import mode, until the caller commits)
---   REPLAYED               the same request was saved before; the original result is returned
---   TRANSACTION_ACTIVE     standalone entry called inside a transaction; nothing was done
---   TRANSACTION_REQUIRED   import entry called outside a transaction; nothing was done
---   NOT_PERMITTED          bad credentials, or no authority over the target
---   INCOMPATIBLE_CONTRACT  unsupported contract version
---   INVALID_PAYLOAD        malformed request, duplicate or overlapping references, bad values
---   NOT_FOUND              edit target does not exist
---   DUPLICATE_GUID         create with the GUID of an existing buffer
---   STALE_REVISION         the buffer changed since expected_revision
---   KEY_CONFLICT           request key reused with other contents or by another person
---   COMPONENT_NOT_FOUND    a buffer component ID does not exist
---   WRITE_FAILED           a database error; the changes of this save were rolled back
---   TRANSACTION_LOST       import mode only: the database ended the caller's whole transaction
---                          (a deadlock), so the importer must restart the entire import
+-- Shared body of both save entries (p_mode is 'standalone' or 'import'); it verifies the caller itself.
+-- Returns outcome, buffer_id, buffer_guid, revision; also COMPONENT_NOT_FOUND.
 DROP PROCEDURE IF EXISTS buffer_save_core$$
 CREATE PROCEDURE buffer_save_core( p_mode              VARCHAR(10),
                                    p_personGUID        CHAR(36),
@@ -109,10 +82,7 @@ main: BEGIN
   DECLARE t_dens         VARCHAR(60) DEFAULT '~';
   DECLARE t_visc         VARCHAR(60) DEFAULT '~';
 
-  -- Any database error: restore the session, then undo this call's writes and report it.
-  -- A caller's own transaction is rolled back only as far as this call's savepoint. If InnoDB
-  -- already ended the whole transaction (a deadlock), the savepoint is gone: the outcome is
-  -- TRANSACTION_LOST and the importer must restart the entire import.
+  -- On a database error, undo this call's writes to its savepoint; after a deadlock the transaction is gone (TRANSACTION_LOST).
   DECLARE EXIT HANDLER FOR SQLEXCEPTION
   BEGIN
     DECLARE l_lost  TINYINT DEFAULT 0;
@@ -191,7 +161,7 @@ main: BEGIN
       LEAVE body;
     END IF;
 
-    -- ---- Validate the request, without reading any state ----
+    -- Validate the request, without reading any state
     SET @s1_stage = 'validate';
     SET l_outcome = 'INVALID_PAYLOAD';
 
@@ -499,9 +469,8 @@ main: BEGIN
       SET l_last = l_id;
     END LOOP fold_rm;
 
-    -- ---- Resolve references (re-checked under lock below) ----
-    -- A refusal here is held back until the request key is claimed: a retry of a request that
-    -- already committed must return its original result even if the state has moved on since.
+    -- Resolve references (re-checked under lock below)
+    -- A refusal here waits until the request key is claimed, so a retry of a committed request returns its first result.
     SET @s1_stage = 'resolve';
     resolve: BEGIN
       SELECT COUNT(*) INTO l_count FROM bufferComponent c JOIN s1_bup u ON u.component_id = c.bufferComponentID;
@@ -528,7 +497,7 @@ main: BEGIN
       END IF;
     END resolve;
 
-    -- ---- The unit of work ----
+    -- The unit of work
     SET @s1_stage = 'begin';
     IF ( p_mode = 'standalone' ) THEN
       START TRANSACTION;
@@ -625,7 +594,7 @@ main: BEGIN
       SET l_last = l_id;
     END LOOP lock_components;
 
-    -- ---- Authority, after the locks ----
+    -- Authority, after the locks
     SET @s1_stage = 'authority';
     IF ( l_create = 1 ) THEN
       SELECT COUNT(*) INTO l_count FROM people WHERE personID = l_owner;
@@ -663,7 +632,7 @@ main: BEGIN
       END IF;
     END IF;
 
-    -- ---- Writes ----
+    -- Writes
     IF ( l_create = 1 ) THEN
       SET @s1_stage = 'create_root';
       INSERT INTO buffer SET
@@ -736,7 +705,7 @@ main: BEGIN
     SET l_outcome = 'SAVED';
   END body;
 
-  -- ---- Finish: commit what this call owns, or undo it ----
+  -- Finish: commit what this call owns, or undo it
   SET @s1_stage = 'finish';
   IF ( l_outcome = 'SAVED' ) THEN
     IF ( l_own = 1 ) THEN

@@ -1,12 +1,7 @@
 <?php
 require_once __DIR__ . '/save_lib.php';
-// Atomic replace of a run's data for a re-import (replace_run_data_in_import, import_run_capabilities).
-// Run with: php tests/run.php test_ir_
-//
-// The tests use their own database, loaded from this checkout plus tests/fixtures/import_run_hooks.sql
-// (failure injection, test only), and three logins: the application account (EXECUTE on the import
-// allowlist only), an independent reader (SELECT only) and a fixture account. Every assertion on durable
-// state reads through the reader. Account and database names are unique to this file.
+// Atomic replace of a run's data for a re-import. Run: php tests/run.php test_ir_
+// Uses its own database (tests/fixtures/import_run_hooks.sql); assertions on stored state read through a SELECT-only login.
 
 function ir_name()
 {
@@ -205,7 +200,6 @@ function ir_arm( $tbl, $n )
   $f->close();
 }
 
-// ---------------------------------------------------------------------------------------------
 
 function test_ir_capabilities_name_the_operation()
 {

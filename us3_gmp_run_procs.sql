@@ -1,37 +1,10 @@
---
--- us3_gmp_run_procs.sql
---
--- Atomic creation of a GMP run and atomic reset of a failed run, contract version 1.
---   save_gmp_run          one transaction for the autoflow row and everything seeded with it
---   reset_gmp_run         one transaction for the failed-run reset
---   gmp_run_capabilities  supported operation and version pairs
--- Each entry needs a request key; a retry with the same key and contents returns the first result.
--- The calling person is checked as the procedures they replace check it: any valid login.
--- Run as us3admin, after us3_autoflow_procs.sql and us3_autoflow_txn_procs.sql
---
+-- us3_gmp_run_procs.sql: atomic creation of a GMP run and atomic reset of a failed run, each with a request key.
+-- Run as us3admin after us3_autoflow_procs.sql and us3_autoflow_txn_procs.sql. Outcome names are listed in us3_procedures.sql.
 
 DELIMITER $$
 
--- Creates the autoflow row, its stages row, and for a GMP run the e-signature record, the status
--- record and the ABDE or VEL-MWL analysis rows, in one transaction.
---
--- p_payload members (all required): variant (instrument, datadisk or protdev), run (the autoflow
--- fields, by variant), review (null, or name, operators, reviewers, approvers, smes, log as text),
--- status_json (text, null exactly when review is null), abde_etype (SWL or MWL, needed for an ABDE
--- run with a review, otherwise null), history_id (the parent history run a protdev run marks as
--- processed, otherwise null).
---
--- Returns one row: outcome, autoflow_id, gmp_review_id, status_id. The IDs are NULL unless the
--- outcome is SAVED or REPLAYED (gmp_review_id and status_id stay NULL for a run without a review).
---   SAVED                  the run was created
---   REPLAYED               the same request was saved before; the original result is returned
---   TRANSACTION_ACTIVE     called inside a transaction; nothing was done
---   NOT_PERMITTED          bad credentials
---   INCOMPATIBLE_CONTRACT  unsupported contract version
---   INVALID_PAYLOAD        malformed request, bad values
---   NOT_FOUND              the parent history run of a protdev run does not exist
---   KEY_CONFLICT           request key reused with other contents or by another person
---   WRITE_FAILED           a database error; the changes of this call were rolled back
+-- Creates a run's autoflow, stages, e-signature, status and analysis rows in one transaction; returns outcome, autoflow_id, gmp_review_id, status_id.
+-- p_payload members, all required: variant, run, review, status_json, abde_etype, history_id.
 DROP PROCEDURE IF EXISTS save_gmp_run$$
 CREATE PROCEDURE save_gmp_run( p_person_guid      CHAR(36),
                                p_credential       VARCHAR(80),
@@ -132,7 +105,7 @@ main: BEGIN
       LEAVE body;
     END IF;
 
-    -- ---- Validate the request, without reading any state ----
+    -- Validate the request, without reading any state
     SET @gr_stage = 'validate';
     SET l_outcome = 'INVALID_PAYLOAD';
 
@@ -303,7 +276,7 @@ main: BEGIN
     SET l_canon = CONCAT( l_canon, '|', COALESCE( l_etype, '~' ) );
     SET l_sha = SHA2( l_canon, 256 );
 
-    -- ---- The counter is raised outside the unit of work (ALTER TABLE commits) ----
+    -- The counter is raised outside the unit of work (ALTER TABLE commits)
     SET @gr_stage = 'counter';
     SELECT `AUTO_INCREMENT` INTO l_auto FROM information_schema.TABLES
     WHERE  TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'autoflow';
@@ -315,7 +288,7 @@ main: BEGIN
       DEALLOCATE PREPARE gr_st;
     END IF;
 
-    -- ---- The unit of work ----
+    -- The unit of work
     SET @gr_stage = 'begin';
     START TRANSACTION;
     SET l_own = 1;
@@ -351,7 +324,7 @@ main: BEGIN
       LEAVE body;
     END IF;
 
-    -- ---- Writes ----
+    -- Writes
     SET @gr_stage = 'parent';
     IF ( l_variant = 'protdev' ) THEN
       SELECT COUNT(*) INTO l_count FROM autoflowHistory WHERE ID = l_history_id FOR UPDATE;
@@ -455,21 +428,8 @@ main: BEGIN
   SELECT l_outcome AS outcome, l_run_id AS autoflow_id, l_review_id AS gmp_review_id, l_status_id AS status_id;
 END$$
 
--- Resets a failed run for a fresh start from LIVE_UPDATE, in one transaction: the stage, intensity,
--- status and failed records, the analysis requests (cancelled), their history, the model links, the
--- run's history row and the autoflow fields set by later stages, the dropped-triple flags of the
--- report rows and the run's own report state. Records that are already gone are skipped, as the
--- separate procedures skip them. The run itself must exist. Only records of this run are changed.
---
--- p_payload members (all required): autoflow_id (integer), intensity_id, status_id and failed_id
--- (integer or null), analysis_ids and report_ids (arrays of integers), expected_status (null, or the
--- status the run was read at; a different current status refuses the reset).
---
--- Returns one row: outcome, autoflow_id, current_status.
---   SAVED, REPLAYED, TRANSACTION_ACTIVE, NOT_PERMITTED, INCOMPATIBLE_CONTRACT, INVALID_PAYLOAD,
---   KEY_CONFLICT, WRITE_FAILED  as save_gmp_run
---   NOT_FOUND       the run does not exist
---   STATUS_CHANGED  the run is not at expected_status; current_status is where it is
+-- Resets a failed run to LIVE_UPDATE in one transaction; returns outcome, autoflow_id, current_status. STATUS_CHANGED: not at expected_status.
+-- p_payload members, all required: autoflow_id, intensity_id, status_id, failed_id, analysis_ids, report_ids, expected_status.
 DROP PROCEDURE IF EXISTS reset_gmp_run$$
 CREATE PROCEDURE reset_gmp_run( p_person_guid      CHAR(36),
                                 p_credential       VARCHAR(80),
@@ -625,7 +585,7 @@ main: BEGIN
                              COALESCE( l_expected, '~' ) );
     SET l_sha = SHA2( l_canon, 256 );
 
-    -- ---- The unit of work ----
+    -- The unit of work
     SET @gr_stage = 'begin';
     START TRANSACTION;
     SET l_own = 1;
@@ -658,7 +618,7 @@ main: BEGIN
       LEAVE body;
     END IF;
 
-    -- ---- Lock the run, and compare its status when the caller named one ----
+    -- Lock the run, and compare its status when the caller named one
     SET @gr_stage = 'lock';
     SELECT COUNT(*) INTO l_count FROM autoflow WHERE ID = l_run_id;
     IF ( l_count = 0 ) THEN
@@ -679,7 +639,7 @@ main: BEGIN
       END IF;
     END IF;
 
-    -- ---- Writes, in the order of the separate procedures ----
+    -- Writes, in the order of the separate procedures
     SET @gr_stage = 'stages';
     UPDATE autoflowStages SET liveUpdate = DEFAULT, import = DEFAULT, editing = DEFAULT
     WHERE  autoflowID = l_run_id;

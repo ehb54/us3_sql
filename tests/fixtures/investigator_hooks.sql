@@ -1,7 +1,5 @@
--- Test-only hooks for the investigator save tests. Load into a disposable test database only.
---   iv_obs   one row per row-level write on people and operationRecord; MyISAM, so the rows
---            survive a rollback. actor is the person the save procedure verified.
---   iv_fail  arms a failure or a pause on the Nth write to a table; action dead raises a deadlock error.
+-- Test-only hooks for the investigator save tests; load into a disposable database only.
+-- iv_obs logs each row-level write (MyISAM, so it survives a rollback); iv_fail arms a failure or pause on the Nth write to a table.
 
 DROP TABLE IF EXISTS iv_obs;
 CREATE TABLE iv_obs (

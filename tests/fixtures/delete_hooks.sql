@@ -1,7 +1,5 @@
--- Test-only hooks for the data delete tests. Load into a disposable test database only.
---   dd_obs   one row per row deleted from the data tables; MyISAM, so the rows survive a rollback.
---   dd_fail  arms a failure or a pause on the Nth delete from a table.
--- Cascaded deletes do not fire triggers, so cascades are checked by comparing state, not by this log.
+-- Test-only hooks for the data delete tests; load into a disposable database only.
+-- dd_obs logs each row deleted (MyISAM, so it survives a rollback); dd_fail arms a failure or pause on the Nth delete from a table.
 
 DROP TABLE IF EXISTS dd_obs;
 CREATE TABLE dd_obs (

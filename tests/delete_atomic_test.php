@@ -1,12 +1,7 @@
 <?php
 require_once __DIR__ . '/save_lib.php';
-// Atomic deletes of a solution, a buffer and an analyte (delete_*_atomic, delete_atomic_capabilities) and the
-// legacy delete_solution fix. Run with: php tests/run.php da_
-//
-// The tests use their own database, loaded from this checkout plus tests/fixtures/delete_atomic_hooks.sql
-// (observation and failure injection, test only), and four logins: the application account (EXECUTE on an
-// allowlist only), an independent reader (SELECT only), a fixture account and the shipped desktop principal.
-// Every assertion on durable state reads through the reader. Account and database names are unique to this file.
+// Atomic deletes of a solution, a buffer and an analyte. Run: php tests/run.php da_
+// Uses its own database (tests/fixtures/delete_atomic_hooks.sql); assertions on stored state read through a SELECT-only login.
 
 function da_name()
 {
@@ -92,12 +87,8 @@ function da_ids()
                 'S3' => '00000000-0000-4000-8000-0000000e0003', 'S4' => '00000000-0000-4000-8000-0000000e0004' );
 }
 
-// Resets data to the seed.
-//   Buffers  1 (Alice, free), 2 (Alice, used by solutions 1, 2 and 4), 3 (Carol, free)
-//   Analytes 1 (Alice, used by solutions 1 and 2), 2 (Alice, free), 3 (Carol, free)
-//   Solutions 1 (Alice, used by an experiment), 2 (Alice, free), 3 (Carol, free), 4 (Alice, named by a protocol)
-// Every component 1 to 3 of every type holds a spectrum row (buffer and analyte) and an extinction profile
-// (buffer, analyte and solution), so a delete that removes rows of another type or ID shows.
+// Resets data to the seed: buffers 1 and 3 free, 2 used by solutions 1, 2 and 4; analytes 1 used, 2 and 3 free; solution 1 used by an experiment, 4 by a protocol.
+// Every component 1 to 3 of each type has spectrum and extinction profile rows, so a delete of another type or ID shows.
 function da_seed()
 {
   da_boot();
@@ -337,9 +328,7 @@ function da_expected_after( $before, $kind, $id, $key = null, $row = null )
   return $after;
 }
 
-// ---------------------------------------------------------------------------------------------
 // Capabilities, successful deletes, orphans
-// ---------------------------------------------------------------------------------------------
 
 function test_da_capabilities_list_the_three_deletes_and_refuse_a_bad_credential()
 {
@@ -414,9 +403,7 @@ function test_da_a_delete_keeps_the_constituents_of_a_solution()
   assert_eq( 2, da_count( 'SELECT COUNT(*) FROM solutionBuffer' ), 'the other solutions keep their buffer links' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Stale revision, not found, in use
-// ---------------------------------------------------------------------------------------------
 
 function test_da_a_stale_revision_is_refused_and_the_current_one_deletes()
 {
@@ -498,9 +485,7 @@ function test_da_a_record_becomes_deletable_once_the_use_is_gone()
   assert_eq( 'DELETED', da_delete( $db, 'solution', 'alice', uuid(), da_rev( 'solution', 1 ), 1 )['outcome'], 'deleted after the experiment link is gone' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Replay and key conflicts
-// ---------------------------------------------------------------------------------------------
 
 function test_da_a_repeated_request_returns_the_original_result_and_changes_nothing()
 {
@@ -563,9 +548,7 @@ function test_da_a_replay_needs_valid_credentials()
   assert_eq( 'NOT_PERMITTED', $row['outcome'], 'a wrong password is not given the earlier result' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Authority: the same decisions as the legacy procedures
-// ---------------------------------------------------------------------------------------------
 
 function da_legacy_class( $status )
 {
@@ -647,9 +630,7 @@ function test_da_the_execute_only_account_deletes_and_cannot_write_directly()
   assert_eq( $before, da_state(), 'refused calls changed nothing' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Atomicity: a failure at every write leaves the previous state
-// ---------------------------------------------------------------------------------------------
 
 function da_failure_points()
 {
@@ -730,9 +711,7 @@ function test_da_the_legacy_delete_solution_keeps_its_results()
   assert_eq( 0, da_count( 'SELECT COUNT(*) FROM solutionBuffer WHERE solutionID IN ( 2, 3 )' ), 'its links went with it' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Races, with a second connection
-// ---------------------------------------------------------------------------------------------
 
 // The delete holds its locks (asleep in its first child delete) while another session adds an experiment link:
 // the link waits for the delete and then fails its foreign key, so no link is silently removed.
@@ -1019,9 +998,7 @@ function test_da_deletes_of_a_solution_and_its_constituents_do_not_deadlock()
   } );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Joined transaction
-// ---------------------------------------------------------------------------------------------
 
 function test_da_inside_a_callers_transaction_the_delete_joins_it()
 {

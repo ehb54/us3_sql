@@ -1,13 +1,7 @@
 <?php
 require_once __DIR__ . '/save_lib.php';
-// Atomic buffer save (save_buffer, save_buffer_in_import, buffer_save_capabilities).
-// Run with: php tests/run.php bs_
-//
-// The cases follow the S1 test plan structure for buffers. The tests use their own database, loaded from this
-// checkout plus tests/fixtures/buffer_hooks.sql (observation and failure injection, test only), and four
-// logins: the application account (EXECUTE on the buffer allowlist only), an independent reader (SELECT
-// only), a fixture account and the shipped desktop principal. Every assertion on durable state reads through
-// the reader. Account and database names are unique to this file.
+// Atomic buffer save. Run: php tests/run.php bs_
+// Uses its own database (tests/fixtures/buffer_hooks.sql); assertions on stored state read through a SELECT-only login.
 
 function bs_name()
 {
@@ -255,10 +249,8 @@ function bs_disarm()
   tl_disarm( 'bs' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Characterization of the current write path: new_buffer, add_buffer_component, update_buffer,
 // delete_buffer_components and the extinction profile procedures, called as the desktop does
-// ---------------------------------------------------------------------------------------------
 
 function bs_legacy( $db, $proc, $args )
 {
@@ -313,9 +305,7 @@ function test_bs_t1_legacy_create_and_edit_are_the_oracle()
   assert_eq( array_column( $created['links'], 'conc_e' ), array_column( $mine['links'], 'conc_e' ), 'stored FLOATs equal the legacy path' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Create, edit, clear, remove child, reopen
-// ---------------------------------------------------------------------------------------------
 
 function test_bs_create_with_existing_components()
 {
@@ -474,9 +464,7 @@ function test_bs_manual_and_legacy_marker()
   assert_eq( $before, bs_state(), 'state unchanged' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Failure at every write boundary leaves the previous aggregate
-// ---------------------------------------------------------------------------------------------
 
 function test_bs_failure_after_the_root_and_after_each_child_write()
 {
@@ -534,9 +522,7 @@ function test_bs_an_observer_sees_only_complete_states_during_the_save()
   assert_eq( 2, count( bs_buffer( $guid )['links'] ), 'the committed state is complete' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Retry, conflict, races
-// ---------------------------------------------------------------------------------------------
 
 function test_bs_retry_with_the_same_key_commits_once()
 {
@@ -590,9 +576,7 @@ function test_bs_same_key_with_changed_contents_conflicts()
   assert_true( $mid !== $after, 'the edit changed state' );
 }
 
-// The MyISAM observation tables take table locks for a whole statement, so a statement that waits on a
-// row lock while it fires a trigger would hold them against the other session. The claim INSERT is such a
-// statement, so the races run without the operationRecord insert trigger.
+// The claim INSERT would hold the MyISAM observation tables' locks against the other session, so the races run without its trigger.
 function bs_without_claim_trigger( callable $fn )
 {
   tl_without_claim_trigger( 'bs', $fn );
@@ -702,9 +686,7 @@ function test_bs_negative_control_without_the_buffer_lock_both_racing_edits_comm
   assert_true( $both > 0, 'without the lock both edits from one revision committed in some round (lost update)' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Authority
-// ---------------------------------------------------------------------------------------------
 
 function test_bs_authority_is_enforced_and_refusals_change_nothing()
 {
@@ -765,9 +747,7 @@ function test_bs_a_wrong_credential_and_an_unsupported_version_are_refused_befor
   assert_eq( 'NOT_PERMITTED', $bad[0][0]['outcome'], 'capabilities refuse a bad credential' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Grants
-// ---------------------------------------------------------------------------------------------
 
 function test_bs_the_execute_only_account_saves_and_cannot_write_directly()
 {
@@ -794,14 +774,12 @@ function test_bs_the_execute_only_account_saves_and_cannot_write_directly()
   assert_eq( $before, bs_state(), 'refused calls changed nothing' );
   // The allowlisted delete still refuses a buffer a solution uses
   assert_eq( 516, (int) bs_call( $db, 'delete_buffer', 'alice', array( 2 ) )[0][0]['status'], 'delete_buffer: BUFFER_IN_USE' );
-  // The shipped desktop principal can still call the legacy mutators (pre-cutover state)
+  // The shipped desktop principal can still call the legacy mutators
   $legacyDb = bs_connect( 'legacy' );
   assert_eq( 0, bs_legacy( $legacyDb, 'add_buffer_component', array( 1, 3, 1 ) ), 'the legacy account can still call the mutators' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // In-use rules and the lock order shared with the solution save
-// ---------------------------------------------------------------------------------------------
 
 function test_bs_a_buffer_used_by_a_solution_can_be_edited_but_not_deleted()
 {
@@ -841,9 +819,7 @@ function test_bs_a_buffer_edit_and_a_solution_save_on_the_same_buffer_do_not_dea
   } );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Transaction mode and composition with an outer unit of work
-// ---------------------------------------------------------------------------------------------
 
 function test_bs_the_standalone_entry_refuses_an_active_transaction()
 {
@@ -946,9 +922,7 @@ function test_bs_every_write_is_attributed_to_the_verified_person()
   assert_eq( null, $db->query( 'SELECT @s1_verified_actor' )->fetch_row()[0], 'the mirror is cleared on exit' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Invalid requests and typed refusals
-// ---------------------------------------------------------------------------------------------
 
 function test_bs_invalid_requests_are_refused_without_a_write()
 {
@@ -1096,9 +1070,7 @@ function test_bs_the_request_digest_does_not_depend_on_group_concat_max_len()
   assert_eq( 'KEY_CONFLICT', bs_save( $db, 'alice', $ekey, $one['revision'], bs_edit_body( $guid, array(), array( 'remove' => array_slice( $rm, 0, 28 ) ) ) )['outcome'], 'a shorter remove list is a conflict' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // A real deadlock inside an import ends the whole transaction
-// ---------------------------------------------------------------------------------------------
 
 function test_bs_a_deadlock_in_an_import_reports_transaction_lost_and_leaves_the_connection_clean()
 {
@@ -1157,9 +1129,7 @@ function test_bs_a_deadlock_in_an_import_reports_transaction_lost_and_leaves_the
   throw new TestFailure( 'could not make the importer the deadlock victim in 6 attempts (last: ' . ( $why ?? '?' ) . ')' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Create owner: the same decision as new_buffer, which only verifies the caller
-// ---------------------------------------------------------------------------------------------
 
 function test_bs_create_owner_decision_equals_new_buffer()
 {
@@ -1177,9 +1147,7 @@ function test_bs_create_owner_decision_equals_new_buffer()
   assert_eq( 9, $accepted, 'three verified callers may create for each of the three people' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Revision read: the value save_buffer expects, with the access of get_buffer_info
-// ---------------------------------------------------------------------------------------------
 
 function bs_revision_read( $db, $who, $id, $password = null )
 {

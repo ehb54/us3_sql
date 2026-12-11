@@ -1,12 +1,7 @@
 <?php
 require_once __DIR__ . '/save_lib.php';
-// GMP e-signature record: authority on the existing procedures, sign_gmp_review_record,
-// archive_gmp_review_record, gmp_review_capabilities and get_gmp_review_revision.
-// Run with: php tests/run.php ge_
-//
-// Two databases are loaded: the one under test and an oracle loaded from the SQL this change started from
-// (US3_TEST_ESIGN_ORACLE_COMMIT, default 491c790; the test is skipped when git cannot supply it). The same
-// calls run against both, so the permission matrix shows what the old procedures allowed and what is now refused.
+// GMP e-signature authority and atomic operations. Run: php tests/run.php ge_
+// The permission matrix runs the same calls against the base SQL (US3_TEST_ESIGN_ORACLE_COMMIT, default 491c790; skipped when git cannot supply it).
 
 function ge_name()
 {
@@ -208,9 +203,7 @@ function ge_archive( $db, $who, $key, $revision, $id = 12, $af = 101 )
   return $sets[0][0];
 }
 
-// ---------------------------------------------------------------------------------------------
-// Authority of the existing procedures: the same calls against the old SQL and the new SQL
-// ---------------------------------------------------------------------------------------------
+// Authority of the existing procedures: the same calls against the base SQL and this SQL
 
 // One legacy call as a person; the procedure's status, or the SQL error number when it raises one
 function ge_legacy( $db, $op, $who, $id, $af )
@@ -232,7 +225,7 @@ function ge_legacy( $db, $op, $who, $id, $af )
   }
 }
 
-// [operation, record, run, who] => allowed by the new SQL. The old SQL allowed every signed-in caller.
+// [operation, record, run, who] => allowed by this SQL; the base SQL allowed every signed-in caller.
 function ge_matrix()
 {
   $m = array();
@@ -317,9 +310,7 @@ function test_ge_legacy_missing_record_and_bad_credentials_keep_their_answers()
   assert_eq( 1, (int) ge_one( 'SELECT COUNT(*) FROM autoflowGMPReportEsign WHERE ID = 12' ), 'the record is kept' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // sign_gmp_review_record
-// ---------------------------------------------------------------------------------------------
 
 function test_ge_sign_moves_the_callers_entry_and_returns_the_revision()
 {
@@ -481,9 +472,7 @@ function test_ge_two_racing_signatures_from_one_revision_commit_one()
   }
 }
 
-// ---------------------------------------------------------------------------------------------
 // archive_gmp_review_record
-// ---------------------------------------------------------------------------------------------
 
 function test_ge_archive_copies_and_deletes_in_one_call()
 {
@@ -584,9 +573,7 @@ function test_ge_the_old_sequence_lost_the_record_when_the_history_copy_failed()
   assert_eq( 0, (int) ge_one( 'SELECT COUNT(*) FROM autoflowGMPReportEsignHistory WHERE ID = 12', ge_oracle_name() ), 'and there is no history row' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Capabilities, revision and grants
-// ---------------------------------------------------------------------------------------------
 
 function test_ge_capabilities_and_revision()
 {

@@ -1,13 +1,7 @@
 <?php
 require_once __DIR__ . '/save_lib.php';
-// Atomic deletes of experiment data: delete_experiment, clear_data_for_experiment, delete_rawData, delete_editedData,
-// delete_rawData_record, delete_editedData_checked, data_delete_capabilities.
-// Run with: php tests/run.php test_dd_
-//
-// The tests use their own database, loaded from this checkout plus tests/fixtures/delete_hooks.sql (observation and
-// failure injection, test only), and four logins: the application account (EXECUTE on the delete routines only), an
-// independent reader (SELECT only), a fixture account and a legacy-style account. When US3_TEST_ORACLE_SQL_DIR is set,
-// a second database loaded from the SQL in US3_TEST_ORACLE_SQL_DIR (the routines before this change) is the oracle for the unchanged permissions and outcomes.
+// Atomic deletes of experiment data. Run: php tests/run.php test_dd_
+// Uses its own database (tests/fixtures/delete_hooks.sql); assertions on stored state read through a SELECT-only login.
 
 function dd_name( $base = false )
 {
@@ -86,15 +80,8 @@ function dd_ins( $f, $sql )
   $f->query( $sql );
 }
 
-// Resets the data to the seed.
-//   E10 RUNA  Alice: raw 101 (edits 201, 202), raw 102 (edit 203), models 301 (edit 201) and 302 (edit 203),
-//             noise 401, report 501 with a document on edit 201, one speed step, one time state
-//   E20 RUNB  Carol: raw 111, edit 211, model 311
-//   E30 RUNG  Alice: raw 121, edit 221, model 321; an autoflow row names the run
-//   E40 RUNM  Alice: raw 131, edit 231, model 331; an autoflow model link names model 331 under 2DSA_IT
-//   E41 RUNN  Alice: raw 141, edit 241, model 341; a link names 341 under a key the Manage Data tool does not read
-//   E50 RUNC  Alice: raw 151, edit 251; a rotor calibration names the experiment
-//   E60 RUNH  Alice: raw 161, edit 261; the autoflow history names the run
+// Resets the data to the seed: runs E10 (Alice, a full set), E20 (Carol), E30, E40 and E41 (named by autoflow rows),
+// E50 (rotor calibration) and E60 (autoflow history).
 function dd_seed( $base = false )
 {
   dd_boot( $base );
@@ -247,9 +234,7 @@ function dd_legacy_calls()
   return array( 'delete_experiment' => 10, 'clear_data_for_experiment' => 10, 'delete_rawData' => 10, 'delete_editedData' => 201 );
 }
 
-// ---------------------------------------------------------------------------------------------
-// The legacy names keep their outcomes and permissions; the old procedures are the oracle
-// ---------------------------------------------------------------------------------------------
+// The legacy names keep their outcomes and permissions, as the base procedures give them
 
 function test_dd_legacy_deletes_remove_what_they_always_removed()
 {
@@ -295,9 +280,7 @@ function test_dd_permissions_and_outcomes_match_the_old_procedures()
   assert_eq( 24, $cases, 'cases compared' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Atomic: a failure anywhere leaves everything intact
-// ---------------------------------------------------------------------------------------------
 
 function dd_failure_cases()
 {
@@ -398,9 +381,7 @@ function test_dd_a4_inside_a_callers_transaction_only_this_calls_writes_are_undo
   assert_eq( 0, dd_count( 'SELECT COUNT(*) FROM rawData WHERE experimentID = 10' ), 'the commit makes it durable' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Scope of the new per-record entries
-// ---------------------------------------------------------------------------------------------
 
 function test_dd_b1_a_raw_record_delete_removes_one_record_not_the_whole_run()
 {
@@ -443,9 +424,7 @@ function test_dd_b3_the_placeholder_edit_cannot_be_deleted()
   assert_eq( 1, dd_count( 'SELECT COUNT(*) FROM editedData WHERE editedDataID = 1' ), 'placeholder stays' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Use checks
-// ---------------------------------------------------------------------------------------------
 
 function test_dd_c1_a_run_a_gmp_run_names_is_refused_by_the_checked_entries_only()
 {
@@ -486,9 +465,7 @@ function test_dd_c3_a_run_that_names_a_rotor_calibration_is_refused()
   assert_eq( 0, dd_call( $db, 'delete_rawData', 'alice', array( 50 ) ), 'the raw data delete has no such check' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Revision check, permissions of the new entries, capabilities, grants
-// ---------------------------------------------------------------------------------------------
 
 function test_dd_d1_a_stale_row_version_is_refused()
 {
@@ -567,9 +544,7 @@ function dd_sets_for( $db, $proc, $who, $args )
                                                            array_merge( array( $p[0], $pw ), $args ) ) ) . ')' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Locking: deletes and the check wait for each other without a deadlock
-// ---------------------------------------------------------------------------------------------
 
 function test_dd_e1_two_deletes_on_one_run_wait_for_each_other_and_both_finish()
 {

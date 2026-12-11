@@ -407,9 +407,7 @@ BEGIN
 END$$
 
 -- DELETEs a analyte, plus information in related tables.
--- The analyte row is locked first, as the solution save locks it, so a solution cannot attach
--- the analyte while this checks that no solution uses it. Outside a transaction this routine
--- owns its own; inside one it joins it and leaves the commit to the caller.
+-- Locks the analyte row first, as the solution save does; joins the caller's transaction or owns its own.
 DROP PROCEDURE IF EXISTS delete_analyte$$
 CREATE PROCEDURE delete_analyte ( p_personGUID CHAR(36),
                                   p_password   VARCHAR(80),

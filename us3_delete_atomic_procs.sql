@@ -1,34 +1,9 @@
---
--- us3_delete_atomic_procs.sql
---
--- Atomic deletes of a solution, a buffer and an analyte, contract version 1.
---   delete_solution_atomic, delete_buffer_atomic, delete_analyte_atomic   entries
---   delete_atomic_capabilities                                            supported operation and version pairs
---   delete_atomic_core                                                    shared body; not for application grants
--- Each entry takes the caller, contract version, request key, the revision the caller last read
--- (get_solution_revision, get_buffer_revision, get_analyte_revision) and the record ID.
--- Outside a transaction an entry owns its transaction; inside one it joins it with a savepoint
--- and leaves the commit to the caller, as the legacy delete procedures do.
--- Run as us3admin, after us3_solution_procs.sql and the save procedures
---
+-- us3_delete_atomic_procs.sql: atomic delete of a solution, buffer or analyte, with a request key and the revision the caller read.
+-- Run as us3admin after us3_solution_procs.sql and the save procedures. Outcome names are listed in us3_procedures.sql.
 
 DELIMITER $$
 
--- Returns one row: outcome, target_id, revision. The ID and revision are NULL unless the outcome is
--- DELETED or REPLAYED; the revision is the one the deleted row had.
---   DELETED                the record and its dependent rows were removed
---   REPLAYED               the same request was deleted before; the original result is returned
---   NOT_PERMITTED          bad credentials, or no authority over the record
---   INCOMPATIBLE_CONTRACT  unsupported contract version
---   INVALID_PAYLOAD        bad request key, missing revision or bad ID
---   NOT_FOUND              the record does not exist
---   IN_USE                 an experiment, protocol or solution still uses the record
---   STALE_REVISION         the record changed since expected_revision
---   KEY_CONFLICT           request key reused with other contents or by another person
---   WRITE_FAILED           a database error; the changes of this call were rolled back
---   TRANSACTION_LOST       joined mode only: the database ended the caller's whole transaction (a deadlock)
--- Lock order: the record row, then its own link rows, then the rows that could make it in use.
--- It never asks for a constituent lock while holding the solution lock, so it cannot deadlock with the saves.
+-- Returns outcome, target_id, revision (the revision the deleted row had). Locks the record, its link rows, then the rows that use it.
 DROP PROCEDURE IF EXISTS delete_atomic_core$$
 CREATE PROCEDURE delete_atomic_core( p_kind             VARCHAR(10),
                                      p_person_guid      CHAR(36),
@@ -142,7 +117,7 @@ main: BEGIN
 
     SET l_sha = SHA2( CONCAT_WS( '|', l_kind, p_contract_version, p_id, p_expected_revision ), 256 );
 
-    -- ---- The unit of work ----
+    -- The unit of work
     SET @s1_stage = 'begin';
     IF ( @@in_transaction = 0 ) THEN
       START TRANSACTION;
@@ -183,7 +158,7 @@ main: BEGIN
       LEAVE body;
     END IF;
 
-    -- ---- Authority first, then lock the record and check revision and use ----
+    -- Authority first, then lock the record and check revision and use
     -- Only an administrator is told that a record does not exist; nothing is locked before this check.
     SET @s1_stage = 'authority';
     IF ( p_kind = 'solution' ) THEN
@@ -262,7 +237,7 @@ main: BEGIN
       END IF;
     END IF;
 
-    -- ---- Writes: the dependent rows, then the record ----
+    -- Writes: the dependent rows, then the record
     SET @s1_stage = 'delete';
     IF ( p_kind = 'solution' ) THEN
       DELETE FROM solutionBuffer  WHERE solutionID = p_id;
@@ -294,7 +269,7 @@ main: BEGIN
     SET l_outcome  = 'DELETED';
   END body;
 
-  -- ---- Finish: commit what this call owns, or undo it ----
+  -- Finish: commit what this call owns, or undo it
   SET @s1_stage = 'finish';
   IF ( l_outcome IN ( 'DELETED', 'REPLAYED' ) ) THEN
     IF ( l_own = 1 ) THEN

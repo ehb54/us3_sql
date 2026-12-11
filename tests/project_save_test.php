@@ -1,13 +1,7 @@
 <?php
 require_once __DIR__ . '/save_lib.php';
-// Atomic project save (save_project, save_project_in_import, project_save_capabilities).
-// Run with: php tests/run.php test_ps_
-//
-// The tests use their own database, loaded from this checkout plus tests/fixtures/project_hooks.sql
-// (observation and failure injection, test only), and four logins: the application account (EXECUTE on the
-// project allowlist only), an independent reader (SELECT only), a fixture account and the shipped desktop
-// principal. Every assertion on durable state reads through the reader. Account and database names are
-// unique to this file.
+// Atomic project save. Run: php tests/run.php ps_
+// Uses its own database (tests/fixtures/project_hooks.sql); assertions on stored state read through a SELECT-only login.
 
 function ps_name()
 {
@@ -217,17 +211,13 @@ function ps_disarm()
   tl_disarm( 'ps' );
 }
 
-// The MyISAM observation tables take table locks for a whole statement, so a statement that waits on a
-// row lock while it fires a trigger would hold them against the other session. The claim INSERT is such a
-// statement, so the races run without the operationRecord insert trigger.
+// The claim INSERT would hold the MyISAM observation tables' locks against the other session, so the races run without its trigger.
 function ps_without_claim_trigger( callable $fn )
 {
   tl_without_claim_trigger( 'ps', $fn );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Characterization of the current write path: new_project2 and update_project2 as the desktop calls them
-// ---------------------------------------------------------------------------------------------
 
 function test_ps_t1_legacy_create_and_edit_are_the_oracle()
 {
@@ -271,9 +261,7 @@ function test_ps_t1_legacy_create_and_edit_are_the_oracle()
   assert_eq( '', $edited['project']['molecules'], 'empty text is stored as empty text' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Create, edit, replay
-// ---------------------------------------------------------------------------------------------
 
 function test_ps_create_stores_the_project_and_its_owner_link()
 {
@@ -423,9 +411,7 @@ function test_ps_stale_revision_is_refused_and_changes_nothing()
   assert_eq( 'STALE_REVISION', ps_save( $db, 'alice', uuid(), $ok['revision'], ps_edit_body( ps_ids()['P1'], array( 'notes' => 'alice again' ) ) )['outcome'], 'alice is behind dave' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Authority, and missing versus refused
-// ---------------------------------------------------------------------------------------------
 
 function test_ps_authority_is_enforced_and_refusals_change_nothing()
 {
@@ -507,9 +493,7 @@ function test_ps_a_wrong_credential_and_an_unsupported_version_are_refused_befor
   assert_eq( 'NOT_PERMITTED', $bad[0][0]['outcome'], 'capabilities refuse a bad credential' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Delete
-// ---------------------------------------------------------------------------------------------
 
 function test_ps_delete_refuses_a_project_that_experiments_reference()
 {
@@ -519,7 +503,7 @@ function test_ps_delete_refuses_a_project_that_experiments_reference()
   assert_eq( 563, (int) ps_call( $db, 'delete_project', 'alice', array( 2 ) )[0][0]['status'], 'PROJECT_IN_USE' );
   assert_eq( $before, ps_state(), 'a refused delete changed nothing, and the experiment keeps its project' );
   assert_eq( 563, (int) ps_call( $db, 'delete_project', 'admin', array( 2 ) )[0][0]['status'], 'an administrator is refused too' );
-  // Once the experiment no longer references it, the delete goes through
+  // When the experiment is unlinked from the project, the delete goes through
   $f = ps_connect( 'fixture' );
   $f->query( 'UPDATE experiment SET projectID = NULL WHERE experimentID = 1' );
   assert_eq( 0, (int) ps_call( $db, 'delete_project', 'alice', array( 2 ) )[0][0]['status'], 'delete after the link is gone' );
@@ -608,9 +592,7 @@ function test_ps_delete_and_a_concurrent_experiment_link_never_unlink_silently()
   }
 }
 
-// ---------------------------------------------------------------------------------------------
 // Failure at every write boundary leaves the previous aggregate
-// ---------------------------------------------------------------------------------------------
 
 function test_ps_failure_at_each_write_leaves_the_previous_state()
 {
@@ -664,9 +646,7 @@ function test_ps_an_observer_sees_only_complete_states_during_the_save()
   assert_eq( 1, count( ps_project( $guid )['person'] ), 'the committed state is complete' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Races
-// ---------------------------------------------------------------------------------------------
 
 function test_ps_concurrent_identical_requests_commit_once()
 {
@@ -759,9 +739,7 @@ function test_ps_negative_control_without_the_project_lock_both_racing_edits_com
   assert_true( $both > 0, 'without the lock both edits from one revision committed in some round (lost update)' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Grants
-// ---------------------------------------------------------------------------------------------
 
 function test_ps_the_execute_only_account_saves_and_cannot_write_directly()
 {
@@ -791,9 +769,7 @@ function test_ps_the_execute_only_account_saves_and_cannot_write_directly()
   assert_eq( 0, (int) $sets[0][0]['status'], 'the legacy account can still call the mutators' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Transaction mode and attribution
-// ---------------------------------------------------------------------------------------------
 
 function test_ps_the_standalone_entry_refuses_an_active_transaction()
 {
@@ -882,9 +858,7 @@ function test_ps_every_write_is_attributed_to_the_verified_person()
   assert_eq( null, $db->query( 'SELECT @s1_verified_actor' )->fetch_row()[0], 'the mirror is cleared on exit' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Invalid requests and the values the columns accept
-// ---------------------------------------------------------------------------------------------
 
 function test_ps_invalid_requests_are_refused_without_a_write()
 {
@@ -984,9 +958,7 @@ function test_ps_an_edit_keeps_columns_that_are_null_in_a_legacy_row()
   assert_eq( array( null, null, 'Renamed' ), array( $p['expDesign'], $p['notes'], $p['description'] ), 'untouched NULL columns stay NULL' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Create owner: the same decision as new_project2
-// ---------------------------------------------------------------------------------------------
 
 function test_ps_create_owner_decision_equals_new_project2()
 {
@@ -1008,9 +980,7 @@ function test_ps_create_owner_decision_equals_new_project2()
   assert_eq( 8, $accepted, 'owner, administrator and operator with a permit' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Revision read: the value save_project expects, with the access of get_project_info
-// ---------------------------------------------------------------------------------------------
 
 function ps_revision_read( $db, $who, $id, $password = null )
 {

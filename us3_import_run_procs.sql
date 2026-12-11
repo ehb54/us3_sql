@@ -1,31 +1,10 @@
---
--- us3_import_run_procs.sql
---
--- Replace a run's data inside the importer's open transaction, contract version 1.
---   replace_run_data_in_import   removes the raw data, edits, models, noise, reports, cell and solution
---                                links of one run so the importer can write the new ones in the same
---                                transaction; it never commits
---   import_run_capabilities      supported operation and version pairs
---   get_run_revision             the stored revision of one run
--- Run as us3admin, after us3_exp_procs.sql, us3_expdata_procs.sql and us3_report_procs.sql
---
--- Its deletes cover the same tables as the rawset level of expdel_core in us3_data_delete_procs.sql, plus the cell and solution links.
---
+-- us3_import_run_procs.sql: replace a run's data inside the importer's transaction, and read the run's revision.
+-- Run as us3admin after us3_exp_procs.sql, us3_expdata_procs.sql and us3_report_procs.sql.
 
 DELIMITER $$
 
--- Returns one row: outcome, experiment_id, revision, raw_removed, edits_removed. The last three are
--- NULL unless the outcome is REPLACED. The detail of a refusal is left in @US3_LAST_ERROR.
---   REPLACED               the run's data was removed (until the caller commits); revision is the
---                          experiment's row version after the removal
---   TRANSACTION_REQUIRED   called outside a transaction; nothing was done
---   NOT_PERMITTED          bad credentials, or no authority over the run (the delete_rawData rule)
---   INCOMPATIBLE_CONTRACT  unsupported contract version
---   NOT_FOUND              the experiment does not exist
---   STALE_REVISION         the experiment changed since p_expected_revision (NULL skips the check)
---   WRITE_FAILED           a database error; this call's changes were rolled back to its savepoint
---   TRANSACTION_LOST       the database ended the caller's whole transaction (a deadlock), so the
---                          importer must restart the entire import
+-- Returns outcome, experiment_id, revision, raw_removed, edits_removed; the last three are NULL unless REPLACED.
+-- Never commits; called outside a transaction it returns TRANSACTION_REQUIRED.
 DROP PROCEDURE IF EXISTS replace_run_data_in_import$$
 CREATE PROCEDURE replace_run_data_in_import( p_person_guid        CHAR(36),
                                              p_credential         VARCHAR(80),

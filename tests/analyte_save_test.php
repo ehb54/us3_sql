@@ -1,13 +1,7 @@
 <?php
 require_once __DIR__ . '/save_lib.php';
-// Atomic analyte save (save_analyte, save_analyte_in_import, analyte_save_capabilities).
-// Run with: php tests/run.php an_
-//
-// The tests use their own database, loaded from this checkout plus tests/fixtures/analyte_hooks.sql
-// (observation and failure injection, test only), and four logins: the application account (EXECUTE on
-// the analyte allowlist only), an independent reader (SELECT only), a fixture account and the shipped
-// desktop principal. Every assertion on durable state reads through the reader. Account and database
-// names are unique to this file.
+// Atomic analyte save. Run: php tests/run.php an_
+// Uses its own database (tests/fixtures/analyte_hooks.sql); assertions on stored state read through a SELECT-only login.
 
 function an_name()
 {
@@ -87,9 +81,8 @@ function an_ids()
                 'B1' => '00000000-0000-4000-8000-0000000c0001', 'S1' => '00000000-0000-4000-8000-0000000e0001' );
 }
 
-// Resets data to the seed. Alice owns A1 (a protein that solution S-1 uses) and A3 (a DNA analyte with a
-// nucleotide record, an extinction profile and a legacy spectrum row); Carol owns A2. Person 6 holds an
-// operator permit for an instrument.
+// Resets data to the seed: Alice owns A1 (used by S-1) and A3 (DNA analyte with a profile and spectrum row); Carol owns A2.
+// Person 6 holds an operator permit for an instrument.
 function an_seed()
 {
   an_boot();
@@ -261,10 +254,8 @@ function an_disarm()
   tl_disarm( 'an' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Characterization of the current write path: new_analyte, update_analyte, set_nucleotide_info and
 // the extinction profile procedures, called as the desktop does
-// ---------------------------------------------------------------------------------------------
 
 function an_legacy( $db, $proc, $args )
 {
@@ -308,9 +299,7 @@ function test_an_t1_legacy_create_and_edit_are_the_oracle()
   assert_eq( array( array( 'personID' => 2 ) ), $edited['person'], 'owner kept' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Create, edit, clear, replace the extinction profile
-// ---------------------------------------------------------------------------------------------
 
 function test_an_create_a_protein()
 {
@@ -485,9 +474,7 @@ function test_an_an_edit_that_repeats_stored_values_advances_the_revision()
   assert_eq( 'INVALID_PAYLOAD', an_save( $db, 'alice', uuid(), $row['revision'], an_edit_body( an_ids()['A1'], array() ) )['outcome'], 'an edit that carries nothing' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Failure at every write boundary leaves the previous aggregate
-// ---------------------------------------------------------------------------------------------
 
 function test_an_failure_after_the_root_and_after_each_child_write()
 {
@@ -542,9 +529,7 @@ function test_an_an_observer_sees_only_complete_states_during_the_save()
   assert_eq( 1, count( an_analyte( $guid )['profile'] ), 'the committed state is complete' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Retry, conflict, races
-// ---------------------------------------------------------------------------------------------
 
 function test_an_retry_with_the_same_key_commits_once()
 {
@@ -610,9 +595,7 @@ function test_an_same_key_with_changed_contents_conflicts()
   assert_true( $mid !== $after, 'the edit changed state' );
 }
 
-// The MyISAM observation tables take table locks for a whole statement, so a statement that waits on a
-// row lock while it fires a trigger would hold them against the other session. The claim INSERT is such a
-// statement, so the races run without the operationRecord insert trigger.
+// The claim INSERT would hold the MyISAM observation tables' locks against the other session, so the races run without its trigger.
 function an_without_claim_trigger( callable $fn )
 {
   tl_without_claim_trigger( 'an', $fn );
@@ -720,9 +703,7 @@ function test_an_negative_control_without_the_analyte_lock_both_racing_edits_com
   assert_true( $both > 0, 'without the lock both edits from one revision committed in some round (lost update)' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Authority
-// ---------------------------------------------------------------------------------------------
 
 function test_an_authority_is_enforced_and_refusals_change_nothing()
 {
@@ -785,9 +766,7 @@ function test_an_a_wrong_credential_and_an_unsupported_version_are_refused_befor
   assert_eq( 'NOT_PERMITTED', $bad[0][0]['outcome'], 'capabilities refuse a bad credential' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Grants
-// ---------------------------------------------------------------------------------------------
 
 function test_an_the_execute_only_account_saves_and_cannot_write_directly()
 {
@@ -811,14 +790,12 @@ function test_an_the_execute_only_account_saves_and_cannot_write_directly()
   assert_eq( 1370, tl_error_code( function () use ( $db ) {
     an_call( $db, 'analyte_save_core', 'alice', array( 'standalone', 1, uuid(), null, tl_json( an_create_body( uuid() ) ) ) ); } ), 'the shared body is not callable' );
   assert_eq( $before, an_state(), 'refused calls changed nothing' );
-  // The shipped desktop principal can still call the legacy mutators (pre-cutover state)
+  // The shipped desktop principal can still call the legacy mutators
   $legacyDb = an_connect( 'legacy' );
   assert_eq( 0, an_legacy( $legacyDb, 'set_nucleotide_info', array( 3, 1, 0, 1, 0, 0, 0, 0, 0, 0 ) ), 'the legacy account can still call the mutators' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // In-use rules and the lock order shared with the solution save and the delete
-// ---------------------------------------------------------------------------------------------
 
 function test_an_an_analyte_used_by_a_solution_can_be_edited_but_not_deleted()
 {
@@ -884,9 +861,7 @@ function test_an_an_analyte_edit_and_a_delete_do_not_deadlock()
   } );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Transaction mode and composition with an outer unit of work
-// ---------------------------------------------------------------------------------------------
 
 function test_an_the_standalone_entry_refuses_an_active_transaction()
 {
@@ -988,9 +963,7 @@ function test_an_every_write_is_attributed_to_the_verified_person()
   assert_eq( null, $db->query( 'SELECT @s1_verified_actor' )->fetch_row()[0], 'the mirror is cleared on exit' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Invalid requests and typed refusals
-// ---------------------------------------------------------------------------------------------
 
 function test_an_invalid_requests_are_refused_without_a_write()
 {
@@ -1149,9 +1122,7 @@ function test_an_the_request_digest_does_not_depend_on_group_concat_max_len()
   assert_eq( $state, an_state(), 'stored state unchanged by the conflicts' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // A real deadlock inside an import ends the whole transaction
-// ---------------------------------------------------------------------------------------------
 
 function test_an_a_deadlock_in_an_import_reports_transaction_lost_and_leaves_the_connection_clean()
 {
@@ -1210,9 +1181,7 @@ function test_an_a_deadlock_in_an_import_reports_transaction_lost_and_leaves_the
   throw new TestFailure( 'could not make the importer the deadlock victim in 6 attempts (last: ' . ( $why ?? '?' ) . ')' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Create owner: the same decision as new_analyte, which only verifies the caller
-// ---------------------------------------------------------------------------------------------
 
 function test_an_create_owner_decision_equals_new_analyte()
 {
@@ -1230,9 +1199,7 @@ function test_an_create_owner_decision_equals_new_analyte()
   assert_eq( 12, $accepted, 'four verified callers, including an operator, may create for each of the three people' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Revision read: the value save_analyte expects, with the access of get_analyte_info
-// ---------------------------------------------------------------------------------------------
 
 function an_revision_read( $db, $who, $id, $password = null )
 {

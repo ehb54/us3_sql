@@ -1,16 +1,5 @@
---
--- us3_gmp_esign_procs.sql
---
--- GMP e-signature record: authority helpers for the existing e-signature procedures, and
--- two atomic operations, contract version 1.
---   sign_gmp_review_record     apply the caller's own signature, checked against the expected revision
---   archive_gmp_review_record  copy a fully signed record to history and delete it in one transaction
---   gmp_review_capabilities    supported operation and version pairs
---   get_gmp_review_revision    the stored revision of one e-signature record
--- Authority, as the desktop applies it: only the person at the head of to_sign signs; the run's
--- owner or a user of level 3 or more (a run manager) reassigns, resets and removes; a person who
--- signed may archive a record that is fully signed. Run as us3admin, after us3_autoflow_procs.sql
---
+-- us3_gmp_esign_procs.sql: e-signature authority helpers and the atomic sign and archive operations.
+-- Run as us3admin after us3_autoflow_procs.sql. Outcome names are listed in us3_procedures.sql.
 
 DELIMITER $$
 
@@ -184,23 +173,8 @@ BEGIN
   END IF;
 END$$
 
--- Applies the caller's signature to one e-signature record in one transaction. Only the person
--- at the head of to_sign may sign. The entry is moved from to_sign to signed by the server, so
--- no other part of the stored signature JSON can change.
---
--- Returns one row: outcome, esign_id, revision, complete. The ID and revision are NULL unless
--- the outcome is SAVED or REPLAYED; complete is 1 when no one is left to sign.
---   SAVED                  the signature was written
---   REPLAYED               the same request was saved before; the original result is returned
---   TRANSACTION_ACTIVE     called inside a transaction; nothing was done
---   NOT_PERMITTED          bad credentials, or the caller is not at the head of to_sign
---   INCOMPATIBLE_CONTRACT  unsupported contract version
---   INVALID_PAYLOAD        malformed request
---   NOT_FOUND              the record does not exist
---   ALREADY_COMPLETE       everyone has signed; nothing is left to sign
---   STALE_REVISION         the record changed since expected_revision
---   KEY_CONFLICT           request key reused with other contents or by another person
---   WRITE_FAILED           a database error; the changes of this call were rolled back
+-- Moves the caller from to_sign to signed in one transaction; only the head of to_sign may sign.
+-- Returns outcome, esign_id, revision, complete; also ALREADY_COMPLETE.
 DROP PROCEDURE IF EXISTS sign_gmp_review_record$$
 CREATE PROCEDURE sign_gmp_review_record( p_person_guid       CHAR(36),
                                          p_credential        VARCHAR(80),
@@ -434,23 +408,8 @@ main: BEGIN
   SELECT l_outcome AS outcome, l_esign_id AS esign_id, l_revision AS revision, l_complete AS complete;
 END$$
 
--- Copies a fully signed e-signature record to history and deletes it in one transaction. Either
--- both happen or neither does. A run manager, or a person who signed the record, may archive it.
---
--- Returns one row: outcome, esign_id, revision. The ID and the revision of the history row are
--- NULL unless the outcome is SAVED or REPLAYED.
---   SAVED                  the record is in history and gone from the live table
---   REPLAYED               the same request was saved before; the original result is returned
---   TRANSACTION_ACTIVE     called inside a transaction; nothing was done
---   NOT_PERMITTED          bad credentials, or the caller neither manages the run nor signed
---   INCOMPATIBLE_CONTRACT  unsupported contract version
---   INVALID_PAYLOAD        malformed request
---   NOT_FOUND              the record does not exist
---   ALREADY_ARCHIVED       a history row for this record exists
---   NOT_COMPLETE           someone has still to sign
---   STALE_REVISION         the record changed since expected_revision
---   KEY_CONFLICT           request key reused with other contents or by another person
---   WRITE_FAILED           a database error; the changes of this call were rolled back
+-- Copies a fully signed record to history and deletes it in one transaction; a run manager or a signer may archive.
+-- Returns outcome, esign_id, revision; also ALREADY_ARCHIVED and NOT_COMPLETE.
 DROP PROCEDURE IF EXISTS archive_gmp_review_record$$
 CREATE PROCEDURE archive_gmp_review_record( p_person_guid       CHAR(36),
                                             p_credential        VARCHAR(80),

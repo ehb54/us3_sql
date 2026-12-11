@@ -1,6 +1,5 @@
--- Test-only hooks for the atomic delete tests. Load into a disposable test database only.
---   da_obs   one row per row-level write on the tables a delete touches; MyISAM, so the rows survive a rollback
---   da_fail  arms a failure or a pause on the Nth write to a table
+-- Test-only hooks for the atomic delete tests; load into a disposable database only.
+-- da_obs logs each row-level write (MyISAM, so it survives a rollback); da_fail arms a failure or pause on the Nth write to a table.
 
 DROP TABLE IF EXISTS da_obs;
 CREATE TABLE da_obs (

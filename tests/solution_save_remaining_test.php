@@ -1,7 +1,6 @@
 <?php
-// S1a cases added after the first pass: another instance with the same IDs, the retention boundary,
-// the solution delete proxy, ambiguous GUIDs and a missing constituent inside an import.
-// Run with: php tests/run.php s1_ (helpers come from solution_save_test.php)
+// More solution save cases: another instance with the same IDs, the retention boundary, ambiguous GUIDs and an import with a missing constituent.
+// Run: php tests/run.php s1_ (helpers come from solution_save_test.php)
 
 function s1_other_name()
 {
@@ -54,9 +53,7 @@ function s1_other_save( $db, $guid, $pw, $key, $revision, $body )
   return $sets[0][0];
 }
 
-// ---------------------------------------------------------------------------------------------
-// T17: the same IDs in another instance confer nothing
-// ---------------------------------------------------------------------------------------------
+// The same IDs in another instance confer nothing
 
 function test_s1_t17_ids_and_credentials_from_another_instance_are_refused()
 {
@@ -100,9 +97,7 @@ function test_s1_t17_ids_and_credentials_from_another_instance_are_refused()
   assert_eq( 1, (int) q1( $readerB, 'SELECT COUNT(*) FROM operationRecord' ), 'the other instance still holds only its own record' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Retention boundary of operationRecord: no age limit in SQL; a purged record never duplicates
-// ---------------------------------------------------------------------------------------------
 
 function test_s1_retention_an_old_record_still_replays_and_a_purged_one_cannot_duplicate()
 {
@@ -136,9 +131,7 @@ function test_s1_retention_an_old_record_still_replays_and_a_purged_one_cannot_d
   assert_eq( 3, s1_count( 'SELECT COUNT(*) FROM solution' ), 'one new solution only' );
 }
 
-// ---------------------------------------------------------------------------------------------
-// T19: solution delete. S1a has no delete entry; the legacy procedure is checked as a proxy
-// ---------------------------------------------------------------------------------------------
+// Solution delete: there is no atomic entry here, so the legacy procedure is checked.
 
 function test_s1_t19_legacy_solution_delete_removes_links_and_keeps_constituents()
 {
@@ -153,9 +146,7 @@ function test_s1_t19_legacy_solution_delete_removes_links_and_keeps_constituents
     assert_eq( $before[ $t ], $after[ $t ], "$t intact" );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Ambiguous GUIDs and a missing constituent inside an import
-// ---------------------------------------------------------------------------------------------
 
 function test_s1_guid_case_does_not_make_a_second_identity()
 {

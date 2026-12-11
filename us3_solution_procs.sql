@@ -515,9 +515,7 @@ BEGIN
 END$$
 
 -- DELETEs an individual solution, plus information in related tables.
--- The solution row is locked first, then the rows that could make it in use, so an experiment link added
--- meanwhile either waits or is seen. Outside a transaction this routine owns its own; inside one it joins
--- it and leaves the commit to the caller.
+-- Locks the solution row, then the rows that make it in use; joins the caller's transaction or owns its own.
 DROP PROCEDURE IF EXISTS delete_solution$$
 CREATE PROCEDURE delete_solution ( p_personGUID   CHAR(36),
                                    p_password     VARCHAR(80),

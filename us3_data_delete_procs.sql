@@ -1,27 +1,10 @@
---
--- us3_data_delete_procs.sql
---
--- Atomic deletes of experiment data.
---   expdel_core                the shared body of every delete below; not for application grants
---   delete_experiment, clear_data_for_experiment, delete_rawData, delete_editedData
---                              (legacy names and signatures, in us3_exp_procs.sql and us3_expdata_procs.sql)
---                              call the core without the use check
---   delete_rawData_record      one raw record and what hangs under it; refuses data a GMP run needs
---   delete_editedData_checked  one edit and what hangs under it; refuses data a GMP run needs
---   data_delete_capabilities   which of these this database offers
--- Run as us3admin, after us3_autoflow_procs.sql
---
+-- us3_data_delete_procs.sql: expdel_core, the one body behind the experiment, raw data and edit deletes, and its entries.
+-- Run as us3admin after us3_autoflow_procs.sql.
 
 DELIMITER $$
 
--- Shared body. p_level is 'experiment' (also the clear call: the experiment and everything under it),
--- 'rawset' (all raw data of an experiment), 'raw' (one raw record) or 'edit' (one edit).
--- p_enforce = 1 refuses data that a GMP (autoflow) run needs. p_expected, when not NULL, is the
--- row version the caller read; a different stored version refuses with STALE_REVISION.
--- The result is left in @US3_LAST_ERRNO and @US3_LAST_ERROR; the callers select it.
--- Locks are taken in the order experiment, raw data, edit, report; model and noise rows are locked
--- only by the deletes that remove them. Two deletes and the atomic saves cannot wait on each other in a cycle. Outside a transaction this routine owns its own;
--- inside one it joins it with a savepoint, so its own failure leaves the caller's earlier work alone.
+-- Shared body. p_level is experiment (also the clear call), rawset, raw or edit; p_enforce = 1 refuses data a GMP run needs.
+-- Locks: experiment, raw data, edit, report. The result is left in @US3_LAST_ERRNO and @US3_LAST_ERROR for the callers to select.
 DROP PROCEDURE IF EXISTS expdel_core$$
 CREATE PROCEDURE expdel_core( p_personGUID CHAR(36),
                               p_password   VARCHAR(80),
@@ -63,7 +46,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  -- Who may do this, decided as the legacy procedures did (an unlocked read)
+  -- Permission is read here without a lock and read again under the locks below
   IF ( p_level = 'edit' ) THEN
     IF ( p_id = 1 ) THEN
       SET @US3_LAST_ERRNO = @NO_EDITDATA;

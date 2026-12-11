@@ -420,9 +420,7 @@ BEGIN
 END$$
 
 -- DELETEs a buffer, plus information in related tables.
--- The buffer row is locked first, as the solution save locks it, so a solution cannot attach
--- the buffer while this checks that no solution uses it. Outside a transaction this routine
--- owns its own; inside one it joins it and leaves the commit to the caller.
+-- Locks the buffer row first, as the solution save does; joins the caller's transaction or owns its own.
 DROP PROCEDURE IF EXISTS delete_buffer$$
 CREATE PROCEDURE delete_buffer ( p_personGUID CHAR(36),
                                  p_password   VARCHAR(80),

@@ -219,9 +219,8 @@ function uuid()
   return vsprintf( '%s%s-%s-%s-%s-%s%s%s', str_split( bin2hex( $b ), 4 ) );
 }
 
-// Compares a save's create decision with the legacy create procedure's, for every caller and owner.
-// $legacy( $who, $owner ) returns the legacy status (0 is accepted) or throws when the database refuses;
-// $save( $who, $owner ) returns the save outcome. Returns the number of cases and how many were accepted.
+// Compares a save's create decision with the legacy create procedure's for every caller and owner.
+// $legacy and $save return the legacy status (0 is accepted) and the save outcome; returns the case and accepted counts.
 function compare_create_decisions( $callers, $owners, callable $legacy, callable $save )
 {
   $n = 0;

@@ -596,11 +596,8 @@ BEGIN
 END$$
 
 -- DELETEs an project, plus information in related tables
---  Refuses while any experiment is linked to the project, since deleting
---  the project would set projectID to NULL in all of those experiments.
---  The project row is locked first, as the project save locks it, so an experiment cannot link
---  to the project while this checks. Outside a transaction this routine owns its own;
---  inside one it joins it and leaves the commit to the caller.
+--  Refuses while any experiment is linked to the project. Locks the project row first, as the project save does;
+--  joins the caller's transaction or owns its own.
 DROP PROCEDURE IF EXISTS delete_project$$
 CREATE PROCEDURE delete_project ( p_personGUID  CHAR(36),
                                   p_password    VARCHAR(80),

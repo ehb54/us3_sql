@@ -1,14 +1,7 @@
 <?php
 require_once __DIR__ . '/save_lib.php';
-// Atomic investigator save (save_investigator, save_investigator_in_import, get_investigator,
-// investigator_save_capabilities).
-// Run with: php tests/run.php iv_
-//
-// The tests use their own database, loaded from this checkout plus tests/fixtures/investigator_hooks.sql
-// (observation and failure injection, test only), and four logins: the application account (EXECUTE on
-// the investigator allowlist only), an independent reader (SELECT only), a fixture account and the shipped
-// desktop principal. Every assertion on durable state reads through the reader. Account and database
-// names are unique to this file.
+// Atomic investigator save. Run: php tests/run.php iv_
+// Uses its own database (tests/fixtures/investigator_hooks.sql); assertions on stored state read through a SELECT-only login.
 
 function iv_name()
 {
@@ -189,9 +182,7 @@ function iv_protected( $row )
   return array_intersect_key( $row, array_flip( $keep ) );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Characterization of the current write path: update_person, called as the desktop does
-// ---------------------------------------------------------------------------------------------
 
 function iv_legacy_update( $db, $who, $targetID, $over = array(), $newPassword = null )
 {
@@ -236,9 +227,7 @@ function test_iv_t1_update_person_is_the_oracle_for_who_may_edit_whom()
   assert_eq( 'Texas', $stored, 'update_person stores the state whole, as the column allows' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Saving contact fields
-// ---------------------------------------------------------------------------------------------
 
 function test_iv_a_self_edit_changes_only_the_supplied_fields()
 {
@@ -338,9 +327,7 @@ function test_iv_a_taken_email_is_refused_and_changes_nothing()
   assert_eq( 'SAVED', iv_save( $db, 'alice', uuid(), iv_rev( 'alice' ), iv_body( 'alice', array( 'email' => 'alice@example.org', 'phone' => '2' ) ) )['outcome'], 'own email' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Authority
-// ---------------------------------------------------------------------------------------------
 
 function test_iv_save_follows_the_same_permission_rule_as_update_person()
 {
@@ -435,9 +422,7 @@ function test_iv_a_session_token_is_a_credential_for_the_save_and_for_reads()
   assert_eq( 'NOT_PERMITTED', iv_save( $db, 'alice', uuid(), iv_rev( 'alice' ), iv_body( 'alice', array( 'phone' => 't4' ) ), 1, 'save_investigator', $token )['outcome'], 'account disabled' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Reading
-// ---------------------------------------------------------------------------------------------
 
 function test_iv_get_investigator_returns_contact_fields_revision_and_edit_rights()
 {
@@ -474,9 +459,7 @@ function test_iv_capabilities_list_the_supported_pairs()
   assert_eq( 'NOT_PERMITTED', iv_call( $db, 'investigator_save_capabilities', 'alice', array(), 'wrong' )[0][0]['outcome'], 'bad credential' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Invalid requests
-// ---------------------------------------------------------------------------------------------
 
 function test_iv_invalid_requests_are_refused_without_a_write()
 {
@@ -535,9 +518,7 @@ function test_iv_invalid_requests_are_refused_without_a_write()
   assert_eq( 'SAVED', iv_save( $db, 'alice', uuid(), iv_rev( 'alice' ), array( 'person_guid' => strtoupper( $g ), 'fields' => (object) array( 'phone' => 'UP' ) ) )['outcome'], 'GUID case' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Retry, conflict, races
-// ---------------------------------------------------------------------------------------------
 
 function test_iv_retry_with_the_same_key_commits_once()
 {
@@ -589,9 +570,7 @@ function test_iv_same_key_with_changed_contents_conflicts()
   assert_eq( $state, iv_state(), 'state unchanged by the conflicts' );
 }
 
-// The MyISAM observation tables take table locks for a whole statement, so a statement that waits on a
-// row lock while it fires a trigger would hold them against the other session. The claim INSERT is such a
-// statement, so the races run without the operationRecord insert trigger.
+// The claim INSERT would hold the MyISAM observation tables' locks against the other session, so the races run without its trigger.
 function iv_without_claim_trigger( callable $fn )
 {
   tl_without_claim_trigger( 'iv', $fn );
@@ -683,9 +662,7 @@ function test_iv_negative_control_without_the_person_lock_both_racing_edits_comm
   assert_true( $both > 0, 'without the lock both edits from one revision committed in some round (lost update)' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // All or nothing, attribution, transaction modes
-// ---------------------------------------------------------------------------------------------
 
 function test_iv_failure_after_each_write_leaves_the_previous_state()
 {
@@ -832,9 +809,7 @@ function test_iv_a_lost_import_transaction_is_reported_and_the_connection_stays_
   assert_eq( 'Austin', iv_person( 'alice' )['city'], 'nothing committed' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Grants
-// ---------------------------------------------------------------------------------------------
 
 function test_iv_the_execute_only_account_saves_and_cannot_write_directly()
 {
@@ -856,6 +831,6 @@ function test_iv_the_execute_only_account_saves_and_cannot_write_directly()
   assert_eq( 1370, tl_error_code( function () use ( $db ) {
     iv_call( $db, 'investigator_save_core', 'alice', array( 'standalone', 1, uuid(), 1, '{}' ) ); } ), 'the shared body is not callable' );
   assert_eq( $before, iv_state(), 'refused calls changed nothing' );
-  // The shipped desktop principal can still call the legacy procedures (pre-cutover state)
+  // The shipped desktop principal can still call the legacy procedures
   assert_eq( 0, iv_legacy_update( iv_connect( 'legacy' ), 'alice', 2, array( 'email' => 'still@example.org' ) ), 'the legacy account can still call update_person' );
 }

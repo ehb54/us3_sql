@@ -1,12 +1,7 @@
 <?php
 require_once __DIR__ . '/save_lib.php';
-// S1a: atomic solution save (save_solution, save_solution_in_import, solution_save_capabilities).
-// Run with: php tests/run.php s1_
-//
-// Each case follows the S1 test plan (T1 to T19). The tests use their own database, loaded from this
-// checkout plus tests/fixtures/s1_hooks.sql (observation and failure injection, test only), and three
-// logins: the application account (EXECUTE on the S1 allowlist only), an independent reader (SELECT
-// only) and a fixture account. Every assertion on durable state reads through the reader.
+// Atomic solution save. Run: php tests/run.php s1_
+// Uses its own database (tests/fixtures/s1_hooks.sql); assertions on stored state read through a SELECT-only login.
 
 function s1_name()
 {
@@ -22,8 +17,7 @@ function s1_logins()
                 'legacy'  => array( 'us3t_s1_legacy',  's1-legacy-pw' ) );
 }
 
-// The canonical S1 application allowlist: the save entries, the constituent deletes, the
-// sign-in routines and the eleven procedures of the desktop import sequence.
+// The application allowlist: the save entries, the constituent deletes, sign-in and the import sequence.
 function s1_allowlist()
 {
   return array( 'validate_user', 'get_user_info', 'solution_save_capabilities', 'save_solution',
@@ -256,9 +250,7 @@ function s1_save_sql( $db, $who, $key, $revision, $body, $entry = 'save_solution
                                                     array( $p[0], $p[1], 1, $key, $revision, is_array( $body ) ? tl_json( $body ) : $body ) ) ) . ')';
 }
 
-// ---------------------------------------------------------------------------------------------
-// T2: standalone create with existing constituents
-// ---------------------------------------------------------------------------------------------
+// Standalone create with existing constituents
 
 function test_s1_t2_create_with_existing_constituents()
 {
@@ -299,9 +291,7 @@ function test_s1_t2_create_with_existing_constituents()
   assert_eq( 3, count( $after['solutionAnalyte'] ) - 2, 'seed analyte rows plus two new ones' );
 }
 
-// ---------------------------------------------------------------------------------------------
-// T3: edit, replace one analyte
-// ---------------------------------------------------------------------------------------------
+// Edit, replace one analyte
 
 function test_s1_t3_edit_replaces_one_analyte()
 {
@@ -336,9 +326,7 @@ function test_s1_t3_edit_replaces_one_analyte()
   assert_eq( 1, count( s1_obs( "tbl = 'solution'" ) ), 'root written once by the edit' );
 }
 
-// ---------------------------------------------------------------------------------------------
-// T4: unrelated edit keeps the seeded amount and rewrites no analyte row
-// ---------------------------------------------------------------------------------------------
+// Unrelated edit keeps the seeded amount and rewrites no analyte row
 
 function test_s1_t4_notes_only_edit_leaves_amounts_alone()
 {
@@ -368,9 +356,7 @@ function test_s1_t4_notes_only_edit_leaves_amounts_alone()
   assert_eq( 0, count( s1_obs( "tbl = 'solutionAnalyte'" ) ), 'an unchanged amount is not rewritten' );
 }
 
-// ---------------------------------------------------------------------------------------------
-// T1: the incumbent desktop call sequence, as the compatibility oracle
-// ---------------------------------------------------------------------------------------------
+// The incumbent desktop call sequence, as the compatibility oracle
 
 function s1_legacy_save( $db, $solGuid, $amounts )
 {
@@ -416,9 +402,7 @@ function test_s1_t1_legacy_sequence_is_the_oracle_for_stored_amounts()
   assert_eq( array_column( $old['analytes'], 'amount_exact' ), array_column( $s['analytes'], 'amount_exact' ), 'stored FLOATs equal the legacy path' );
 }
 
-// ---------------------------------------------------------------------------------------------
-// T5: failure at every write boundary leaves the previous aggregate
-// ---------------------------------------------------------------------------------------------
+// Failure at every write boundary leaves the previous aggregate
 
 function s1_failure_points_create()
 {
@@ -493,9 +477,7 @@ function test_s1_t5_an_observer_sees_only_complete_states_during_the_save()
   assert_eq( 2, count( $after['analytes'] ), 'the committed state is complete' );
 }
 
-// ---------------------------------------------------------------------------------------------
-// T6, T7: retry and conflict
-// ---------------------------------------------------------------------------------------------
+// Retry and conflict
 
 function test_s1_t6_retry_with_the_same_key_commits_once()
 {
@@ -582,13 +564,9 @@ function test_s1_t7_same_key_with_changed_contents_conflicts()
   assert_true( $mid !== $after, 'the edit changed state' );
 }
 
-// ---------------------------------------------------------------------------------------------
-// T8, T9: races
-// ---------------------------------------------------------------------------------------------
+// Races
 
-// The MyISAM observation tables take table locks for a whole statement, so a statement that waits on a
-// row lock while it fires a trigger would hold them against the other session. The claim INSERT is
-// such a statement, so this race runs without the operationRecord insert trigger.
+// The claim INSERT would hold the MyISAM observation tables' locks against the other session, so the races run without its trigger.
 function s1_without_claim_trigger( callable $fn )
 {
   tl_without_claim_trigger( 's1', $fn );
@@ -664,9 +642,7 @@ function test_s1_t9_racing_edits_from_one_revision_commit_one()
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// T10: the six legacy mutators
-// ---------------------------------------------------------------------------------------------
+// The six legacy mutators
 
 function s1_legacy_calls()
 {
@@ -713,9 +689,7 @@ function test_s1_t10_legacy_grants_probe_records_the_unconverted_exposure()
   assert_eq( array( 0, 0, 0 ), array_values( $codes ), 'the legacy account can still call the mutators (pre-cutover state)' );
 }
 
-// ---------------------------------------------------------------------------------------------
-// T11: a shared constituent cannot be deleted
-// ---------------------------------------------------------------------------------------------
+// A shared constituent cannot be deleted
 
 function test_s1_t11_deleting_a_shared_constituent_is_refused()
 {
@@ -737,9 +711,7 @@ function test_s1_t11_deleting_a_shared_constituent_is_refused()
   assert_eq( 0, s1_count( 'SELECT COUNT(*) FROM analyte WHERE analyteID = 5' ), 'and is gone' );
 }
 
-// ---------------------------------------------------------------------------------------------
-// T12: the EXECUTE-only account
-// ---------------------------------------------------------------------------------------------
+// The EXECUTE-only account
 
 // Hardware and a project for the desktop import sequence
 function s1_seed_import()
@@ -831,9 +803,7 @@ function test_s1_t12_direct_writes_and_internal_entries_are_refused()
   echo '     (allowlist: EXECUTE on ' . implode( ', ', s1_allowlist() ) . "; no table privileges)\n";
 }
 
-// ---------------------------------------------------------------------------------------------
-// T13: attach against delete of the same constituent
-// ---------------------------------------------------------------------------------------------
+// Attach against delete of the same constituent
 
 function s1_constituent_cases()
 {
@@ -903,9 +873,7 @@ function test_s1_t13_attach_wins_the_race_and_the_delete_is_refused()
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// T14, T15: transaction mode and composition with an outer unit of work
-// ---------------------------------------------------------------------------------------------
+// Transaction mode and composition with an outer unit of work
 
 function test_s1_t14_the_standalone_entry_refuses_an_active_transaction()
 {
@@ -989,9 +957,7 @@ function test_s1_t15_an_import_save_rolls_back_with_its_parent()
   $db->query( 'ROLLBACK' );
 }
 
-// ---------------------------------------------------------------------------------------------
-// T16: attribution
-// ---------------------------------------------------------------------------------------------
+// Attribution
 
 function test_s1_t16_every_write_is_attributed_to_the_verified_person()
 {
@@ -1049,9 +1015,7 @@ function test_s1_t16_every_write_is_attributed_to_the_verified_person()
   assert_eq( null, $db->query( 'SELECT @s1_verified_actor' )->fetch_row()[0], 'the mirror is cleared on exit' );
 }
 
-// ---------------------------------------------------------------------------------------------
-// T17: authority
-// ---------------------------------------------------------------------------------------------
+// Authority
 
 function test_s1_t17_authority_is_enforced_and_refusals_change_nothing()
 {
@@ -1093,9 +1057,7 @@ function test_s1_t17_authority_is_enforced_and_refusals_change_nothing()
   assert_eq( 'SAVED', $row['outcome'], 'an administrator edits another person\'s solution' );
 }
 
-// ---------------------------------------------------------------------------------------------
-// T18: version compatibility, in SQL
-// ---------------------------------------------------------------------------------------------
+// Version compatibility, in SQL
 
 function test_s1_t18_unsupported_versions_are_refused_before_replay_or_mutation()
 {
@@ -1125,9 +1087,7 @@ function test_s1_t18_unsupported_versions_are_refused_before_replay_or_mutation(
   assert_eq( 'NOT_PERMITTED', $bad[0][0]['outcome'], 'capabilities need valid credentials' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Request validation: every refusal leaves durable state unchanged
-// ---------------------------------------------------------------------------------------------
 
 function test_s1_invalid_requests_are_refused_without_a_write()
 {
@@ -1196,9 +1156,7 @@ function test_s1_invalid_requests_are_refused_without_a_write()
   }
 }
 
-// ---------------------------------------------------------------------------------------------
 // Zero amounts: the desktop amount control starts at 0 and saves it as entered
-// ---------------------------------------------------------------------------------------------
 
 function test_s1_a_zero_amount_is_kept_next_to_a_positive_one()
 {
@@ -1217,9 +1175,7 @@ function test_s1_a_zero_amount_is_kept_next_to_a_positive_one()
   assert_eq( array( 0.0, 0.0 ), array_map( function ( $a ) { return (float) $a['amount_exact']; }, s1_solution( $guid )['analytes'] ), 'stored zeros' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // The retry digest covers every entry, whatever the session's group_concat_max_len
-// ---------------------------------------------------------------------------------------------
 
 function test_s1_the_request_digest_does_not_depend_on_group_concat_max_len()
 {
@@ -1265,9 +1221,7 @@ function test_s1_the_request_digest_does_not_depend_on_group_concat_max_len()
   assert_eq( 'KEY_CONFLICT', s1_save( $db, 'alice', $ekey, $one['revision'], $edit2 )['outcome'], 'a shorter remove list is a conflict' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // A real deadlock inside an import ends the whole transaction
-// ---------------------------------------------------------------------------------------------
 
 function test_s1_a_deadlock_in_an_import_reports_transaction_lost_and_leaves_the_connection_clean()
 {
@@ -1280,9 +1234,7 @@ function test_s1_a_deadlock_in_an_import_reports_transaction_lost_and_leaves_the
     $a->query( 'SET @US3_COORDINATED = 7' );
     $a->query( 'SET @US3_ACTING_ID = 2' );
     $x->query( 'START TRANSACTION' );
-    // Make X the heavier transaction, so InnoDB picks the importer as the victim
-    // InnoDB counts a transaction that touched a MyISAM table as heavier; the importer has (the observation
-    // tables), so the competitor must have too for its size to decide the victim
+    // Make X the heavier transaction so InnoDB picks the importer as the victim; the importer touched MyISAM observation tables, so X must too.
     $x->query( "INSERT INTO s1_obs ( conn_id, sql_login, tbl, op ) VALUES ( 0, 'competitor', 'none', 'I' )" );
     $x->query( "UPDATE analyte SET description = CONCAT( description, 'x' ) WHERE analyteID BETWEEN 2 AND 6" );
     for ( $i = 0; $i < 200; $i++ )
@@ -1331,9 +1283,7 @@ function test_s1_a_deadlock_in_an_import_reports_transaction_lost_and_leaves_the
   throw new TestFailure( 'could not make the importer the deadlock victim in 6 attempts (last: ' . ( $why ?? '?' ) . ')' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Create owner: the same decision as new_solution, which only verifies the caller
-// ---------------------------------------------------------------------------------------------
 
 function test_s1_create_owner_decision_equals_new_solution()
 {
@@ -1359,9 +1309,7 @@ function test_s1_create_owner_decision_equals_new_solution()
   assert_eq( 2, (int) s1_connect( 'reader' )->query( "SELECT personID FROM solutionPerson sp JOIN solution s USING ( solutionID ) WHERE s.solutionGUID = '$g'" )->fetch_row()[0], 'the solution is alice\'s' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Revision read: the value save_solution expects, with the access of get_solution
-// ---------------------------------------------------------------------------------------------
 
 function s1_revision_read( $db, $who, $id, $password = null )
 {

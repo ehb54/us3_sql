@@ -1,8 +1,5 @@
--- Test-only hooks for the solution save tests. Load into a disposable test database only.
---   s1_obs   one row per row-level write on the solution tables and operationRecord; MyISAM, so the
---            rows survive a rollback. actor is the person the save procedure verified.
---   s1_fail  arms a failure or a pause on the Nth write to a table.
--- Cascaded deletes do not fire triggers, so cascades are checked by comparing state, not by this log.
+-- Test-only hooks for the solution save tests; load into a disposable database only.
+-- s1_obs logs each row-level write (MyISAM, so it survives a rollback); s1_fail arms a failure or pause on the Nth write to a table.
 
 DROP TABLE IF EXISTS s1_obs;
 CREATE TABLE s1_obs (

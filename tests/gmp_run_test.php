@@ -1,12 +1,7 @@
 <?php
 require_once __DIR__ . '/save_lib.php';
-// Atomic GMP run creation and failed-run reset (save_gmp_run, reset_gmp_run, gmp_run_capabilities).
-// Run with: php tests/run.php test_gr_
-//
-// The tests use their own database, loaded from this checkout plus tests/fixtures/gmprun_hooks.sql
-// (observation and failure injection, test only). The existing procedure sequence the desktop runs today
-// is the oracle: the same inputs through it and through the new calls must leave the same rows, and the
-// same people must be accepted and refused. Account and database names are unique to this file.
+// Atomic GMP run creation and failed-run reset. Run: php tests/run.php test_gr_
+// Uses its own database (tests/fixtures/gmprun_hooks.sql); assertions on stored state read through a SELECT-only login.
 
 function gr_name()
 {
@@ -128,7 +123,7 @@ function gr_reset( $db, $who, $key, $payload, $version = 1, $cred = null )
   return gr_run( $db, 'reset_gmp_run', $who, $key, $payload, $version, $cred );
 }
 
-// ---- Create payloads ----
+// Create payloads
 
 function gr_run_fields( $variant, $over = array() )
 {
@@ -161,7 +156,7 @@ function gr_shape( $variant = 'instrument', $exptype = 'VELOCITY', $review = tru
   return array_merge( $s, $over );
 }
 
-// ---- State ----
+// State
 
 function gr_state()
 {
@@ -234,7 +229,7 @@ function gr_snapshot( $run, $extra = array() )
   return $snap;
 }
 
-// ---- The existing sequence, as the desktop runs it ----
+// The existing sequence, as the desktop runs it
 
 function gr_last( $db )
 {
@@ -296,9 +291,7 @@ function gr_seed_history( $id = 100 )
   $f->close();
 }
 
-// ---------------------------------------------------------------------------------------------
 // Capabilities and the application login
-// ---------------------------------------------------------------------------------------------
 
 function test_gr_capabilities_list_both_operations()
 {
@@ -317,9 +310,7 @@ function test_gr_capabilities_list_both_operations()
   assert_eq( null, $bad[0]['operation'] );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Create: the rows, against the existing sequence
-// ---------------------------------------------------------------------------------------------
 
 function gr_shapes()
 {
@@ -425,9 +416,7 @@ function test_gr_same_key_with_other_contents_or_person_conflicts()
   assert_eq( 'KEY_CONFLICT', $rk['outcome'], 'key used for another kind' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Create: refusals leave nothing
-// ---------------------------------------------------------------------------------------------
 
 function test_gr_invalid_requests_are_refused_and_change_nothing()
 {
@@ -499,9 +488,7 @@ function test_gr_the_standalone_entries_refuse_an_active_transaction()
   assert_eq( 0, gr_count( 'SELECT COUNT(*) FROM autoflow' ), 'nothing written' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Permissions: the same people as the existing procedures
-// ---------------------------------------------------------------------------------------------
 
 function test_gr_the_same_people_are_accepted_as_by_the_existing_procedures()
 {
@@ -540,9 +527,7 @@ function test_gr_the_same_people_are_accepted_as_by_the_existing_procedures()
   assert_true( $accepted > 0 && $accepted < $n, 'the matrix holds accepted and refused people' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Create: rollback by failure injection, then a clean retry
-// ---------------------------------------------------------------------------------------------
 
 function gr_failure_arms( $s )
 {
@@ -642,9 +627,7 @@ function test_gr_concurrent_requests_with_different_keys_each_make_a_run()
   assert_eq( 4, gr_count( 'SELECT COUNT(*) FROM autoflowGMPReportEsign' ), 'four review records' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Reset
-// ---------------------------------------------------------------------------------------------
 
 function gr_reset_payload( $run, $over = array() )
 {
