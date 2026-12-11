@@ -364,6 +364,8 @@ END$$
 
 
 
+-- The four *_person_*_status procedures below set the actor so the people triggers decide who may change another
+-- account's eligibility: levels 4 and 5, never the account's own.
 -- set GReviewer based in ID ------------------------------------
 DROP PROCEDURE IF EXISTS set_person_grev_status$$
 CREATE PROCEDURE set_person_grev_status( p_personGUID CHAR(36),
@@ -404,7 +406,6 @@ BEGIN
       SELECT @US3_LAST_ERRNO AS status;
 
     ELSE
-      -- The people triggers decide who may change another account's eligibility: levels 4 and 5, never the account's own
       SET @US3_ACTOR_ID = @US3_ID;
       UPDATE   people
       SET      gmpReviewerRole = 'REVIEWER'
@@ -469,7 +470,6 @@ BEGIN
       SELECT @US3_LAST_ERRNO AS status;
 
     ELSE
-      -- The people triggers decide who may change another account's eligibility: levels 4 and 5, never the account's own
       SET @US3_ACTOR_ID = @US3_ID;
       UPDATE   people
       SET      gmpReviewerRole = 'NONE'
@@ -534,7 +534,6 @@ BEGIN
       SELECT @US3_LAST_ERRNO AS status;
 
     ELSE
-      -- The people triggers decide who may change another account's eligibility: levels 4 and 5, never the account's own
       SET @US3_ACTOR_ID = @US3_ID;
       UPDATE   people
       SET      gmpReviewerRole = 'APPROVER'
@@ -599,7 +598,6 @@ BEGIN
       SELECT @US3_LAST_ERRNO AS status;
 
     ELSE
-      -- The people triggers decide who may change another account's eligibility: levels 4 and 5, never the account's own
       SET @US3_ACTOR_ID = @US3_ID;
       UPDATE   people
       SET      gmpReviewerRole = 'NONE'
