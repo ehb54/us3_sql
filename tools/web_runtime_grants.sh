@@ -6,7 +6,7 @@
 #   - cannot insert, delete or change the authority columns of people (role, status, activation,
 #     reviewer role, cluster authorizations, PAM identity, GUID) or the password: the account_* procedures do
 #     that, after checking the signed-in person's authority;
-#   - has no privilege on account_session, which holds the sign-in tokens, or on the access tables, which the
+#   - has no privilege on authSession or authSessionIssuer, which hold the sign-in tokens, or on the access tables, which the
 #     access_* procedures write;
 #   - can only read and add rows to people_audit and to autoflowGMPReportEsignHistory, never change or remove them;
 #   - can read and add operation records and complete a record's receipt, but never change another column or
@@ -25,7 +25,7 @@ for t in $TABLES; do
     people)
       echo "GRANT SELECT ON \`$DB\`.\`people\` TO $ACCT;"
       echo "GRANT UPDATE (fname, lname, address, city, state, zip, country, phone, organization, email, lastLogin) ON \`$DB\`.\`people\` TO $ACCT;" ;;
-    account_session|access_*|protocol_run_grant|run_delegation|component_reuse_grant)
+    authSession|authSessionIssuer|access_*|protocol_run_grant|run_delegation|component_reuse_grant)
       ;;   # reached only through the account_session_*, account_* and access_* procedures
     people_audit|autoflowGMPReportEsignHistory)
       echo "GRANT SELECT, INSERT ON \`$DB\`.\`$t\` TO $ACCT;" ;;

@@ -299,6 +299,31 @@ BEGIN
   END IF;
 END$$
 
+-- The operation and contract version pairs of the delete preview this database supports for the caller,
+--  in the form the *_save_capabilities procedures answer
+DROP PROCEDURE IF EXISTS delete_impact_capabilities$$
+CREATE PROCEDURE delete_impact_capabilities ( p_person_guid CHAR(36),
+                                              p_credential  VARCHAR(80) )
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_prev_coord INT;
+  DECLARE l_status     INT;
+
+  CALL config();
+  SET l_prev_coord = @US3_COORDINATED;
+  SET @US3_COORDINATED = 1;
+  SET @US3_ID = NULL;
+  SET l_status = verify_user( p_person_guid, p_credential );
+  SET @US3_COORDINATED = l_prev_coord;
+
+  IF ( l_status = @OK ) THEN
+    SELECT 'OK' AS outcome, 'delete_impact' AS operation, 1 AS contract_version;
+  ELSE
+    SELECT 'NOT_PERMITTED' AS outcome, NULL AS operation, NULL AS contract_version;
+  END IF;
+END$$
+
 -- Writes the one audit row of a delete of experiment data, with what existed before it
 DROP PROCEDURE IF EXISTS us3_experiment_delete_audit$$
 CREATE PROCEDURE us3_experiment_delete_audit( p_personGUID CHAR(36), p_experimentID INT, p_procedure VARCHAR(40) )

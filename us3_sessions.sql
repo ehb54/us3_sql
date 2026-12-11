@@ -2,6 +2,10 @@
 -- The one definition: us3.sql, the upgrade migrations and new instances all load this file.
 -- CREATE TABLE IF NOT EXISTS and DROP TRIGGER/CREATE TRIGGER only, so it is safe to run against a live database.
 
+-- The web tier's sign-ins used to be kept in account_session; they are authSession rows now,
+-- and any left in the old table lapse with it.
+DROP TABLE IF EXISTS account_session;
+
 -- A session token stands in for the person's password in the second argument of
 -- every procedure. Only its SHA-256 is stored.
 CREATE TABLE IF NOT EXISTS authSession (

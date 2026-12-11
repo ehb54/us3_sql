@@ -194,25 +194,6 @@ INSERT INTO access_policy_baseline ( action_key, userlevel, allowed, editable ) 
   ( 'buffer_components.create', 2, 1, 1 ), ( 'buffer_components.create', 3, 1, 1 ), ( 'buffer_components.create', 4, 1, 1 );
 
 -- -----------------------------------------------------
--- Table account_session
--- Sign-ins that may act on accounts. Holds only the SHA-256 of a random token the web tier keeps in
--- the PHP session; the web runtime account has no privilege on this table and reaches it only through
--- the account_session_* procedures and the account_* procedures that resolve a token to a person.
--- -----------------------------------------------------
-DROP TABLE IF EXISTS account_session ;
-
-CREATE TABLE IF NOT EXISTS account_session (
-  tokenHash          CHAR(64) NOT NULL,
-  personID           INT NOT NULL,
-  created_at_utc     DATETIME NOT NULL,
-  expires_at_utc     DATETIME NOT NULL,
-  PRIMARY KEY (tokenHash),
-  INDEX idx_account_session_person  (personID),
-  INDEX idx_account_session_expires (expires_at_utc)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
-
-
--- -----------------------------------------------------
 -- Table project
 -- -----------------------------------------------------
 DROP TABLE IF EXISTS project ;

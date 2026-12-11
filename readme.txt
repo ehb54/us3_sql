@@ -54,7 +54,12 @@ data records (ID 1) hold real data; it changes nothing, and a count of 0 is no f
 
   CALL access_sentinel_check();
 
-Sign-in tokens. The web login opens an account_session token with account_session_open or account_session_open_pam, and
-the account_*, access_*, job_*, report_* and host procedures that take a token check it with us3_session_actor. The token
-lasts 12 hours and has no renewal. A token from another instance database is refused. The desktop's
-authSession token (the data-save procedures) is a separate system; signing in on the web issues only an account_session token.
+Sign-in tokens. One table, authSession, holds every sign-in: the desktop's (create_session, create_session_for) and the
+web's. The web login opens a token with account_session_open or account_session_open_pam (method 'web' or 'webpam') and
+closes it with account_session_close; the token is 64 lower-case hex digits and the database keeps its SHA-256. The
+account_*, access_*, job_*, report_* and host procedures that take a token check it with us3_session_actor, which accepts
+any live authSession row of an activated, enabled person. A web sign-in lasts 12 hours with no renewal, works at any user
+level, and is not accepted by check_user in place of a password; a desktop session needs level 2 or above. A changed
+password or a closed account ends the person's sessions in either system; the account_set_password caller keeps its own.
+A token from another instance database is refused. The web account has no privilege on authSession. The old account_session
+table is dropped when the sessions file loads, so web sign-ins open before an upgrade end and people sign in again.

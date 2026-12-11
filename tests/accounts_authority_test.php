@@ -377,15 +377,16 @@ function runtime_db()
   return new mysqli( cfg( 'host' ), $owner . '_web', $pw, $name, cfg( 'port' ) );
 }
 
-// A live sign-in for a person: the row account_session_open writes, made as the loader so the tests
-// can name any person, including ones that must be refused.
-function token_for( $personID, $hours = 12 )
+// A live sign-in for a person: the authSession row account_session_open writes, made as the loader so
+// the tests can name any person, including ones that must be refused.
+function token_for( $personID, $hours = 12, $method = 'web' )
 {
-  $token = bin2hex( random_bytes( 24 ) );
+  $token = bin2hex( random_bytes( 32 ) );
   $root  = connect( 'root' );
   $root->select_db( cfg( 'db' ) );
-  $root->query( "INSERT INTO account_session ( tokenHash, personID, created_at_utc, expires_at_utc )
-                 VALUES ( SHA2( '$token', 256 ), " . (int) $personID . ", UTC_TIMESTAMP(), UTC_TIMESTAMP() + INTERVAL $hours HOUR )" );
+  $root->query( "INSERT INTO authSession ( tokenHash, personID, method, created, expires, hardExpires, idleSeconds )
+                 VALUES ( SHA2( '$token', 256 ), " . (int) $personID . ", '$method', UTC_TIMESTAMP(),
+                          UTC_TIMESTAMP() + INTERVAL $hours HOUR, UTC_TIMESTAMP() + INTERVAL $hours HOUR, 43200 )" );
   $root->close();
   return $token;
 }
@@ -726,8 +727,9 @@ function test_the_runtime_account_cannot_read_or_write_the_sign_in_table()
 {
   acct_fixture();
   $rt = runtime_db();
-  foreach ( array( 'SELECT * FROM account_session', "DELETE FROM account_session",
-                   "INSERT INTO account_session ( tokenHash, personID, created_at_utc, expires_at_utc ) VALUES ( 'x', 101, NOW(), NOW() )" ) as $sql )
+  foreach ( array( 'SELECT * FROM authSession', "DELETE FROM authSession", 'SELECT * FROM authSessionIssuer',
+                   "INSERT INTO authSession ( tokenHash, personID, method, created, expires, hardExpires, idleSeconds ) VALUES ( 'x', 101, 'web', NOW(), NOW(), NOW(), 1 )",
+                   "INSERT INTO authSessionIssuer ( dbUser ) VALUES ( 'us3t_owner_web' )" ) as $sql )
   {
     $err = try_sql( $rt, $sql );
     assert_true( $err !== null && preg_match( '/denied/i', $err ), "$sql: " . var_export( $err, true ) );
@@ -740,7 +742,7 @@ function test_account_changes_need_a_live_token_and_an_id_alone_acts_as_nobody()
   $rt = runtime_db();
   $no = config_code( 'NOTPERMITTED' );
   // A person's ID, or a made-up token, is not an identity
-  foreach ( array( '101', '', str_repeat( 'a', 48 ), bin2hex( random_bytes( 24 ) ) ) as $fake )
+  foreach ( array( '101', '', str_repeat( 'a', 48 ), bin2hex( random_bytes( 32 ) ) ) as $fake )
   {
     assert_eq( $no, acct_update( $rt, $fake, 102, array( 'phone' => '1' ) ), "token '$fake'" );
   }
@@ -786,7 +788,7 @@ function test_the_audit_names_the_person_the_token_belongs_to()
   assert_eq( 101, (int) $a[ count( $a ) - 1 ]['changed_by_personID'] );
 }
 
-function test_signing_in_opens_one_token_in_account_session_and_no_other_session_table()
+function test_signing_in_opens_one_token_in_authSession_and_no_other_session_table()
 {
   acct_fixture();
   $rt = runtime_db();
@@ -804,10 +806,11 @@ function test_signing_in_opens_one_token_in_account_session_and_no_other_session
     return $n;
   };
   $before = $count();
-  multi( $rt, "CALL account_session_open( '" . bin2hex( random_bytes( 24 ) ) . "', 'one101@example.org', '" . md5( 'pw-one' ) . "' )" );
+  multi( $rt, "CALL account_session_open( '" . bin2hex( random_bytes( 32 ) ) . "', 'one101@example.org', '" . md5( 'pw-one' ) . "' )" );
   $after = $count();
   $changed = array_keys( array_diff_assoc( $after, $before ) );
-  assert_eq( array( 'account_session' ), $changed, 'a sign-in changes only account_session' );
+  assert_eq( array( 'authSession' ), $changed, 'a sign-in changes only authSession' );
+  assert_true( !in_array( 'account_session', $tables ), 'there is no second sign-in table' );
 }
 
 function test_signing_in_checks_the_credential_in_the_database()
@@ -820,11 +823,13 @@ function test_signing_in_checks_the_credential_in_the_database()
   $root->query( "UPDATE people SET authenticatePAM = 1, email = 'pam103@example.org' WHERE personID = 103" );
   $ok = config_code( 'OK' );
   $no = config_code( 'NOTPERMITTED' );
-  $tok = bin2hex( random_bytes( 24 ) );
+  $tok = bin2hex( random_bytes( 32 ) );
   $md5 = md5( 'pw-one' );
 
   assert_eq( $no, (int) multi( $rt, "CALL account_session_open( '$tok', 'one101@example.org', '" . md5( 'wrong' ) . "' )" )[0][0]['status'], 'wrong password' );
   assert_eq( $no, (int) multi( $rt, "CALL account_session_open( 'short', 'one101@example.org', '$md5' )" )[0][0]['status'], 'short token' );
+  assert_eq( $no, (int) multi( $rt, "CALL account_session_open( '" . str_repeat( 'A', 64 ) . "', 'one101@example.org', '$md5' )" )[0][0]['status'], 'upper-case token' );
+  assert_eq( $no, (int) multi( $rt, "CALL account_session_open( '" . str_repeat( 'a', 40 ) . "', 'one101@example.org', '$md5' )" )[0][0]['status'], 'a token that is not 64 hex digits' );
   assert_eq( $no, (int) multi( $rt, "CALL account_session_open( '$tok', 'one101@example.org', '' )" )[0][0]['status'], 'empty password' );
   assert_eq( $no, acct_update( $rt, $tok, 102, array( 'phone' => '9' ) ), 'no session was made' );
 
@@ -834,12 +839,12 @@ function test_signing_in_checks_the_credential_in_the_database()
   assert_eq( $ok, acct_update( $rt, $tok, 102, array( 'phone' => '9' ) ), 'the new session acts as person 101' );
 
   // A PAM account cannot sign in with a stored password, and the PAM path refuses a non-PAM account
-  assert_eq( $no, (int) multi( $rt, "CALL account_session_open( '" . bin2hex( random_bytes( 24 ) ) . "', 'pam103@example.org', '" . md5( 'x' ) . "' )" )[0][0]['status'], 'PAM account by password' );
-  assert_eq( $no, (int) multi( $rt, "CALL account_session_open_pam( '" . bin2hex( random_bytes( 24 ) ) . "', 101 )" )[0][0]['status'], 'PAM path for a non-PAM account' );
-  $pamtok = bin2hex( random_bytes( 24 ) );
+  assert_eq( $no, (int) multi( $rt, "CALL account_session_open( '" . bin2hex( random_bytes( 32 ) ) . "', 'pam103@example.org', '" . md5( 'x' ) . "' )" )[0][0]['status'], 'PAM account by password' );
+  assert_eq( $no, (int) multi( $rt, "CALL account_session_open_pam( '" . bin2hex( random_bytes( 32 ) ) . "', 101 )" )[0][0]['status'], 'PAM path for a non-PAM account' );
+  $pamtok = bin2hex( random_bytes( 32 ) );
   assert_eq( $ok, (int) multi( $rt, "CALL account_session_open_pam( '$pamtok', 103 )" )[0][0]['status'] );
   $root->query( 'UPDATE people SET account_enabled = 0 WHERE personID = 103' );
-  assert_eq( $no, (int) multi( $rt, "CALL account_session_open_pam( '" . bin2hex( random_bytes( 24 ) ) . "', 103 )" )[0][0]['status'], 'disabled PAM account' );
+  assert_eq( $no, (int) multi( $rt, "CALL account_session_open_pam( '" . bin2hex( random_bytes( 32 ) ) . "', 103 )" )[0][0]['status'], 'disabled PAM account' );
   $root->close();
 }
 
@@ -866,4 +871,73 @@ function test_passwords_change_only_through_procedures()
   assert_eq( md5( 'reset' ), acct_row( 104 )['password'] );
   assert_eq( 'password reset by email', audit_rows( 104 )[0]['notes'] );
   assert_eq( $no, (int) multi( $rt, "CALL account_reset_password( 'nobody@example.org', '" . md5( 'x' ) . "' )" )[0][0]['status'] );
+}
+
+
+function test_a_web_sign_in_works_at_every_user_level_but_is_not_a_desktop_password()
+{
+  acct_fixture();
+  $rt   = runtime_db();
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  $ok = config_code( 'OK' );
+  // Level 0 and level 1 people sign in on the web; the desktop's level 2 minimum does not apply to it
+  foreach ( array( 101 => 0, 102 => 1 ) as $id => $level )
+  {
+    $root->query( "UPDATE people SET password = MD5( 'pw-$id' ), email = 'web$id@example.org', authenticatePAM = 0 WHERE personID = $id" );
+    $t = bin2hex( random_bytes( 32 ) );
+    $r = multi( $rt, "CALL account_session_open( '$t', 'web$id@example.org', '" . md5( "pw-$id" ) . "' )" );
+    assert_eq( $ok, (int) $r[0][0]['status'], "level $level signs in" );
+    assert_eq( 'web', q1( $root, "SELECT method FROM authSession WHERE tokenHash = SHA2( '$t', 256 )" ) );
+    assert_eq( 12 * 3600, (int) q1( $root, "SELECT TIMESTAMPDIFF( SECOND, created, hardExpires ) FROM authSession WHERE tokenHash = SHA2( '$t', 256 )" ) );
+  }
+  // A web token is not accepted by check_user in the password slot, at any level
+  $db = connect( 'app' );
+  $t103 = token_for( 103 );
+  assert_true( (int) q1( $db, "SELECT check_user( '" . acct_guid( 103 ) . "', '$t103' )" ) !== $ok, 'a web token is not a password' );
+  // A desktop session for the same person is a sign-in the account procedures accept
+  $d = token_for( 103, 12, 'oidc' );
+  assert_eq( $ok, (int) q1( $db, "SELECT check_user( '" . acct_guid( 103 ) . "', '$d' )" ), 'the desktop session works as a password' );
+  assert_eq( 103, (int) q1( $db, "SELECT us3_session_actor( '$d' )" ), 'and as a sign-in' );
+  // A PAM sign-in is stored the same way
+  $root->query( 'UPDATE people SET authenticatePAM = 1 WHERE personID = 103' );
+  $p = bin2hex( random_bytes( 32 ) );
+  multi( $rt, "CALL account_session_open_pam( '$p', 103 )" );
+  assert_eq( 'webpam', q1( $root, "SELECT method FROM authSession WHERE tokenHash = SHA2( '$p', 256 )" ) );
+  assert_eq( 103, (int) q1( $db, "SELECT us3_session_actor( '$p' )" ) );
+}
+
+function test_a_password_change_or_a_disabled_account_ends_the_web_sign_ins()
+{
+  acct_fixture();
+  $rt   = runtime_db();
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  $ok = config_code( 'OK' );
+  $no = config_code( 'NOTPERMITTED' );
+  $a = token_for( 103 );
+  $b = token_for( 103 );
+  $c = token_for( 104 );
+  // Setting one's own password keeps the token that made the change and ends the person's others
+  assert_eq( $ok, (int) multi( $rt, "CALL account_set_password( '$a', '" . md5( 'fresh' ) . "' )" )[0][0]['status'] );
+  assert_eq( 103, (int) q1( $root, "SELECT us3_session_actor( '$a' )" ), 'the caller keeps its sign-in' );
+  assert_eq( null, q1( $root, "SELECT us3_session_actor( '$b' )" ), 'the person\'s other sign-in ends' );
+  assert_eq( 104, (int) q1( $root, "SELECT us3_session_actor( '$c' )" ), 'another person is unaffected' );
+  // A password written any other way ends them all, and so does disabling the account
+  $root->query( "UPDATE people SET password = MD5( 'other' ) WHERE personID = 103" );
+  assert_eq( null, q1( $root, "SELECT us3_session_actor( '$a' )" ), 'a changed password ends the sign-in' );
+  assert_eq( 0, (int) q1( $root, "SELECT COUNT(*) FROM authSession WHERE personID = 103" ), 'the rows are gone' );
+  $root->query( 'UPDATE people SET account_enabled = 0 WHERE personID = 104' );
+  assert_eq( 0, (int) q1( $root, "SELECT COUNT(*) FROM authSession WHERE personID = 104" ), 'a disabled account has no sign-in rows' );
+  assert_eq( $no, acct_update( $rt, $c, 102, array( 'phone' => '8' ) ) );
+}
+
+function test_the_desktop_issuer_cannot_make_a_web_method_session()
+{
+  acct_fixture();
+  tok_setup();
+  $t = bin2hex( random_bytes( 32 ) );
+  assert_true( tok_issue( acct_guid( 103 ), $t, 600, 'web' ) !== config_code( 'OK' ), 'method web refused' );
+  assert_true( tok_issue( acct_guid( 103 ), $t, 600, 'webpam' ) !== config_code( 'OK' ), 'method webpam refused' );
+  assert_eq( config_code( 'OK' ), tok_issue( acct_guid( 103 ), $t, 600, 'plugin' ), 'another method is issued' );
 }

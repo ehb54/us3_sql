@@ -1156,10 +1156,13 @@ account_delete: BEGIN
 END$$
 
 
--- Sign-in tokens. The web tier makes a random token when a person signs in and keeps it in the PHP
--- session; the database keeps only its SHA-256. An account_* procedure that changes accounts takes the
--- token and acts as the person it belongs to: a request that cannot show a live token for a person
--- cannot act as that person, whatever ID it names. The web account has no privilege on the table.
+-- Sign-in tokens. The web tier makes a random token when a person signs in (32 bytes written as 64
+-- lower-case hex digits, the same form the desktop's session tokens have) and keeps it in the PHP
+-- session; the database keeps only its SHA-256 in authSession, the one sign-in table. An account_*
+-- procedure that changes accounts takes the token and acts as the person it belongs to: a request that
+-- cannot show a live token for a person cannot act as that person, whatever ID it names. The web account
+-- has no privilege on the table. A web sign-in has method 'web' or 'webpam' and is not accepted by
+-- check_user in place of a password; a session made for the desktop is accepted here as that person.
 
 DROP FUNCTION IF EXISTS us3_session_actor$$
 CREATE FUNCTION us3_session_actor( p_token VARCHAR(128) )
@@ -1170,22 +1173,23 @@ BEGIN
   DECLARE l_id INT DEFAULT NULL;
   DECLARE CONTINUE HANDLER FOR NOT FOUND SET l_id = NULL;
 
-  IF ( p_token IS NULL OR CHAR_LENGTH( p_token ) < 32 ) THEN
+  IF ( p_token IS NULL OR NOT ( p_token REGEXP BINARY '^[0-9a-f]{64}$' ) ) THEN
     RETURN NULL;
   END IF;
 
   SELECT s.personID INTO l_id
-  FROM   account_session s
+  FROM   authSession s
   JOIN   people p ON p.personID = s.personID
   WHERE  s.tokenHash = SHA2( p_token, 256 )
-    AND  s.expires_at_utc > claim_clock_utc()
+    AND  s.expires     > claim_clock_utc()
+    AND  s.hardExpires > claim_clock_utc()
     AND  p.activated = 1
     AND  p.account_enabled = 1;
 
   RETURN l_id;
 END$$
 
--- How long a sign-in token stays valid
+-- How long a web sign-in stays valid
 DROP FUNCTION IF EXISTS us3_session_expiry$$
 CREATE FUNCTION us3_session_expiry()
   RETURNS DATETIME
@@ -1197,8 +1201,9 @@ BEGIN
 END$$
 
 -- Opens a sign-in for an account with its own password. The database checks the password hash itself,
--- the same comparison the login page makes; the token is the caller's own random value (32 or more
--- characters). Returns the status and the person.
+-- the same comparison the login page makes; the token is the caller's own random value (64 lower-case
+-- hex digits). Any activated, enabled person may sign in, whatever the user level. Returns the status
+-- and the person.
 DROP PROCEDURE IF EXISTS account_session_open$$
 CREATE PROCEDURE account_session_open( p_token    VARCHAR(128),
                                        p_email    VARCHAR(63),
@@ -1206,11 +1211,12 @@ CREATE PROCEDURE account_session_open( p_token    VARCHAR(128),
   MODIFIES SQL DATA
 
 BEGIN
-  DECLARE l_id INT DEFAULT NULL;
+  DECLARE l_id  INT DEFAULT NULL;
+  DECLARE l_now DATETIME;
   DECLARE CONTINUE HANDLER FOR NOT FOUND SET l_id = NULL;
 
   CALL config();
-  IF ( p_token IS NULL OR CHAR_LENGTH( p_token ) < 32 OR p_password IS NULL OR p_password = '' ) THEN
+  IF ( p_token IS NULL OR NOT ( p_token REGEXP BINARY '^[0-9a-f]{64}$' ) OR p_password IS NULL OR p_password = '' ) THEN
     SELECT @NOTPERMITTED AS status, 0 AS personID;
   ELSE
     SELECT personID INTO l_id
@@ -1221,9 +1227,10 @@ BEGIN
     IF ( l_id IS NULL ) THEN
       SELECT @NOTPERMITTED AS status, 0 AS personID;
     ELSE
-      DELETE FROM account_session WHERE expires_at_utc <= claim_clock_utc();
-      INSERT INTO account_session ( tokenHash, personID, created_at_utc, expires_at_utc )
-      VALUES ( SHA2( p_token, 256 ), l_id, claim_clock_utc(), us3_session_expiry() );
+      SET l_now = claim_clock_utc();
+      DELETE FROM authSession WHERE hardExpires <= l_now;
+      INSERT INTO authSession ( tokenHash, personID, method, created, expires, hardExpires, idleSeconds )
+      VALUES ( SHA2( p_token, 256 ), l_id, 'web', l_now, us3_session_expiry(), us3_session_expiry(), 43200 );
       SELECT @OK AS status, l_id AS personID;
     END IF;
   END IF;
@@ -1237,11 +1244,12 @@ CREATE PROCEDURE account_session_open_pam( p_token    VARCHAR(128),
   MODIFIES SQL DATA
 
 BEGIN
-  DECLARE l_id INT DEFAULT NULL;
+  DECLARE l_id  INT DEFAULT NULL;
+  DECLARE l_now DATETIME;
   DECLARE CONTINUE HANDLER FOR NOT FOUND SET l_id = NULL;
 
   CALL config();
-  IF ( p_token IS NULL OR CHAR_LENGTH( p_token ) < 32 ) THEN
+  IF ( p_token IS NULL OR NOT ( p_token REGEXP BINARY '^[0-9a-f]{64}$' ) ) THEN
     SELECT @NOTPERMITTED AS status, 0 AS personID;
   ELSE
     SELECT personID INTO l_id
@@ -1251,9 +1259,10 @@ BEGIN
     IF ( l_id IS NULL ) THEN
       SELECT @NOTPERMITTED AS status, 0 AS personID;
     ELSE
-      DELETE FROM account_session WHERE expires_at_utc <= claim_clock_utc();
-      INSERT INTO account_session ( tokenHash, personID, created_at_utc, expires_at_utc )
-      VALUES ( SHA2( p_token, 256 ), l_id, claim_clock_utc(), us3_session_expiry() );
+      SET l_now = claim_clock_utc();
+      DELETE FROM authSession WHERE hardExpires <= l_now;
+      INSERT INTO authSession ( tokenHash, personID, method, created, expires, hardExpires, idleSeconds )
+      VALUES ( SHA2( p_token, 256 ), l_id, 'webpam', l_now, us3_session_expiry(), us3_session_expiry(), 43200 );
       SELECT @OK AS status, l_id AS personID;
     END IF;
   END IF;
@@ -1265,7 +1274,7 @@ CREATE PROCEDURE account_session_close( p_token VARCHAR(128) )
 
 BEGIN
   CALL config();
-  DELETE FROM account_session WHERE tokenHash = SHA2( p_token, 256 );
+  DELETE FROM authSession WHERE tokenHash = SHA2( p_token, 256 );
   SELECT @OK AS status;
 END$$
 
@@ -1279,6 +1288,11 @@ BEGIN
   DECLARE l_actor INT DEFAULT NULL;
   DECLARE l_email VARCHAR(63) DEFAULT NULL;
   DECLARE l_name  VARCHAR(80) DEFAULT NULL;
+  DECLARE l_method  VARCHAR(16);
+  DECLARE l_created DATETIME;
+  DECLARE l_expires DATETIME;
+  DECLARE l_hard    DATETIME;
+  DECLARE l_idle    INT;
   DECLARE CONTINUE HANDLER FOR NOT FOUND SET l_email = NULL;
 
   CALL config();
@@ -1288,7 +1302,13 @@ BEGIN
   ELSE
     SELECT email, TRIM( CONCAT( COALESCE( fname, '' ), ' ', COALESCE( lname, '' ) ) ) INTO l_email, l_name
     FROM   people WHERE personID = l_actor;
+    -- A password change ends the person's sessions; the one making the change keeps its own
+    SELECT method, created, expires, hardExpires, idleSeconds
+    INTO   l_method, l_created, l_expires, l_hard, l_idle
+    FROM   authSession WHERE tokenHash = SHA2( p_token, 256 );
     UPDATE people SET password = p_password WHERE personID = l_actor;
+    INSERT IGNORE INTO authSession ( tokenHash, personID, method, created, expires, hardExpires, idleSeconds )
+    VALUES ( SHA2( p_token, 256 ), l_actor, l_method, l_created, l_expires, l_hard, l_idle );
     SET @US3_ACTOR_ID = l_actor;
     CALL us3_people_audit( l_actor, l_email, l_name, 'UPDATE', NULL, NULL );
     SET @US3_ACTOR_ID = NULL;

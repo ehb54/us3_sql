@@ -192,6 +192,7 @@ BEGIN
   AND    s.tokenHash   = SHA2( p_password, 256 )
   AND    s.expires     > claim_clock_utc()
   AND    s.hardExpires > claim_clock_utc()
+  AND    s.method NOT IN ( 'web', 'webpam' )
   AND    p.userlevel  >= 2
   AND    COALESCE( p.activated, 0 ) = 1
   AND    COALESCE( p.account_enabled, 0 ) = 1;

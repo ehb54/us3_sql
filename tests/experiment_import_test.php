@@ -425,3 +425,14 @@ function test_record_scope_matrix_for_levels_0_to_5_and_groups()
   foreach ( array( 101, 102, 108 ) as $who )
     assert_true( s2status( 'experiment_delete_impact', $who, array( 9403 ) ) !== 0, "level of $who is refused" );
 }
+
+function test_the_delete_preview_is_offered_through_a_capability_to_a_verified_person()
+{
+  list( $p, $data ) = s2_fixture();
+  $r = s2call( 'delete_impact_capabilities', 103, array() );
+  assert_eq( array( 'OK', 'delete_impact', 1 ), array( $r[0][0]['outcome'], $r[0][0]['operation'], (int) $r[0][0]['contract_version'] ), 'the pair' );
+  $db  = connect( 'app' );
+  $bad = multi( $db, "CALL delete_impact_capabilities( '" . acct_guid( 103 ) . "', 'wrong' )" );
+  assert_eq( 'NOT_PERMITTED', $bad[0][0]['outcome'], 'bad credential' );
+  assert_eq( null, q1( $db, 'SELECT @US3_COORDINATED' ), 'the coordination flag is restored' );
+}
