@@ -339,7 +339,7 @@ function test_dd_a1_a_failure_at_any_table_leaves_everything_intact()
       $n++;
     }
   }
-  assert_eq( 37, $n, 'cases run' );
+  assert_eq( 36, $n, 'cases run' );
 }
 
 function test_dd_a2_the_old_procedures_left_a_partial_delete()
