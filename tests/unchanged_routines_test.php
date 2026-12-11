@@ -28,7 +28,7 @@ function changed_routines()
     'us3_run_exists', 'us3_run_guard', 'us3_run_id', 'us3_run_signer', 'us3_stage_guard', 'us3_stage_recover_audit',
     'us3_stage_reset_guard',
     // Claims and the run lock
-    'claim_lifetime_seconds', 'claim_stage_valid', 'claim_is_free', 'claim_is_owned', 'claim_is_expired',
+    'claim_lifetime_seconds', 'claim_clock_utc', 'claim_stage_valid', 'claim_is_free', 'claim_is_owned', 'claim_is_expired',
     'claim_owner', 'claim_person', 'claim_read_for_update', 'claim_write', 'claim_action', 'claim_take', 'claim_takeover',
     'claim_renew', 'claim_release', 'claim_verify', 'claim_break', 'config',
     'new_autoflow_history_record', 'delete_autoflow_record_by_id',
@@ -39,6 +39,22 @@ function changed_routines()
     'velmwl_row_for_update', 'update_autoflowAnalysisVelMwl_channel_decision_in_txn',
     'update_autoflowAnalysisVelMwl_channel_filename_in_txn', 'update_autoflowAnalysisVelMwl_channel_2dsaModel_in_txn',
     'update_autoflowAnalysisVelMwl_channel_prepDone_in_txn', 'reset_autoflowAnalysisVelMwl_channel_incomplete_in_txn',
+    // Atomic solution save and the constituent deletes that share its locks
+    'solution_save_core', 'save_solution', 'save_solution_in_import', 'solution_save_capabilities',
+    'delete_buffer', 'delete_analyte', 'get_solution_revision',
+    // Atomic buffer save
+    'buffer_save_core', 'save_buffer', 'save_buffer_in_import', 'buffer_save_capabilities', 'get_buffer_revision',
+    // Atomic analyte save
+    'analyte_save_core', 'save_analyte', 'save_analyte_in_import', 'analyte_save_capabilities', 'get_analyte_revision',
+    // Atomic project save and the delete that shares its lock
+    'project_save_core', 'save_project', 'save_project_in_import', 'project_save_capabilities', 'get_project_revision',
+    'get_project_experiments', 'delete_project',
+    // Sign-in session tokens and the person edit that verifies before comparing
+    'update_person', 'check_user_password', 'confirm_password', 'create_session', 'create_session_for',
+    'end_session', 'renew_session',
+    // Atomic investigator save
+    'investigator_save_core', 'save_investigator', 'save_investigator_in_import', 'get_investigator',
+    'investigator_save_capabilities', 'verify_person_edit_permission', 'new_person',
     // Schema fixes
     'release_run_reservations', 'new_experiment', 'update_experiment', 'delete_experiment', 'clear_data_for_experiment',
     'new_aprofile', 'create_buffer_component', 'update_autoflow_report_at_import_for_run', 'get_report_info_by_id_for_run',

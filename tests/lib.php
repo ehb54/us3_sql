@@ -5,6 +5,8 @@
 //   US3_TEST_SQL_DIR    directory to load the SQL from (default: this checkout)
 //   US3_TEST_MYSQL      the mysql client command (default: mysql), for example "mysql --skip-ssl"
 //   US3_TEST_MYSQLDUMP  the mysqldump command (default: mysqldump)
+//   US3_TEST_DB_COLLATION  a utf8mb4 collation for the disposable database, such as utf8mb4_unicode_ci as the
+//                          provisioning roles create instance databases (default: the server's)
 //   US3_TEST_BASE_SQL_DIR  the SQL this branch started from; when set, routines not on the
 //                          changed list must be identical to it
 
@@ -104,7 +106,10 @@ function load_instance( $name, $data = null, $dir = null )
   $dir  = $dir ?: cfg( 'sqldir' );
   $root = connect( 'root' );
   $root->query( "DROP DATABASE IF EXISTS `$name`" );
-  $root->query( "CREATE DATABASE `$name`" );
+  $collation = env( 'US3_TEST_DB_COLLATION', '' );
+  if ( $collation !== '' && !preg_match( '/^utf8mb4_[a-z0-9_]+$/D', $collation ) )
+    throw new Exception( 'US3_TEST_DB_COLLATION must be a utf8mb4 collation' );
+  $root->query( "CREATE DATABASE `$name`" . ( $collation !== '' ? " DEFAULT CHARACTER SET utf8mb4 COLLATE $collation" : '' ) );
   $root->close();
 
   mysql_cli( "--init-command='SET FOREIGN_KEY_CHECKS=0' $name", "$dir/us3.sql" );
@@ -232,4 +237,31 @@ function uuid()
   $b[6] = chr( ord( $b[6] ) & 0x0f | 0x40 );
   $b[8] = chr( ord( $b[8] ) & 0x3f | 0x80 );
   return vsprintf( '%s%s-%s-%s-%s-%s%s%s', str_split( bin2hex( $b ), 4 ) );
+}
+
+// Compares a save's create decision with the legacy create procedure's, for every caller and owner.
+// $legacy( $who, $owner ) returns the legacy status (0 is accepted) or throws when the database refuses;
+// $save( $who, $owner ) returns the save outcome. Returns the number of cases and how many were accepted.
+function compare_create_decisions( $callers, $owners, callable $legacy, callable $save )
+{
+  $n = 0;
+  $accepted = 0;
+  foreach ( $callers as $who )
+    foreach ( $owners as $owner )
+    {
+      try
+      {
+        $ok = $legacy( $who, $owner ) === 0;
+      }
+      catch ( Throwable $e )
+      {
+        $ok = false;
+      }
+      $expected = $ok ? 'SAVED' : 'NOT_PERMITTED';
+      assert_eq( $expected, $save( $who, $owner ), "$who creates for person $owner: the same decision as the legacy create" );
+      $n++;
+      $accepted += $ok ? 1 : 0;
+    }
+  assert_true( $accepted > 0 && $accepted < $n, 'the matrix holds both accepted and refused cases' );
+  return array( $n, $accepted );
 }

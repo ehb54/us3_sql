@@ -5,6 +5,9 @@
 -- Run as us3admin
 --
 
+-- check_user needs these, so loading the procedures alone is a whole upgrade
+SOURCE us3_sessions.sql
+
 DELIMITER $$
 
 -- Called by other procedures to set up environment
@@ -78,6 +81,7 @@ BEGIN
   SET @CLAIM_BAD_STAGE   = 560;  -- unknown claim stage or action
   SET @STATUS_CHANGED    = 561;  -- the run is not at the status the caller expected
   SET @REPORT_LINKED_ELSEWHERE = 562;  -- a report the profile names is linked to another profile
+  SET @PROJECT_IN_USE    = 563;  -- the project has experiments linked to it
   SET @LAB_IN_USE        = 564;  -- the lab still has instruments, rotors or experiments
  
   -- Some user levels
@@ -169,10 +173,49 @@ BEGIN
 END$$
 
 
--- Checks the user with the passed GUID and password
--- account_enabled = 0 blocks login even if activated = 1
+-- Checks the user with the passed GUID and either a live session token or the
+-- password. Every procedure's permission check comes through here.
 DROP FUNCTION IF EXISTS check_user$$
 CREATE FUNCTION check_user( p_personGUID CHAR(36),
+                            p_password   VARCHAR(80) )
+  RETURNS INT
+  READS SQL DATA
+
+BEGIN
+  DECLARE count_session INT;
+
+  CALL config();
+  SELECT COUNT(*)
+  INTO   count_session
+  FROM   authSession s JOIN people p ON p.personID = s.personID
+  WHERE  p.personGUID  = p_personGUID
+  AND    s.tokenHash   = SHA2( p_password, 256 )
+  AND    s.expires     > claim_clock_utc()
+  AND    s.hardExpires > claim_clock_utc()
+  AND    p.userlevel  >= 2
+  AND    COALESCE( p.activated, 0 ) = 1
+  AND    COALESCE( p.account_enabled, 0 ) = 1;
+
+  IF ( count_session = 0 ) THEN
+    RETURN( check_user_password( p_personGUID, p_password ) );
+  END IF;
+
+  SET @US3_LAST_ERRNO = @OK;
+  SET @US3_LAST_ERROR = '';
+  SET @LAST_INSERT_ID = 0;
+  SELECT personID, fname, lname, phone, email, userlevel, personGUID
+  INTO   @US3_ID, @FNAME, @LNAME, @PHONE, @EMAIL, @USERLEVEL, @personGUID
+  FROM   people
+  WHERE  personGUID = p_personGUID;
+
+  RETURN( @OK );
+
+END$$
+
+-- Checks the user with the passed GUID and password; a session token does not
+-- pass. account_enabled = 0 blocks login even if activated = 1
+DROP FUNCTION IF EXISTS check_user_password$$
+CREATE FUNCTION check_user_password( p_personGUID CHAR(36),
                             p_password   VARCHAR(80) )
   RETURNS INT
   READS SQL DATA
@@ -709,6 +752,7 @@ END$$
 
 SOURCE us3_people_procs.sql
 SOURCE us3_access_procs.sql
+SOURCE us3_investigator_save_procs.sql
 SOURCE us3_buffer_procs.sql
 SOURCE us3_analyte_procs.sql
 SOURCE us3_exp_procs.sql
@@ -716,6 +760,10 @@ SOURCE us3_expdata_procs.sql
 SOURCE us3_proj_procs.sql
 SOURCE us3_hardware_procs.sql
 SOURCE us3_solution_procs.sql
+SOURCE us3_solution_save_procs.sql
+SOURCE us3_buffer_save_procs.sql
+SOURCE us3_analyte_save_procs.sql
+SOURCE us3_project_save_procs.sql
 SOURCE us3_spectrum_procs.sql
 SOURCE us3_model_procs.sql
 SOURCE us3_mrecs_procs.sql
@@ -727,6 +775,7 @@ SOURCE us3_protocol_procs.sql
 SOURCE us3_aprofile_procs.sql
 SOURCE us3_autoflow_procs.sql
 SOURCE us3_refscan_procs.sql
+SOURCE us3_session_procs.sql
 SOURCE us3_claim_procs.sql
 SOURCE us3_autoflow_txn_procs.sql
 

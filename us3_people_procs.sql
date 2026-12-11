@@ -1395,7 +1395,7 @@ CREATE PROCEDURE new_person ( p_personGUID   CHAR(36),
                               p_lname        VARCHAR(30),
                               p_address      VARCHAR(255),
                               p_city         VARCHAR(30),
-                              p_state        CHAR(2),
+                              p_state        VARCHAR(20),
                               p_zip          VARCHAR(10),
                               p_phone        VARCHAR(24),
                               p_new_email    VARCHAR(63),
@@ -1472,8 +1472,9 @@ BEGIN
 
 END$$
 
--- UPDATEs a person's profile with the specified information. The account's status and last login
---  are left alone. A password changes only on the caller's own account.
+-- UPDATEs a person's profile with the specified information. A caller editing their own record
+--  also marks the account activated and records the login time. A password changes only on the
+--  caller's own non-PAM account.
 --  The caller is a person editing their own record or a level 3 or higher caller; which other
 --  accounts and fields the caller may change is decided by the people triggers.
 DROP PROCEDURE IF EXISTS update_person$$
@@ -1484,7 +1485,7 @@ CREATE PROCEDURE update_person ( p_personGUID   CHAR(36),
                                  p_lname        VARCHAR(30),
                                  p_address      VARCHAR(255),
                                  p_city         VARCHAR(30),
-                                 p_state        CHAR(2),
+                                 p_state        VARCHAR(20),
                                  p_zip          VARCHAR(10),
                                  p_phone        VARCHAR(24),
                                  p_new_email    VARCHAR(63),
@@ -1539,9 +1540,13 @@ BEGIN
            phone        = p_phone,
            email        = p_new_email,
            organization = p_organization,
-           -- Only the caller's own record takes a new password; a NULL or empty one keeps the stored one
-           password     = IF( l_self = 1 AND p_new_password IS NOT NULL AND p_new_password <> '',
-                              MD5(p_new_password), password )
+           -- Only the caller's own record takes a new password; a NULL or empty one keeps the stored one,
+           --  and a PAM account's password is not used to sign in so it is kept
+           password     = IF( l_self = 1 AND authenticatePAM = 0
+                              AND p_new_password IS NOT NULL AND p_new_password <> '',
+                              MD5(p_new_password), password ),
+           activated    = IF( l_self = 1, true, activated ),
+           lastLogin    = IF( l_self = 1, NOW(), lastLogin )
     WHERE  personID     = p_ID;
 
     SET @US3_ACTOR_ID = NULL;

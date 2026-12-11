@@ -39,3 +39,5 @@ component_reuse_grant	access administration state, written only by the access pr
 access_audit	access administration state, written only by the access procedures and audited in access_audit
 access_accepted_run	access administration state, written only by the access procedures and audited in access_audit
 access_run_import	access administration state, written only by the access procedures and audited in access_audit
+authSession	sign-in sessions, made and ended by the session procedures and deleted when they expire
+authSessionIssuer	registered issuer database accounts, set when the instance is provisioned
