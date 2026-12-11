@@ -150,10 +150,10 @@ BEGIN
   DECLARE count_gmt INT;
   DECLARE utcTime   DATETIME;
 
-  -- 1. Check for timezone table support
-  SELECT COUNT(*) INTO count_gmt
-  FROM mysql.time_zone_name
-  WHERE name = 'UTC' OR name = 'GMT';
+  -- 1. Check for timezone table support; a named-zone CONVERT_TZ avoids reading mysql.time_zone_name,
+  --    which on MariaDB 10.11 is an Aria table that makes a later SAVEPOINT in the transaction fail (1178)
+  SET count_gmt = ( COALESCE( CONVERT_TZ( '2000-01-01 00:00:00', '+00:00', 'UTC' ),
+                              CONVERT_TZ( '2000-01-01 00:00:00', '+00:00', 'GMT' ) ) IS NOT NULL );
 
   IF ( count_gmt > 0 ) THEN
     -- Try the conversion
