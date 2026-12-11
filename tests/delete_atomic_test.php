@@ -504,9 +504,28 @@ function test_da_a_missing_record_is_not_found_and_leaves_no_record()
   $before = da_state();
   foreach ( array( 'solution', 'buffer', 'analyte' ) as $kind )
   {
-    $row = da_delete( $db, $kind, 'alice', uuid(), 1, 999 );
+    $row = da_delete( $db, $kind, 'admin', uuid(), 1, 999 );
     assert_eq( 'NOT_FOUND', $row['outcome'], "$kind missing" );
   }
+  assert_eq( $before, da_state(), 'nothing changed' );
+}
+
+// A caller without authority gets NOT_PERMITTED whether or not the record exists, and takes no row lock
+function test_da_an_unauthorized_caller_is_refused_for_existing_and_missing_ids_without_locking()
+{
+  da_seed();
+  $before = da_state();
+  $db     = da_connect();
+  $db->query( 'SET innodb_lock_wait_timeout = 2' );
+  $b = da_connect( 'fixture' );
+  $b->query( 'START TRANSACTION' );
+  $b->query( 'SELECT * FROM solution WHERE solutionID = 2 FOR UPDATE' );
+  $b->query( 'SELECT * FROM buffer WHERE bufferID = 1 FOR UPDATE' );
+  $b->query( 'SELECT * FROM analyte WHERE analyteID = 2 FOR UPDATE' );
+  foreach ( array( 'solution' => 2, 'buffer' => 1, 'analyte' => 2 ) as $kind => $id )
+    foreach ( array( $id, 999 ) as $target )
+      assert_eq( 'NOT_PERMITTED', da_delete( $db, $kind, 'carol', uuid(), 1, $target )['outcome'], "$kind $target as another person" );
+  $b->query( 'COMMIT' );
   assert_eq( $before, da_state(), 'nothing changed' );
 }
 
@@ -643,8 +662,8 @@ function test_da_permissions_equal_the_legacy_procedures()
         $rev = $id === 999 ? 1 : da_rev( $kind, $id );
         $row = multi( $db, 'CALL ' . da_entry( $kind ) . '(' . implode( ', ', array_map( function ( $v ) use ( $db ) { return sql_literal( $db, $v ); },
                                                        array( $p[0], $pw ?? $p[1], 1, uuid(), $rev, $id ) ) ) . ')' )[0][0];
-        // A caller who does not authenticate is not told whether a missing record exists; the legacy check reports it
-        if ( ( $pw !== null || $actor === 'zero' ) && $id === 999 )
+        // Only an administrator is told that a record does not exist; the legacy check tells every caller
+        if ( $id === 999 && $actor !== 'admin' )
           $expect = 'NOT_PERMITTED';
         assert_eq( $expect, $row['outcome'], "$kind $id as $person" );
         $classes[ $expect ] = true;
@@ -999,7 +1018,8 @@ function test_da_two_deletes_of_the_same_record_with_different_keys_delete_once(
       da_async( $b, da_sql( $b, da_entry( $kind ), 'alice', uuid(), $rev, $id ) );
       $o = array( da_reap( $a )[0]['outcome'], da_reap( $b )[0]['outcome'] );
       sort( $o );
-      assert_eq( array( 'DELETED', 'NOT_FOUND' ), $o, "$kind: one deletes, the other finds it gone" );
+      assert_eq( 'DELETED', $o[0], "$kind: one deletes" );
+      assert_true( in_array( $o[1], array( 'NOT_FOUND', 'NOT_PERMITTED' ), true ), "$kind: the other finds it gone ({$o[1]})" );
     }
   } );
 }

@@ -183,7 +183,26 @@ main: BEGIN
       LEAVE body;
     END IF;
 
-    -- ---- Lock the record, then check authority, revision and use ----
+    -- ---- Authority first, then lock the record and check revision and use ----
+    -- Only an administrator is told that a record does not exist; nothing is locked before this check.
+    SET @s1_stage = 'authority';
+    IF ( p_kind = 'solution' ) THEN
+      SET l_status = verify_solution_permission( p_person_guid, p_credential, p_id );
+    ELSEIF ( p_kind = 'buffer' ) THEN
+      SET l_status = verify_buffer_permission( p_person_guid, p_credential, p_id );
+    ELSE
+      SET l_status = verify_analyte_permission( p_person_guid, p_credential, p_id );
+    END IF;
+    IF ( l_status IN ( @NO_SOLUTION, @NO_BUFFER, @NO_ANALYTE ) AND
+         verify_userlevel( p_person_guid, p_credential, @US3_ADMIN ) = @OK ) THEN
+      SET l_outcome = 'NOT_FOUND';
+      SET @US3_LAST_ERROR = 'the record does not exist';
+      LEAVE body;
+    ELSEIF ( l_status <> @OK ) THEN
+      SET l_outcome = 'NOT_PERMITTED';
+      LEAVE body;
+    END IF;
+
     SET @s1_stage = 'lock';
     IF ( p_kind = 'solution' ) THEN
       SELECT COUNT(*), MAX( rowVersion ), MAX( description ) INTO l_count, l_cur_rev, l_desc
@@ -198,19 +217,6 @@ main: BEGIN
     IF ( l_count = 0 ) THEN
       SET l_outcome = 'NOT_FOUND';
       SET @US3_LAST_ERROR = 'the record does not exist';
-      LEAVE body;
-    END IF;
-
-    SET @s1_stage = 'authority';
-    IF ( p_kind = 'solution' ) THEN
-      SET l_status = verify_solution_permission( p_person_guid, p_credential, p_id );
-    ELSEIF ( p_kind = 'buffer' ) THEN
-      SET l_status = verify_buffer_permission( p_person_guid, p_credential, p_id );
-    ELSE
-      SET l_status = verify_analyte_permission( p_person_guid, p_credential, p_id );
-    END IF;
-    IF ( l_status <> @OK ) THEN
-      SET l_outcome = 'NOT_PERMITTED';
       LEAVE body;
     END IF;
 
