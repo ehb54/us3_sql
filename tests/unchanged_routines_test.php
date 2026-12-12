@@ -32,6 +32,9 @@ function changed_routines()
     // Atomic project save and the delete that shares its lock
     'project_save_core', 'save_project', 'save_project_in_import', 'project_save_capabilities', 'get_project_revision',
     'get_project_experiments', 'delete_project',
+    // Atomic run protocol save and the deletes of a protocol and an analysis profile
+    'pw_is_str', 'pw_is_int', 'pw_is_float', 'run_protocol_save_core', 'save_run_protocol', 'run_protocol_delete_core',
+    'delete_protocol_atomic', 'delete_aprofile_atomic', 'protocol_write_capabilities', 'get_protocol_revision', 'get_aprofile_revision',
     // Sign-in session tokens and the person edit that verifies before comparing
     'update_person', 'check_user_password', 'confirm_password', 'create_session', 'create_session_for',
     'end_session', 'renew_session',
