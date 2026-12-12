@@ -224,7 +224,7 @@ function config_code( $name )
     foreach ( q( $db, "SELECT @OK OK, @NOTPERMITTED NOTPERMITTED, @NO_AUTOFLOW_RECORD NO_AUTOFLOW_RECORD,
                               @CLAIM_BUSY CLAIM_BUSY, @CLAIM_EXPIRED CLAIM_EXPIRED, @CLAIM_LEGACY CLAIM_LEGACY,
                               @CLAIM_NOT_HELD CLAIM_NOT_HELD, @CLAIM_BAD_STAGE CLAIM_BAD_STAGE,
-                              @STATUS_CHANGED STATUS_CHANGED, @INSERTDUP INSERTDUP, @NO_PERSON NO_PERSON" )[0] as $k => $v )
+                              @STATUS_CHANGED STATUS_CHANGED, @INSERTDUP INSERTDUP, @NO_PERSON NO_PERSON, @NO_EXPERIMENT NO_EXPERIMENT" )[0] as $k => $v )
       $codes[ $k ] = $v === null ? null : (int) $v;
     $db->close();
   }
