@@ -302,7 +302,7 @@ BEGIN
   FROM       protocol
   WHERE      protocolID = p_protocolID;
 
-  IF ( verify_protocol_permission( p_personGUID, p_password, p_protocolID ) = @OK ) THEN
+  IF ( verify_protocol_read( p_personGUID, p_password, p_protocolID ) = @OK ) THEN
     IF ( count_protocols = 0 ) THEN
       SET @US3_LAST_ERRNO = @NOROWS;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';

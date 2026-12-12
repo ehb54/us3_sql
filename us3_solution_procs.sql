@@ -476,7 +476,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( ( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) = @OK ) &&
+  IF ( ( verify_experiment_write_permission( p_personGUID, p_password, p_experimentID ) = @OK ) &&
        ( verify_solution_permission  ( p_personGUID, p_password, p_solutionID   ) = @OK ) ) THEN
 
     INSERT INTO experimentSolutionChannel SET
@@ -503,7 +503,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
+  IF ( verify_experiment_delete_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
 
     DELETE FROM experimentSolutionChannel
     WHERE       experimentID = p_experimentID;
@@ -698,7 +698,8 @@ BEGIN
     SELECT @US3_LAST_ERRNO AS status;
 
   ELSEIF ( l_public = 0 AND
-           verify_buffer_permission( p_personGUID, p_password, l_bufferID ) != @OK ) THEN
+           verify_buffer_permission( p_personGUID, p_password, l_bufferID ) != @OK AND
+           us3_reuse_granted( p_personGUID, 'buffer', l_bufferID ) = 0 ) THEN
     SELECT @US3_LAST_ERRNO AS status;
 
   ELSE
@@ -770,7 +771,8 @@ BEGIN
     END IF;
 
     -- First double check if we are permitted to use this analyte
-    IF ( verify_analyte_permission( p_personGUID, p_password, l_analyteID ) = @OK ) THEN
+    IF ( verify_analyte_permission( p_personGUID, p_password, l_analyteID ) = @OK OR
+         us3_reuse_granted( p_personGUID, 'analyte', l_analyteID ) = 1 ) THEN
       -- Add the new analyte
       INSERT INTO solutionAnalyte SET
         solutionID = p_solutionID,

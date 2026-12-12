@@ -201,7 +201,9 @@ function test_iv_t1_update_person_is_the_oracle_for_who_may_edit_whom()
 
   // Self and administrator are allowed; another analyst and a level 0 person are not
   assert_eq( 0, iv_legacy_update( $db, 'alice', 2, array( 'email' => 'a1@example.org' ) ), 'alice edits herself' );
-  assert_eq( 0, iv_legacy_update( $db, 'admin', 3, array( 'email' => 'c1@example.org' ) ), 'an administrator edits another person' );
+  // The people triggers let a level 3 administrator change another person's contact fields, not the email
+  assert_eq( 0, iv_legacy_update( $db, 'admin', 3, array( 'phone' => 'c1', 'email' => iv_person( 'carol' )['email'] ) ), 'an administrator edits another person' );
+  assert_true( 0 !== iv_legacy_update( $db, 'admin', 3, array( 'email' => 'c1@example.org' ) ), 'an administrator cannot change another person\'s email' );
   assert_true( 0 !== iv_legacy_update( $db, 'alice', 3, array( 'email' => 'c2@example.org' ) ), 'alice cannot edit carol' );
   assert_true( 0 !== iv_legacy_update( $db, 'zero', 5, array( 'email' => 'z1@example.org' ) ), 'a level 0 person cannot edit even herself' );
   assert_true( 0 !== iv_legacy_update( $db, 'off', 7, array( 'email' => 'o1@example.org' ) ), 'a disabled account cannot edit itself' );
@@ -210,10 +212,10 @@ function test_iv_t1_update_person_is_the_oracle_for_who_may_edit_whom()
   iv_legacy_update( $db, 'alice', 2, array( 'email' => 'a1@example.org' ), 'changed' );
   assert_eq( md5( 'changed' ), iv_person( 'alice' )['password'], 'a self edit stores the password it is given' );
   $carol = iv_person( 'carol' )['password'];
-  iv_legacy_update( $db, 'admin', 3, array( 'email' => 'c3@example.org' ), 'ignored' );
+  iv_legacy_update( $db, 'admin', 3, array( 'email' => iv_person( 'carol' )['email'] ), 'ignored' );
   assert_eq( $carol, iv_person( 'carol' )['password'], 'an administrator edit keeps the password' );
   assert_eq( '__invalid__', iv_person( 'pam' )['password'], 'sanity: PAM password placeholder' );
-  iv_legacy_update( $db, 'admin', 6, array( 'email' => 'p1@example.org' ), 'ignored' );
+  iv_legacy_update( $db, 'admin', 6, array( 'email' => iv_person( 'pam' )['email'] ), 'ignored' );
   assert_eq( '__invalid__', iv_person( 'pam' )['password'], 'a PAM account keeps its placeholder' );
 
   // An unknown ID is reported as success; a taken email is a duplicate; a state of up to 20 characters is stored whole
@@ -221,7 +223,7 @@ function test_iv_t1_update_person_is_the_oracle_for_who_may_edit_whom()
   $db->query( 'CALL config()' );
   $dup = (int) q1( $db, 'SELECT @INSERTDUP' );
   assert_eq( $dup, iv_legacy_update( $db, 'admin', 3, array( 'email' => 'a1@example.org' ) ), 'a taken email is a duplicate' );
-  $code = tl_error_code( function () use ( $db ) { iv_legacy_update( $db, 'admin', 3, array( 'state' => 'Texas', 'email' => 'c4@example.org' ) ); } );
+  $code = tl_error_code( function () use ( $db ) { iv_legacy_update( $db, 'admin', 3, array( 'state' => 'Texas', 'email' => iv_person( 'carol' )['email'] ) ); } );
   $stored = iv_person( 'carol' )['state'];
   assert_eq( 0, $code, 'update_person accepts a state longer than 2 characters' );
   assert_eq( 'Texas', $stored, 'update_person stores the state whole, as the column allows' );
@@ -259,7 +261,8 @@ function test_iv_every_contact_field_is_saved_and_a_contact_save_never_touches_c
   {
     $target = $label === 'admin edits pam' ? 'pam' : ( $label === 'admin edits carol' ? 'carol' : 'alice' );
     $f      = $fields;
-    $f['email'] = "e-$target@example.org";
+    // A level 3 administrator changes another person's contact fields, not the email
+    $f['email'] = $c[0] === 'admin' ? iv_person( $target )['email'] : "e-$target@example.org";
     $before = iv_person( $target );
     $row    = iv_save( $db, $c[0], uuid(), iv_rev( $target ), iv_body( $target, $f ) );
     assert_eq( 'SAVED', $row['outcome'], $label );
@@ -342,7 +345,7 @@ function test_iv_save_follows_the_same_permission_rule_as_update_person()
       $n++;
       $tid = iv_people()[ $target ][2];
       $old = iv_person( $target );
-      $ls  = iv_legacy_update( $legacy, $actor, $tid, array( 'phone' => "legacy$n", 'email' => "legacy$n@example.org" ) );
+      $ls  = iv_legacy_update( $legacy, $actor, $tid, array( 'phone' => "legacy$n", 'email' => $old['email'] ) );
       // Put the row back so the save sees the same starting point
       $f = iv_connect( 'fixture' );
       $f->query( "UPDATE people SET phone = '{$old['phone']}', email = '{$old['email']}', fname = '{$old['fname']}', lname = '{$old['lname']}',
@@ -833,4 +836,17 @@ function test_iv_the_execute_only_account_saves_and_cannot_write_directly()
   assert_eq( $before, iv_state(), 'refused calls changed nothing' );
   // The shipped desktop principal can still call the legacy procedures
   assert_eq( 0, iv_legacy_update( iv_connect( 'legacy' ), 'alice', 2, array( 'email' => 'still@example.org' ) ), 'the legacy account can still call update_person' );
+}
+
+
+function test_iv_save_applies_the_people_triggers_to_an_administrator_editing_another_person()
+{
+  iv_seed();
+  $db  = iv_connect();
+  $old = iv_person( 'carol' );
+  $row = iv_save( $db, 'admin', uuid(), iv_rev( 'carol' ), iv_body( 'carol', array( 'email' => 'viaSave@example.org' ) ) );
+  assert_eq( 'NOT_PERMITTED', $row['outcome'], 'a level 3 administrator cannot change another person\'s email through the save either' );
+  assert_eq( $old['email'], iv_person( 'carol' )['email'], 'and nothing was written' );
+  $row = iv_save( $db, 'admin', uuid(), iv_rev( 'carol' ), iv_body( 'carol', array( 'phone' => 'viaSave' ) ) );
+  assert_eq( 'SAVED', $row['outcome'], 'a contact field is allowed' );
 }

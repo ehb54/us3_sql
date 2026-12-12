@@ -24,9 +24,11 @@ BEGIN
   CALL config();
   SET count_aprofiles = 0;
 
-  SELECT COUNT(*)
-  INTO   count_aprofiles
-  FROM   analysisprofile;
+  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+    SELECT COUNT(*)
+    INTO   count_aprofiles
+    FROM   analysisprofile;
+  END IF;
 
   RETURN( count_aprofiles );
 
@@ -129,7 +131,6 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  -- Any signed-in user may read analysis profiles
   IF ( verify_user( p_personGUID, p_password ) != @OK ) THEN
     SELECT @US3_LAST_ERRNO AS status;
 
@@ -171,7 +172,6 @@ BEGIN
   FROM       analysisprofile
   WHERE      aprofileGUID = p_aprofileGUID;
 
-  -- Any signed-in user may read analysis profiles
   IF ( verify_user( p_personGUID, p_password ) != @OK ) THEN
     SELECT @US3_LAST_ERRNO AS status;
 
@@ -218,7 +218,6 @@ BEGIN
   FROM       analysisprofile
   WHERE      aprofileID = p_aprofileID;
 
-  -- Any signed-in user may read analysis profiles
   IF ( verify_user( p_personGUID, p_password ) != @OK ) THEN
     SELECT @US3_LAST_ERRNO AS status;
 

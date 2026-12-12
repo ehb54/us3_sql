@@ -70,6 +70,8 @@ main: BEGIN
   DECLARE l_count        INT;
   DECLARE l_set_count    INT DEFAULT 0;
   DECLARE l_dup          TINYINT DEFAULT 0;
+  DECLARE l_refused      TINYINT DEFAULT 0;
+  DECLARE l_msg          TEXT;
   DECLARE l_id           INT;
   DECLARE l_rec_kind     VARCHAR(64);
   DECLARE l_rec_actor    INT;
@@ -395,8 +397,21 @@ main: BEGIN
     -- Only the supplied contact fields change. The row version moves only if a value differs.
     SET @s1_stage = 'update_person';
     SET l_dup = 0;
+    SET l_refused = 0;
     BEGIN
       DECLARE CONTINUE HANDLER FOR 1062 SET l_dup = 1;
+      -- The people triggers decide which accounts and fields this caller may change, as for update_person
+      DECLARE CONTINUE HANDLER FOR SQLSTATE '45000'
+      BEGIN
+        GET DIAGNOSTICS CONDITION 1 l_msg = MESSAGE_TEXT;
+        IF ( us3_is_authority_refusal( l_msg ) ) THEN
+          SET l_refused = 1;
+        ELSE
+          SET @US3_ACTOR_ID = NULL;
+          RESIGNAL;
+        END IF;
+      END;
+      SET @US3_ACTOR_ID = @US3_ID;
       UPDATE people SET
         fname        = IF( f_fname_set   = 1, f_fname,   fname        ),
         lname        = IF( f_lname_set   = 1, f_lname,   lname        ),
@@ -408,7 +423,13 @@ main: BEGIN
         email        = IF( f_email_set   = 1, f_email,   email        ),
         organization = IF( f_org_set     = 1, f_org,     organization )
       WHERE personID = l_target_id;
+      SET @US3_ACTOR_ID = NULL;
     END;
+    IF ( l_refused = 1 ) THEN
+      SET l_outcome = 'NOT_PERMITTED';
+      SET @US3_LAST_ERROR = 'MySQL: Not permitted at that userlevel';
+      LEAVE body;
+    END IF;
     IF ( l_dup = 1 ) THEN
       SET l_outcome = 'DUPLICATE_EMAIL';
       SET @US3_LAST_ERROR = 'another person has this email';

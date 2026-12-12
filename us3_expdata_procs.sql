@@ -517,7 +517,7 @@ BEGIN
   SET @US3_LAST_ERROR = '';
   SET @LAST_INSERT_ID = 0;
  
-  IF ( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
+  IF ( verify_experiment_write_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
  
     -- This is either an admin, or a person inquiring about his own experiment
     INSERT INTO rawData SET
@@ -611,7 +611,7 @@ CREATE PROCEDURE delete_rawData ( p_personGUID   CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
-  CALL expdel_core( p_personGUID, p_password, 'rawset', p_experimentID, 0, NULL );
+  CALL expdel_core( p_personGUID, p_password, 'rawset', p_experimentID, 0, NULL, 'delete_rawData' );
   SELECT @US3_LAST_ERRNO AS status;
 
 END$$
@@ -653,7 +653,7 @@ BEGIN
     SET @US3_LAST_ERRNO = @BAD_CHECKSUM;
     SET @US3_LAST_ERROR = "MySQL: Transmission error, bad checksum";
 
-  ELSEIF ( verify_experiment_permission( p_personGUID, p_password, l_experimentID ) = @OK ) THEN
+  ELSEIF ( verify_experiment_write_permission( p_personGUID, p_password, l_experimentID ) = @OK ) THEN
  
     -- This is either an admin, or a person inquiring about his own experiment
     UPDATE rawData SET
@@ -753,8 +753,8 @@ BEGIN
   AND    editedData.rawDataID = rawData.rawDataID;
  
   IF ( p_editedDataID = 1 ) THEN
-    -- Everybody can use this
-    SET status = @OK;
+    -- The placeholder edit profile: any verified user, nobody unauthenticated
+    SET status = verify_user( p_personGUID, p_password );
     
   ELSEIF ( count_experiments = 1 ) THEN           -- this is what it should be
     -- Find experimentID so we can check permissions on that
@@ -785,6 +785,60 @@ BEGIN
 
   RETURN( status );
 
+END$$
+
+-- As verify_editData_permission, but the experiment is checked for writing
+DROP FUNCTION IF EXISTS verify_editData_write_permission$$
+CREATE FUNCTION verify_editData_write_permission( p_personGUID   CHAR(36),
+                                                  p_password     VARCHAR(80),
+                                                  p_editedDataID INT )
+  RETURNS INT
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_experimentID INT DEFAULT NULL;
+
+  SELECT r.experimentID INTO l_experimentID
+  FROM   editedData e JOIN rawData r ON r.rawDataID = e.rawDataID
+  WHERE  e.editedDataID = p_editedDataID;
+
+  IF ( p_editedDataID = 1 OR l_experimentID IS NULL ) THEN
+    RETURN( verify_editData_permission( p_personGUID, p_password, p_editedDataID ) );
+  END IF;
+
+  IF ( verify_experiment_write_permission( p_personGUID, p_password, l_experimentID ) = @OK ) THEN
+    RETURN( @OK );
+  END IF;
+
+  SET @US3_LAST_ERRNO = @NOTPERMITTED;
+  SET @US3_LAST_ERROR = 'MySQL: you do not have permission to view or modify this experiment';
+  RETURN( @NOTPERMITTED );
+
+END$$
+
+-- As verify_editData_write_permission, and an edit profile of an experiment bound to an accepted run is not deleted
+DROP FUNCTION IF EXISTS verify_editData_delete_permission$$
+CREATE FUNCTION verify_editData_delete_permission( p_personGUID   CHAR(36),
+                                                   p_password     VARCHAR(80),
+                                                   p_editedDataID INT )
+  RETURNS INT
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_status INT;
+  DECLARE l_experimentID INT DEFAULT NULL;
+
+  SET l_status = verify_editData_write_permission( p_personGUID, p_password, p_editedDataID );
+  SET l_experimentID = us3_edit_experiment( p_editedDataID );
+
+  IF ( l_status = @OK AND p_editedDataID <> 1 AND l_experimentID IS NOT NULL
+       AND us3_experiment_bound( l_experimentID ) = 1 ) THEN
+    SET @US3_LAST_ERRNO = @NOTPERMITTED;
+    SET @US3_LAST_ERROR = 'MySQL: this experiment is bound to an accepted run and its edit profiles cannot be deleted';
+    RETURN( @NOTPERMITTED );
+  END IF;
+
+  RETURN( l_status );
 END$$
 
 -- Get a list of all editedDataID's that belong to this raw data
@@ -1186,7 +1240,7 @@ BEGIN
   FROM       rawData
   WHERE      rawDataID = p_rawDataID;
 
-  IF ( verify_experiment_permission( p_personGUID, p_password, l_experimentID ) = @OK ) THEN
+  IF ( verify_experiment_write_permission( p_personGUID, p_password, l_experimentID ) = @OK ) THEN
  
     -- This is either an admin, or a person inquiring about his own experiment
     INSERT INTO editedData SET
@@ -1297,9 +1351,9 @@ BEGIN
   JOIN       rawData r ON ( r.rawDataID = e.rawDataID )
   WHERE      e.editedDataID = p_editedDataID;
 
-  IF ( ( verify_experiment_permission( p_personGUID, p_password, l_experimentID ) = @OK ) &&
+  IF ( ( verify_experiment_write_permission( p_personGUID, p_password, l_experimentID ) = @OK ) &&
        ( l_oldExperimentID IS NULL OR
-         verify_experiment_permission( p_personGUID, p_password, l_oldExperimentID ) = @OK ) ) THEN
+         verify_experiment_write_permission( p_personGUID, p_password, l_oldExperimentID ) = @OK ) ) THEN
  
     -- This is either an admin, or a person inquiring about his own experiment
     UPDATE editedData SET
@@ -1335,7 +1389,7 @@ CREATE PROCEDURE delete_editedData ( p_personGUID   CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
-  CALL expdel_core( p_personGUID, p_password, 'edit', p_editedDataID, 0, NULL );
+  CALL expdel_core( p_personGUID, p_password, 'edit', p_editedDataID, 0, NULL, 'delete_editedData' );
   SELECT @US3_LAST_ERRNO AS status;
 
 END$$
@@ -1371,7 +1425,7 @@ BEGIN
     SET @US3_LAST_ERRNO = @BAD_CHECKSUM;
     SET @US3_LAST_ERROR = "MySQL: Transmission error, bad checksum";
 
-  ELSEIF ( verify_editData_permission( p_personGUID, p_password, p_editedDataID ) = @OK ) THEN
+  ELSEIF ( verify_editData_write_permission( p_personGUID, p_password, p_editedDataID ) = @OK ) THEN
  
     -- This is either an admin, or a person inquiring about his own experiment
     UPDATE editedData SET

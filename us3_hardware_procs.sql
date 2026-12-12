@@ -9,6 +9,74 @@
 DELIMITER $$
 
 --
+-- Hardware audit and dependents
+--
+
+-- Records a hardware change in access_audit as the caller the preceding verify call accepted.
+-- Call it only after a successful change. Never put a secret in p_old or p_new.
+DROP PROCEDURE IF EXISTS us3_hardware_audit$$
+CREATE PROCEDURE us3_hardware_audit ( p_action VARCHAR(40),
+                                      p_type   VARCHAR(40),
+                                      p_id     VARCHAR(64),
+                                      p_old    LONGTEXT,
+                                      p_new    LONGTEXT )
+  MODIFIES SQL DATA
+
+BEGIN
+  CALL us3_access_audit( p_action, @US3_ID, p_type, p_id, p_old, p_new, NULL );
+END$$
+
+-- Lists what still depends on a piece of hardware, as kind:count pairs separated by commas, or ''.
+-- Types: rotor, calibration, instrument, lab. A dependent blocks a delete; nothing is cascaded.
+DROP FUNCTION IF EXISTS us3_hardware_dependents$$
+CREATE FUNCTION us3_hardware_dependents ( p_type VARCHAR(20),
+                                          p_id   INT )
+  RETURNS VARCHAR(255)
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_a INT DEFAULT 0;
+  DECLARE l_b INT DEFAULT 0;
+  DECLARE l_c INT DEFAULT 0;
+
+  IF ( p_type = 'rotor' ) THEN
+    SELECT COUNT(*) INTO l_a FROM experiment WHERE rotorID = p_id;
+    SELECT COUNT(*) INTO l_b FROM protocol   WHERE rotorID = p_id;
+    -- experiments that use one of this rotor's calibrations, which a rotor delete removes with it
+    SELECT COUNT(*) INTO l_c
+    FROM   experiment e JOIN rotorCalibration c ON c.rotorCalibrationID = e.rotorCalibrationID
+    WHERE  c.rotorID = p_id AND NOT ( e.rotorID <=> p_id );
+    RETURN CONCAT_WS( ',', IF( l_a > 0, CONCAT( 'experiment:', l_a ), NULL ),
+                           IF( l_b > 0, CONCAT( 'protocol:', l_b ), NULL ),
+                           IF( l_c > 0, CONCAT( 'calibrationExperiment:', l_c ), NULL ) );
+
+  ELSEIF ( p_type = 'calibration' ) THEN
+    SELECT COUNT(*) INTO l_a FROM experiment WHERE rotorCalibrationID = p_id;
+    RETURN CONCAT_WS( ',', IF( l_a > 0, CONCAT( 'experiment:', l_a ), NULL ) );
+
+  ELSEIF ( p_type = 'instrument' ) THEN
+    SELECT COUNT(*) INTO l_a FROM experiment    WHERE instrumentID = p_id;
+    SELECT COUNT(*) INTO l_b FROM permits       WHERE instrumentID = p_id;
+    SELECT COUNT(*) INTO l_c FROM referenceScan WHERE instrumentID = p_id;
+    RETURN CONCAT_WS( ',', IF( l_a > 0, CONCAT( 'experiment:', l_a ), NULL ),
+                           IF( l_b > 0, CONCAT( 'permit:', l_b ), NULL ),
+                           IF( l_c > 0, CONCAT( 'referenceScan:', l_c ), NULL ) );
+
+  ELSEIF ( p_type = 'lab' ) THEN
+    SELECT COUNT(*) INTO l_a FROM instrument WHERE labID = p_id;
+    SELECT COUNT(*) INTO l_b FROM rotor      WHERE labID = p_id;
+    SELECT COUNT(*) INTO l_c FROM experiment WHERE labID = p_id;
+    RETURN CONCAT_WS( ',', IF( l_a > 0, CONCAT( 'instrument:', l_a ), NULL ),
+                           IF( l_b > 0, CONCAT( 'rotor:', l_b ), NULL ),
+                           IF( l_c > 0, CONCAT( 'experiment:', l_c ), NULL ) );
+  END IF;
+
+  RETURN '';
+
+END$$
+
+
+--
 -- Rotor Calibration procedures
 --
 
@@ -267,6 +335,9 @@ BEGIN
   
       ELSE
         SET @LAST_INSERT_ID = LAST_INSERT_ID();
+        CALL us3_hardware_audit( 'CALIBRATION_CREATE', 'calibration', @LAST_INSERT_ID, NULL,
+                                 JSON_OBJECT( 'rotorID', p_rotorID, 'label', p_label, 'calibrationGUID', p_calibrationGUID,
+                                              'experimentID', p_experimentID ) );
   
       END IF;
 
@@ -327,30 +398,36 @@ CREATE PROCEDURE delete_rotor_calibration ( p_personGUID   CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
-  DECLARE count_experiments          INT;
+  DECLARE l_deps VARCHAR(255) DEFAULT '';
+  DECLARE l_old  LONGTEXT DEFAULT NULL;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  SELECT     COUNT(*)
-  INTO       count_experiments
-  FROM       experiment
-  WHERE      rotorCalibrationID = p_rotor_calibrationID;
-
   IF ( ( verify_userlevel( p_personGUID, p_password, @US3_ADMIN ) = @OK ) ) THEN
-    IF ( count_experiments > 0 ) THEN
-      -- There are experiments that use this calibration profile
+    SET l_deps = us3_hardware_dependents( 'calibration', p_rotor_calibrationID );
+
+    IF ( l_deps <> '' ) THEN
+      -- Something still uses this calibration profile
       SET @US3_LAST_ERRNO = @CALIB_IN_USE;
-      SET @US3_LAST_ERROR = CONCAT( "MySQL: the rotor calibration profile is in use, ",
-                                    "and cannot be deleted\n" );
+      SET @US3_LAST_ERROR = CONCAT( "MySQL: the rotor calibration profile is in use (", l_deps,
+                                    "), and cannot be deleted\n" );
 
     ELSE
-      -- We are verified as an admin, and no experiments with this
-      -- rotorCalibrationID exist
+      -- We are verified as an admin, and nothing uses this rotorCalibrationID
+      SELECT JSON_OBJECT( 'rotorID', rotorID, 'label', label, 'calibrationGUID', rotorCalibrationGUID )
+      INTO   l_old
+      FROM   rotorCalibration
+      WHERE  rotorCalibrationID = p_rotor_calibrationID;
+
       DELETE FROM rotorCalibration
       WHERE       rotorCalibrationID   = p_rotor_calibrationID;
-        
+
+      IF ( l_old IS NOT NULL ) THEN
+        CALL us3_hardware_audit( 'CALIBRATION_DELETE', 'calibration', p_rotor_calibrationID, l_old, NULL );
+      END IF;
+
     END IF;
 
   END IF;
@@ -397,6 +474,9 @@ BEGIN
       UPDATE experiment SET
         rotorCalibrationID = p_new_calibrationID
       WHERE  rotorCalibrationID = p_old_calibrationID;
+      CALL us3_hardware_audit( 'CALIBRATION_REPLACE', 'calibration', p_old_calibrationID,
+                               JSON_OBJECT( 'calibrationID', p_old_calibrationID ),
+                               JSON_OBJECT( 'calibrationID', p_new_calibrationID, 'experiments', count_experiments ) );
 
     -- ELSE
       -- No records to update, but this is not really an error
@@ -639,6 +719,9 @@ BEGIN
   
       ELSE
         SET @LAST_INSERT_ID = LAST_INSERT_ID();
+        CALL us3_hardware_audit( 'ROTOR_CREATE', 'rotor', @LAST_INSERT_ID, NULL,
+                                 JSON_OBJECT( 'name', p_name, 'serialNumber', p_serialNumber, 'labID', p_labID,
+                                              'abstractRotorID', l_abstractRotorID, 'rotorGUID', p_rotorGUID ) );
   
       END IF;
 
@@ -700,34 +783,47 @@ CREATE PROCEDURE delete_rotor ( p_personGUID   CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
-  DECLARE count_experiments          INT;
+  DECLARE l_deps  VARCHAR(255) DEFAULT '';
+  DECLARE l_old   LONGTEXT DEFAULT NULL;
+  DECLARE l_calibs VARCHAR(255) DEFAULT NULL;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  SELECT     COUNT(*)
-  INTO       count_experiments
-  FROM       experiment
-  WHERE      rotorID = p_rotorID;
-
   IF ( ( verify_userlevel( p_personGUID, p_password, @US3_ADMIN ) = @OK ) ) THEN
-    IF ( count_experiments > 0 ) THEN
-      -- There are experiments that use this rotor
+    SET l_deps = us3_hardware_dependents( 'rotor', p_rotorID );
+
+    IF ( l_deps <> '' ) THEN
+      -- Experiments or saved protocols use this rotor, or one of its calibrations
       SET @US3_LAST_ERRNO = @ROTOR_IN_USE;
-      SET @US3_LAST_ERROR = CONCAT( "MySQL: the rotor is in use, ",
-                                    "and cannot be deleted\n" );
+      SET @US3_LAST_ERROR = CONCAT( "MySQL: the rotor is in use (", l_deps,
+                                    "), and cannot be deleted\n" );
 
     ELSE
-      -- We are verified as an admin, and no experiments with this
-      -- rotorID exist
+      -- We are verified as an admin, and nothing uses this rotorID
+      SELECT JSON_OBJECT( 'name', name, 'serialNumber', serialNumber, 'labID', labID, 'rotorGUID', rotorGUID )
+      INTO   l_old
+      FROM   rotor
+      WHERE  rotorID = p_rotorID;
+
+      SELECT GROUP_CONCAT( rotorCalibrationID ORDER BY rotorCalibrationID )
+      INTO   l_calibs
+      FROM   rotorCalibration
+      WHERE  rotorID = p_rotorID;
+
       -- delete calibration first or rotorID will change to NULL
       DELETE FROM rotorCalibration 
       WHERE       rotorID   = p_rotorID;
 
       DELETE FROM rotor
       WHERE       rotorID   = p_rotorID;
-        
+
+      IF ( l_old IS NOT NULL ) THEN
+        CALL us3_hardware_audit( 'ROTOR_DELETE', 'rotor', p_rotorID, l_old,
+                                 JSON_OBJECT( 'deletedCalibrationIDs', COALESCE( l_calibs, '' ) ) );
+      END IF;
+
     END IF;
 
   END IF;
@@ -990,7 +1086,7 @@ BEGIN
   SET @US3_LAST_ERROR = '';
   SET @LAST_INSERT_ID = 0;
 
-  IF ( ( verify_userlevel( p_personGUID, p_password, @US3_ADMIN ) = @OK ) &&
+  IF ( ( verify_userlevel( p_personGUID, p_password, @US3_SUPER ) = @OK ) &&
        ( check_GUID      ( p_personGUID, p_password, p_labGUID  ) = @OK ) ) THEN
     INSERT INTO lab SET
       labGUID           = p_labGUID,
@@ -1009,6 +1105,8 @@ BEGIN
 
     ELSE
       SET @LAST_INSERT_ID = LAST_INSERT_ID();
+      CALL us3_hardware_audit( 'LAB_CREATE', 'lab', @LAST_INSERT_ID, NULL,
+                               JSON_OBJECT( 'name', p_name, 'building', p_building, 'room', p_room, 'labGUID', p_labGUID ) );
 
     END IF;
 
@@ -1017,6 +1115,164 @@ BEGIN
   SELECT @US3_LAST_ERRNO AS status;
 
 END$$
+
+-- The web page's lab writers. The caller is a Superuser or Host operator (level 4 or above, as add_lab) whose sign-in token the
+-- database verifies; the level is read from people on every call. Each returns a status (and the lab ID).
+DROP FUNCTION IF EXISTS us3_lab_manager$$
+CREATE FUNCTION us3_lab_manager ( p_token VARCHAR(128) )
+  RETURNS INT
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_actor INT DEFAULT NULL;
+  DECLARE l_level INT DEFAULT NULL;
+
+  SET l_actor = us3_session_actor( p_token );
+  IF ( l_actor IS NOT NULL ) THEN
+    SELECT userlevel INTO l_level FROM people WHERE personID = l_actor;
+    IF ( l_level >= 4 ) THEN
+      RETURN l_actor;
+    END IF;
+  END IF;
+
+  RETURN NULL;
+END$$
+
+DROP PROCEDURE IF EXISTS lab_create$$
+CREATE PROCEDURE lab_create ( p_token     VARCHAR(128),
+                              p_labGUID   CHAR(36),
+                              p_name      TEXT,
+                              p_building  TEXT,
+                              p_room      TEXT )
+  MODIFIES SQL DATA
+
+lab_create: BEGIN
+  DECLARE l_actor INT DEFAULT NULL;
+  DECLARE l_new   INT DEFAULT 0;
+  DECLARE duplicate_key TINYINT DEFAULT 0;
+  DECLARE CONTINUE HANDLER FOR 1062 SET duplicate_key = 1;
+
+  CALL config();
+  SET l_actor = us3_lab_manager( p_token );
+  IF ( l_actor IS NULL ) THEN
+    SELECT @NOTPERMITTED AS status, 0 AS labID;
+    LEAVE lab_create;
+  END IF;
+
+  IF ( p_labGUID IS NULL OR NOT p_labGUID REGEXP '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' ) THEN
+    SELECT @BADGUID AS status, 0 AS labID;
+    LEAVE lab_create;
+  END IF;
+
+  INSERT INTO lab SET
+    labGUID     = p_labGUID,
+    name        = p_name,
+    building    = p_building,
+    room        = p_room,
+    dateUpdated = NOW();
+
+  IF ( duplicate_key = 1 ) THEN
+    SELECT @INSERTDUP AS status, 0 AS labID;
+    LEAVE lab_create;
+  END IF;
+
+  SET l_new = LAST_INSERT_ID();   -- the audit insert below changes it
+  CALL us3_access_audit( 'LAB_CREATE', l_actor, 'lab', l_new, NULL,
+                         JSON_OBJECT( 'name', p_name, 'building', p_building, 'room', p_room, 'labGUID', p_labGUID ), NULL );
+  SELECT @OK AS status, l_new AS labID;
+END$$
+
+-- A NULL room leaves the room as it is, as the page does not edit it
+DROP PROCEDURE IF EXISTS lab_update$$
+CREATE PROCEDURE lab_update ( p_token     VARCHAR(128),
+                              p_labID     INT,
+                              p_name      TEXT,
+                              p_building  TEXT,
+                              p_room      TEXT )
+  MODIFIES SQL DATA
+
+lab_update: BEGIN
+  DECLARE l_actor INT DEFAULT NULL;
+  DECLARE l_old   LONGTEXT DEFAULT NULL;
+  DECLARE l_new   LONGTEXT DEFAULT NULL;
+
+  CALL config();
+  SET l_actor = us3_lab_manager( p_token );
+  IF ( l_actor IS NULL ) THEN
+    SELECT @NOTPERMITTED AS status;
+    LEAVE lab_update;
+  END IF;
+
+  SELECT JSON_OBJECT( 'name', name, 'building', building, 'room', room ) INTO l_old FROM lab WHERE labID = p_labID;
+  IF ( l_old IS NULL ) THEN
+    SELECT @NO_LAB AS status;
+    LEAVE lab_update;
+  END IF;
+
+  UPDATE lab SET
+    name        = p_name,
+    building    = p_building,
+    room        = COALESCE( p_room, room ),
+    dateUpdated = NOW()
+  WHERE labID = p_labID;
+
+  SELECT JSON_OBJECT( 'name', name, 'building', building, 'room', room ) INTO l_new FROM lab WHERE labID = p_labID;
+  CALL us3_access_audit( 'LAB_UPDATE', l_actor, 'lab', p_labID, l_old, l_new, NULL );
+  SELECT @OK AS status;
+END$$
+
+-- Deletes a lab only when nothing depends on it. The dependents are locked first, so the cascade the lab's
+-- foreign keys would run never runs on a row another session just added.
+DROP PROCEDURE IF EXISTS lab_delete$$
+CREATE PROCEDURE lab_delete ( p_token VARCHAR(128),
+                              p_labID INT )
+  MODIFIES SQL DATA
+
+lab_delete: BEGIN
+  DECLARE l_actor INT DEFAULT NULL;
+  DECLARE l_old   LONGTEXT DEFAULT NULL;
+  DECLARE l_deps  VARCHAR(255) DEFAULT '';
+  DECLARE l_n     INT DEFAULT 0;
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    ROLLBACK;
+    RESIGNAL;
+  END;
+
+  CALL config();
+  SET l_actor = us3_lab_manager( p_token );
+  IF ( l_actor IS NULL ) THEN
+    SELECT @NOTPERMITTED AS status, '' AS dependents;
+    LEAVE lab_delete;
+  END IF;
+
+  START TRANSACTION;
+  SELECT JSON_OBJECT( 'name', name, 'building', building, 'room', room, 'labGUID', labGUID ) INTO l_old
+  FROM   lab WHERE labID = p_labID FOR UPDATE;
+  IF ( l_old IS NULL ) THEN
+    ROLLBACK;
+    SELECT @NO_LAB AS status, '' AS dependents;
+    LEAVE lab_delete;
+  END IF;
+
+  SELECT COUNT(*) INTO l_n FROM instrument WHERE labID = p_labID FOR UPDATE;
+  SELECT COUNT(*) INTO l_n FROM rotor      WHERE labID = p_labID FOR UPDATE;
+  SELECT COUNT(*) INTO l_n FROM experiment WHERE labID = p_labID FOR UPDATE;
+  SET l_deps = us3_hardware_dependents( 'lab', p_labID );
+  IF ( l_deps <> '' ) THEN
+    ROLLBACK;
+    SET @US3_LAST_ERRNO = @LAB_IN_USE;
+    SET @US3_LAST_ERROR = CONCAT( 'MySQL: the lab is in use (', l_deps, '), and cannot be deleted' );
+    SELECT @LAB_IN_USE AS status, l_deps AS dependents;
+    LEAVE lab_delete;
+  END IF;
+
+  DELETE FROM lab WHERE labID = p_labID;
+  CALL us3_access_audit( 'LAB_DELETE', l_actor, 'lab', p_labID, l_old, NULL, NULL );
+  COMMIT;
+  SELECT @OK AS status, '' AS dependents;
+END$$
+
 
 -- Translate a labGUID into a labID
 DROP PROCEDURE IF EXISTS get_labID_from_GUID$$
@@ -1276,6 +1532,8 @@ BEGIN
       dateUpdated       = NOW();
 
     SET @LAST_INSERT_ID = LAST_INSERT_ID();
+    CALL us3_hardware_audit( 'INSTRUMENT_CREATE', 'instrument', @LAST_INSERT_ID, NULL,
+                             JSON_OBJECT( 'name', p_name, 'serialNumber', p_serialNumber, 'labID', p_labID ) );
 
   END IF;
 
@@ -1330,6 +1588,12 @@ BEGIN
       optimaPortMsg     = p_msgport;
 
     SET @LAST_INSERT_ID = LAST_INSERT_ID();
+    CALL us3_hardware_audit( 'INSTRUMENT_CREATE', 'instrument', @LAST_INSERT_ID, NULL,
+                             JSON_OBJECT( 'name', p_name, 'serialNumber', p_serialNumber, 'labID', p_labID,
+                                          'optimaHost', p_host, 'optimaPort', p_port, 'optimaDBname', p_optimadbname,
+                                          'optimaDBusername', p_optimadbuser, 'optimaDBpasswordSet', p_optimadbpassw IS NOT NULL,
+                                          'opsys1', p_opsys1, 'opsys2', p_opsys2, 'opsys3', p_opsys3,
+                                          'RadCalWvl', p_radcalwvl, 'chromaticAB', p_chromoab, 'optimaPortMsg', p_msgport ) );
 
   END IF;
 
@@ -1346,6 +1610,8 @@ CREATE PROCEDURE update_instrument ( p_personGUID    CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
+  DECLARE l_n      INT DEFAULT 0;
+  DECLARE l_oldcal INT DEFAULT 0;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -1353,8 +1619,17 @@ BEGIN
 
   IF ( verify_userlevel( p_personGUID, p_password, @US3_ADMIN ) = @OK ) THEN
 
+    SELECT COUNT(*), COALESCE( MAX( radialCalID ), 0 ) INTO l_n, l_oldcal
+    FROM   instrument
+    WHERE  instrumentID = p_instrumentID;
+
     UPDATE instrument SET radialCalID = p_radialCalID
     WHERE instrumentID = p_instrumentID;
+
+    IF ( l_n > 0 ) THEN
+      CALL us3_hardware_audit( 'INSTRUMENT_UPDATE', 'instrument', p_instrumentID,
+                               JSON_OBJECT( 'radialCalID', l_oldcal ), JSON_OBJECT( 'radialCalID', p_radialCalID ) );
+    END IF;
 
   END IF;
       
@@ -1386,12 +1661,24 @@ CREATE PROCEDURE update_instrument_new ( p_personGUID    CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
+  DECLARE l_old LONGTEXT DEFAULT NULL;
+  DECLARE l_pw_changed TINYINT DEFAULT 0;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
   IF ( verify_userlevel( p_personGUID, p_password, @US3_ADMIN ) = @OK ) THEN
+
+    SELECT JSON_OBJECT( 'name', name, 'serialNumber', serialNumber, 'labID', labID,
+                        'optimaHost', optimaHost, 'optimaPort', optimaPort, 'optimaDBname', optimaDBname,
+                        'optimaDBusername', optimaDBusername,
+                        'opsys1', opsys1, 'opsys2', opsys2, 'opsys3', opsys3,
+                        'RadCalWvl', RadCalWvl, 'chromaticAB', chromaticAB, 'optimaPortMsg', optimaPortMsg ),
+           NOT ( DECODE( optimaDBpassw, 'secretOptimaDB' ) <=> CAST( p_optimadbpassw AS BINARY ) )
+    INTO   l_old, l_pw_changed
+    FROM   instrument
+    WHERE  instrumentID = p_instrumentID;
 
     UPDATE instrument SET 
       name              = p_name,
@@ -1411,6 +1698,15 @@ BEGIN
       optimaPortMsg     = p_msgport 
     WHERE instrumentID = p_instrumentID;
 
+    IF ( l_old IS NOT NULL ) THEN
+      CALL us3_hardware_audit( 'INSTRUMENT_UPDATE', 'instrument', p_instrumentID, l_old,
+                               JSON_OBJECT( 'name', p_name, 'serialNumber', p_serialNumber, 'labID', p_labID,
+                                            'optimaHost', p_host, 'optimaPort', p_port, 'optimaDBname', p_optimadbname,
+                                            'optimaDBusername', p_optimadbuser, 'optimaDBpasswordChanged', l_pw_changed,
+                                            'opsys1', p_opsys1, 'opsys2', p_opsys2, 'opsys3', p_opsys3,
+                                            'RadCalWvl', p_radcalwvl, 'chromaticAB', p_chromoab, 'optimaPortMsg', p_msgport ) );
+    END IF;
+
   END IF;
 
   SELECT @US3_LAST_ERRNO AS status;
@@ -1426,6 +1722,8 @@ CREATE PROCEDURE update_instrument_set_selected ( p_personGUID    CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
+  DECLARE l_ids VARCHAR(255) DEFAULT NULL;
+  DECLARE l_sel INT DEFAULT 0;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -1433,8 +1731,18 @@ BEGIN
 
   IF ( verify_userlevel( p_personGUID, p_password, @US3_ADMIN ) = @OK ) THEN
 
+    SELECT GROUP_CONCAT( instrumentID ORDER BY instrumentID ), COALESCE( MAX( selected ), 0 )
+    INTO   l_ids, l_sel
+    FROM   instrument
+    WHERE  name = p_name;
+
     UPDATE instrument SET selected = 1 
     WHERE name = p_name;
+
+    IF ( l_ids IS NOT NULL ) THEN
+      CALL us3_hardware_audit( 'INSTRUMENT_SELECT', 'instrument', LEFT( l_ids, 64 ),
+                               JSON_OBJECT( 'selected', l_sel ), JSON_OBJECT( 'selected', 1, 'name', p_name ) );
+    END IF;
 
   END IF;
       
@@ -1453,6 +1761,7 @@ CREATE PROCEDURE update_instrument_select_by_id ( p_personGUID   CHAR(36),
 
 BEGIN
   DECLARE l_labID INT DEFAULT NULL;
+  DECLARE l_prev  VARCHAR(255) DEFAULT NULL;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -1466,8 +1775,16 @@ BEGIN
       SET @US3_LAST_ERROR = 'MySQL: no instrument with that ID exists';
 
     ELSE
+      SELECT GROUP_CONCAT( instrumentID ORDER BY instrumentID ) INTO l_prev
+      FROM   instrument
+      WHERE  labID = l_labID AND selected = 1;
+
       UPDATE instrument SET selected = ( instrumentID = p_instrumentID )
       WHERE  labID = l_labID;
+
+      CALL us3_hardware_audit( 'INSTRUMENT_SELECT', 'instrument', p_instrumentID,
+                               JSON_OBJECT( 'labID', l_labID, 'selectedInstrumentIDs', COALESCE( l_prev, '' ) ),
+                               JSON_OBJECT( 'labID', l_labID, 'selectedInstrumentIDs', CAST( p_instrumentID AS CHAR ) ) );
 
     END IF;
 
@@ -1484,6 +1801,8 @@ CREATE PROCEDURE update_instrument_set_unselected ( p_personGUID    CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
+  DECLARE l_ids VARCHAR(255) DEFAULT NULL;
+  DECLARE l_sel INT DEFAULT 0;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -1491,8 +1810,18 @@ BEGIN
 
   IF ( verify_userlevel( p_personGUID, p_password, @US3_ADMIN ) = @OK ) THEN
 
+    SELECT GROUP_CONCAT( instrumentID ORDER BY instrumentID ), COALESCE( MAX( selected ), 0 )
+    INTO   l_ids, l_sel
+    FROM   instrument
+    WHERE  name = p_name;
+
     UPDATE instrument SET selected = 0  
     WHERE name = p_name;
+
+    IF ( l_ids IS NOT NULL ) THEN
+      CALL us3_hardware_audit( 'INSTRUMENT_SELECT', 'instrument', LEFT( l_ids, 64 ),
+                               JSON_OBJECT( 'selected', l_sel ), JSON_OBJECT( 'selected', 0, 'name', p_name ) );
+    END IF;
 
   END IF;
       
@@ -1509,7 +1838,8 @@ CREATE PROCEDURE delete_instrument ( p_personGUID    CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
-  DECLARE count_instruments INT;	
+  DECLARE l_deps VARCHAR(255) DEFAULT '';
+  DECLARE l_old  LONGTEXT DEFAULT NULL;
 	
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -1517,18 +1847,25 @@ BEGIN
 
   IF ( verify_userlevel( p_personGUID, p_password, @US3_ADMIN  ) = @OK ) THEN
     
-    -- Find out if this instrument is used in any experiment first
-    SELECT COUNT(*) INTO count_instruments 
-    FROM experiment 
-    WHERE instrumentID = p_instrumentID;
+    -- Find out what uses this instrument first: experiments, its permits and its reference scans
+    SET l_deps = us3_hardware_dependents( 'instrument', p_instrumentID );
 
-    IF ( count_instruments = 0 ) THEN
+    IF ( l_deps = '' ) THEN
+       SELECT JSON_OBJECT( 'name', name, 'serialNumber', serialNumber, 'labID', labID )
+       INTO   l_old
+       FROM   instrument
+       WHERE  instrumentID = p_instrumentID;
+
        DELETE FROM instrument
        WHERE instrumentID = p_instrumentID;
 
+       IF ( l_old IS NOT NULL ) THEN
+         CALL us3_hardware_audit( 'INSTRUMENT_DELETE', 'instrument', p_instrumentID, l_old, NULL );
+       END IF;
+
     ELSE
       SET @US3_LAST_ERRNO = @INSTRUMENT_IN_USE;
-      SET @US3_LAST_ERROR = 'The instrument is in use in experiment';   
+      SET @US3_LAST_ERROR = CONCAT( 'The instrument is in use (', l_deps, ')' );
     
     END IF;  
 
@@ -1543,7 +1880,7 @@ DROP PROCEDURE IF EXISTS decode_instrument_passw$$
 CREATE PROCEDURE decode_instrument_passw ( p_personGUID    CHAR(36),
                                      	  p_password      VARCHAR(80),
                                      	   p_instrumentID  INT )
-  READS SQL DATA
+  MODIFIES SQL DATA
 
 BEGIN
 
@@ -1552,6 +1889,9 @@ BEGIN
   SET @US3_LAST_ERROR = '';
 
   IF ( verify_userlevel( p_personGUID, p_password, @US3_ADMIN ) = @OK ) THEN
+
+    -- Reading the instrument secret is recorded; the audit row carries no value
+    CALL us3_hardware_audit( 'INSTRUMENT_SECRET_READ', 'instrument', p_instrumentID, NULL, NULL );
 
     SELECT DECODE(optimaDBpassw,'secretOptimaDB') FROM instrument
     WHERE instrumentID = p_instrumentID;
@@ -1773,6 +2113,8 @@ BEGIN
   
       ELSE
         SET @LAST_INSERT_ID = LAST_INSERT_ID();
+        CALL us3_hardware_audit( 'RADIALCAL_CREATE', 'calibration', CONCAT( 'radial:', @LAST_INSERT_ID ), NULL,
+                                 JSON_OBJECT( 'radialCalGUID', p_radialCalGUID, 'speed', p_speed, 'rotorCalID', p_rotorCalID ) );
   
       END IF;
 

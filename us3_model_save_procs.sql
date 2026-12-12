@@ -46,6 +46,7 @@ main: BEGIN
   DECLARE l_edit_guid    VARCHAR(64);
   DECLARE l_edit_id      INT;
   DECLARE l_edit_in      INT;
+  DECLARE l_rec_edit     INT DEFAULT NULL;
   DECLARE l_owner        INT;
   DECLARE l_noise_type   VARCHAR(16);
   DECLARE l_model_id     INT DEFAULT 0;
@@ -371,6 +372,15 @@ main: BEGIN
         SET @US3_LAST_ERROR = 'owner_id is not a person';
         LEAVE body;
       END IF;
+      -- new_model also needs the write permission on the experiment of the edit it names
+      SELECT COUNT(*), MAX( editedDataID ) INTO l_count, l_edit_id FROM editedData WHERE editGUID = l_edit_guid;
+      IF ( l_count = 0 ) THEN
+        SET l_edit_id = 1;
+      END IF;
+      IF ( us3_bound_write_ok( p_personGUID, p_credential, us3_edit_experiment( l_edit_id ) ) = 0 ) THEN
+        SET l_outcome = 'NOT_PERMITTED';
+        LEAVE body;
+      END IF;
     ELSE
       SET l_status = verify_model_permission( p_personGUID, p_credential, l_model_id );
       IF ( l_status = @NO_MODEL AND verify_userlevel( p_personGUID, p_credential, @US3_ADMIN ) = @OK ) THEN
@@ -380,6 +390,50 @@ main: BEGIN
       ELSEIF ( l_status <> @OK ) THEN
         SET l_outcome = 'NOT_PERMITTED';
         LEAVE body;
+      END IF;
+
+      IF ( p_kind = 'model' ) THEN
+        -- update_model: the edit it names, else the stored one, and the model itself, must not be bound to an accepted run
+        SELECT COUNT(*) INTO l_count FROM editedData WHERE editGUID = l_edit_guid;
+        IF ( l_count = 0 ) THEN
+          SELECT editedDataID INTO l_edit_id FROM model WHERE modelID = l_model_id;
+        ELSE
+          SELECT editedDataID INTO l_edit_id FROM editedData WHERE editGUID = l_edit_guid LIMIT 1;
+        END IF;
+        -- The stored edit is read here, not through us3_model_experiment, which would share-lock the model row before it is locked
+        SELECT editedDataID INTO l_rec_edit FROM model WHERE modelID = l_model_id;
+        IF ( us3_bound_write_ok( p_personGUID, p_credential, us3_edit_experiment( l_rec_edit ) ) = 0 OR
+             us3_bound_write_ok( p_personGUID, p_credential, us3_edit_experiment( l_edit_id ) ) = 0 ) THEN
+          SET l_outcome = 'NOT_PERMITTED';
+          LEAVE body;
+        END IF;
+      ELSE
+        -- new_noise and update_noise: an edit of another person's experiment is refused, not replaced by the unassigned edit
+        IF ( verify_editData_permission( p_personGUID, p_credential, l_edit_in ) = @OK ) THEN
+          SET l_edit_id = l_edit_in;
+        ELSEIF ( @US3_LAST_ERRNO = @NOTPERMITTED ) THEN
+          SET l_outcome = 'NOT_PERMITTED';
+          LEAVE body;
+        ELSE
+          SET l_edit_id = 1;
+        END IF;
+        -- The edit and the model must not be bound to an accepted run, nor, on an edit, the noise file
+        SELECT editedDataID INTO l_rec_edit FROM model WHERE modelID = l_model_id;
+        IF ( us3_bound_write_ok( p_personGUID, p_credential, us3_edit_experiment( l_edit_id ) ) = 0 OR
+             us3_bound_write_ok( p_personGUID, p_credential, us3_edit_experiment( l_rec_edit ) ) = 0 ) THEN
+          SET l_outcome = 'NOT_PERMITTED';
+          LEAVE body;
+        END IF;
+        IF ( l_create = 0 ) THEN
+          SELECT COUNT(*), MAX( noiseID ), MAX( editedDataID ) INTO l_count, l_id, l_rec_edit FROM noise WHERE noiseGUID = l_guid;
+          IF ( l_count > 0 AND
+               ( verify_noise_permission( p_personGUID, p_credential, l_id ) <> @OK OR
+                 us3_bound_write_ok( p_personGUID, p_credential, us3_edit_experiment( l_rec_edit ) ) = 0 ) ) THEN
+            SET l_outcome = 'NOT_PERMITTED';
+            LEAVE body;
+          END IF;
+          SET l_id = NULL;
+        END IF;
       END IF;
     END IF;
 
@@ -463,13 +517,7 @@ main: BEGIN
       END IF;
       SET l_id = l_model_id;
     ELSE
-      -- The edit must be one the caller may use, else the unassigned edit, as new_noise does
-      IF ( verify_editData_permission( p_personGUID, p_credential, l_edit_in ) = @OK ) THEN
-        SET l_edit_id = l_edit_in;
-      ELSE
-        SET l_edit_id = 1;
-      END IF;
-
+      -- l_edit_id was settled with the authority checks above
       IF ( l_create = 1 ) THEN
         SET @s1_stage = 'create_noise';
         BEGIN

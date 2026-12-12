@@ -1,6 +1,10 @@
 -- Sign-in session tables in each LIMS instance database.
 -- The one definition: us3.sql, the upgrade migrations and new instances all load this file.
--- CREATE TABLE IF NOT EXISTS and DROP TRIGGER/CREATE TRIGGER only, so it is safe to run against a live database.
+-- Safe to run against a live database: CREATE TABLE IF NOT EXISTS, trigger re-creation, and dropping the retired account_session table.
+
+-- The web tier's sign-ins used to be kept in account_session; they are authSession rows now,
+-- and any left in the old table lapse with it.
+DROP TABLE IF EXISTS account_session;
 
 -- A session token stands in for the person's password in the second argument of
 -- every procedure. Only its SHA-256 is stored.
@@ -25,11 +29,12 @@ CREATE TABLE IF NOT EXISTS authSessionIssuer (
 ) ENGINE=InnoDB;
 
 -- A changed password or a closed account ends the person's sessions, however
--- the change is made.
+-- the change is made, except the one token account_set_password names in @US3_KEEP_SESSION.
 DROP TRIGGER IF EXISTS people_ends_sessions_on_update;
 CREATE TRIGGER people_ends_sessions_on_update AFTER UPDATE ON people FOR EACH ROW
   DELETE FROM authSession
   WHERE personID = OLD.personID
+  AND tokenHash <> COALESCE( @US3_KEEP_SESSION, '' )
   AND ( NOT ( OLD.password <=> NEW.password )
         OR COALESCE( NEW.activated, 0 ) = 0
         OR COALESCE( NEW.account_enabled, 0 ) = 0 );

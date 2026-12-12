@@ -55,7 +55,8 @@ BEGIN
   -- activated and an analyst or above gets a session, the same test check_user applies on use.
   IF ( EXISTS( SELECT 1 FROM authSessionIssuer WHERE dbUser = LEFT( USER(), LOCATE( '@', USER() ) - 1 ) )
        AND p_token REGEXP BINARY '^[0-9a-f]{64}$'
-       AND p_method REGEXP BINARY '^[a-z]{1,16}$' ) THEN
+       AND p_method REGEXP BINARY '^[a-z]{1,16}$'
+       AND p_method NOT IN ( 'web', 'webpam' ) ) THEN   -- those two are the web login's own
     DELETE FROM authSession WHERE hardExpires < l_now;
     INSERT INTO authSession ( tokenHash, personID, method, created, expires, hardExpires, idleSeconds )
     SELECT SHA2( p_token, 256 ), personID, p_method, l_now,

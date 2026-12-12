@@ -80,6 +80,120 @@ CREATE TABLE IF NOT EXISTS people_audit (
 
 
 -- -----------------------------------------------------
+-- Access tables: the institution entitlement, groups, policy revisions, the owner's shares, delegations and
+-- the audit of all of them. Written only by the access_* procedures (us3_access_procs.sql); the web runtime
+-- account has no direct write privilege on any of them.
+-- -----------------------------------------------------
+DROP TABLE IF EXISTS access_entitlement ;
+
+CREATE TABLE IF NOT EXISTS access_entitlement (
+  entitlementID    TINYINT NOT NULL,
+  valid_from_utc   DATETIME NOT NULL,
+  valid_until_utc  DATETIME NOT NULL,
+  digest           CHAR(64) NOT NULL,
+  published_by     INT NULL,
+  published_at_utc DATETIME NOT NULL,
+  PRIMARY KEY (entitlementID) )
+ENGINE = InnoDB;
+
+DROP TABLE IF EXISTS access_group_member ;
+DROP TABLE IF EXISTS access_group ;
+
+CREATE TABLE IF NOT EXISTS access_group (
+  groupID        INT NOT NULL AUTO_INCREMENT,
+  name           VARCHAR(80) NOT NULL,
+  description    VARCHAR(255) NULL,
+  userlevel      TINYINT NOT NULL,
+  created_by     INT NULL,
+  created_at_utc DATETIME NOT NULL,
+  PRIMARY KEY (groupID),
+  UNIQUE KEY uq_access_group_name (name) )
+ENGINE = InnoDB;
+
+CREATE TABLE IF NOT EXISTS access_group_member (
+  groupID        INT NOT NULL,
+  personID       INT NOT NULL,
+  added_by       INT NULL,
+  added_at_utc   DATETIME NOT NULL,
+  PRIMARY KEY (groupID, personID),
+  INDEX ndx_access_group_member_person (personID),
+  CONSTRAINT fk_access_group_member_group  FOREIGN KEY (groupID)  REFERENCES access_group (groupID)  ON DELETE CASCADE,
+  CONSTRAINT fk_access_group_member_person FOREIGN KEY (personID) REFERENCES people (personID) ON DELETE CASCADE )
+ENGINE = InnoDB;
+
+DROP TABLE IF EXISTS access_policy_override ;
+DROP TABLE IF EXISTS access_policy_revision ;
+DROP TABLE IF EXISTS access_policy_baseline ;
+
+CREATE TABLE IF NOT EXISTS access_policy_baseline (
+  action_key VARCHAR(64) NOT NULL,
+  userlevel  TINYINT NOT NULL,
+  allowed    TINYINT(1) NOT NULL,
+  editable   TINYINT(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY (action_key, userlevel) )
+ENGINE = InnoDB;
+
+CREATE TABLE IF NOT EXISTS access_policy_revision (
+  revisionID       INT NOT NULL AUTO_INCREMENT,
+  published_by     INT NULL,
+  reason           VARCHAR(255) NOT NULL,
+  published_at_utc DATETIME NOT NULL,
+  active           TINYINT(1) NOT NULL DEFAULT 1,
+  PRIMARY KEY (revisionID) )
+ENGINE = InnoDB;
+
+CREATE TABLE IF NOT EXISTS access_policy_override (
+  revisionID INT NOT NULL,
+  action_key VARCHAR(64) NOT NULL,
+  userlevel  TINYINT NOT NULL,
+  allowed    TINYINT(1) NOT NULL,
+  PRIMARY KEY (revisionID, action_key, userlevel),
+  CONSTRAINT fk_access_policy_override_rev FOREIGN KEY (revisionID) REFERENCES access_policy_revision (revisionID) ON DELETE CASCADE )
+ENGINE = InnoDB;
+
+DROP TABLE IF EXISTS component_reuse_grant ;
+
+CREATE TABLE IF NOT EXISTS component_reuse_grant (
+  grantID          INT NOT NULL AUTO_INCREMENT,
+  componentType    ENUM('buffer','analyte','solution') NOT NULL,
+  componentID      INT NOT NULL,
+  recipientID      INT NOT NULL,
+  grantorID        INT NOT NULL,
+  granted_at_utc   DATETIME NOT NULL,
+  revoked_at_utc   DATETIME NULL,
+  revoked_by       INT NULL,
+  PRIMARY KEY (grantID),
+  INDEX ndx_component_reuse_grant_lookup (componentType, componentID, recipientID, revoked_at_utc),
+  CONSTRAINT fk_component_reuse_grant_recipient FOREIGN KEY (recipientID) REFERENCES people (personID) ON DELETE CASCADE,
+  CONSTRAINT fk_component_reuse_grant_grantor   FOREIGN KEY (grantorID)   REFERENCES people (personID) ON DELETE CASCADE )
+ENGINE = InnoDB;
+
+DROP TABLE IF EXISTS access_audit ;
+
+CREATE TABLE IF NOT EXISTS access_audit (
+  auditID         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  action          VARCHAR(40) NOT NULL,
+  actor_personID  INT NULL,
+  target_type     VARCHAR(40) NOT NULL,
+  target_id       VARCHAR(64) NULL,
+  old_values      LONGTEXT NULL,
+  new_values      LONGTEXT NULL,
+  reason          VARCHAR(255) NULL,
+  created_at_utc  DATETIME NOT NULL,
+  PRIMARY KEY (auditID),
+  INDEX ndx_access_audit_target (target_type, target_id),
+  INDEX ndx_access_audit_actor (actor_personID) )
+ENGINE = InnoDB;
+
+-- The shipped baseline for the actions a paid policy administrator may edit (catalog editable-within-ceiling).
+-- Levels 2 to 4 hold these by default, as the catalog records for analyst, data manager and superuser.
+INSERT INTO access_policy_baseline ( action_key, userlevel, allowed, editable ) VALUES
+  ( 'protocols.share_for_run', 2, 1, 1 ), ( 'protocols.share_for_run', 3, 1, 1 ), ( 'protocols.share_for_run', 4, 1, 1 ),
+  ( 'protocols.run_shared',    2, 1, 1 ), ( 'protocols.run_shared',    3, 1, 1 ), ( 'protocols.run_shared',    4, 1, 1 ),
+  ( 'components.reuse',        2, 1, 1 ), ( 'components.reuse',        3, 1, 1 ), ( 'components.reuse',        4, 1, 1 ),
+  ( 'buffer_components.create', 2, 1, 1 ), ( 'buffer_components.create', 3, 1, 1 ), ( 'buffer_components.create', 4, 1, 1 );
+
+-- -----------------------------------------------------
 -- Table project
 -- -----------------------------------------------------
 DROP TABLE IF EXISTS project ;
@@ -2527,6 +2641,79 @@ SOURCE us3_sessions.sql
 -- Load some non-changing hardware data
 SOURCE us3_hardware_data.sql
 SOURCE us3_buffer_components.sql
+
+-- Access tables that refer to protocol
+DROP TABLE IF EXISTS protocol_run_grant ;
+DROP TABLE IF EXISTS run_delegation ;
+
+CREATE TABLE IF NOT EXISTS protocol_run_grant (
+  grantID          INT NOT NULL AUTO_INCREMENT,
+  protocolID       INT NOT NULL,
+  recipientID      INT NOT NULL,
+  grantorID        INT NOT NULL,
+  granted_at_utc   DATETIME NOT NULL,
+  revoked_at_utc   DATETIME NULL,
+  revoked_by       INT NULL,
+  PRIMARY KEY (grantID),
+  INDEX ndx_protocol_run_grant_lookup (protocolID, recipientID, revoked_at_utc),
+  CONSTRAINT fk_protocol_run_grant_protocol  FOREIGN KEY (protocolID)  REFERENCES protocol (protocolID) ON DELETE CASCADE,
+  CONSTRAINT fk_protocol_run_grant_recipient FOREIGN KEY (recipientID) REFERENCES people (personID) ON DELETE CASCADE,
+  CONSTRAINT fk_protocol_run_grant_grantor   FOREIGN KEY (grantorID)   REFERENCES people (personID) ON DELETE CASCADE )
+ENGINE = InnoDB;
+
+CREATE TABLE IF NOT EXISTS run_delegation (
+  delegationID     INT NOT NULL AUTO_INCREMENT,
+  investigatorID   INT NOT NULL,
+  operatorID       INT NOT NULL,
+  protocolID       INT NOT NULL,
+  valid_from_utc   DATETIME NOT NULL,
+  valid_until_utc  DATETIME NULL,
+  granted_at_utc   DATETIME NOT NULL,
+  revoked_at_utc   DATETIME NULL,
+  revoked_by       INT NULL,
+  PRIMARY KEY (delegationID),
+  INDEX ndx_run_delegation_lookup (investigatorID, operatorID, protocolID, revoked_at_utc),
+  CONSTRAINT fk_run_delegation_investigator FOREIGN KEY (investigatorID) REFERENCES people (personID) ON DELETE CASCADE,
+  CONSTRAINT fk_run_delegation_operator     FOREIGN KEY (operatorID)     REFERENCES people (personID) ON DELETE CASCADE,
+  CONSTRAINT fk_run_delegation_protocol     FOREIGN KEY (protocolID)     REFERENCES protocol (protocolID) ON DELETE CASCADE )
+ENGINE = InnoDB;
+
+DROP TABLE IF EXISTS access_accepted_run ;
+
+-- The inputs a shared or delegated run was accepted with, kept as evidence. No procedure changes or
+-- deletes a row; it has no foreign key to protocol, so editing or deleting the source protocol leaves it.
+CREATE TABLE IF NOT EXISTS access_accepted_run (
+  acceptID        INT NOT NULL AUTO_INCREMENT,
+  submissionID    VARCHAR(64) NOT NULL,
+  protocolID      INT NOT NULL,
+  protocolGUID    CHAR(36) NOT NULL,
+  protocol_xml    LONGTEXT NOT NULL,
+  digest          CHAR(64) NOT NULL,
+  accepted_by     INT NOT NULL,
+  investigatorID  INT NOT NULL,
+  basis           ENUM('owner','share','delegation') NOT NULL,
+  accepted_at_utc DATETIME NOT NULL,
+  PRIMARY KEY (acceptID),
+  UNIQUE KEY uq_access_accepted_run_submission (submissionID),
+  INDEX ndx_access_accepted_run_people (accepted_by, investigatorID) )
+ENGINE = InnoDB;
+
+DROP TABLE IF EXISTS access_run_import ;
+
+-- The one import of experiment data a delegate made for a delegated, accepted run. Kept as evidence, so it
+-- has no foreign key to the experiment; no procedure changes or deletes a row.
+CREATE TABLE IF NOT EXISTS access_run_import (
+  importID        INT NOT NULL AUTO_INCREMENT,
+  acceptID        INT NOT NULL,
+  experimentID    INT NOT NULL,
+  operatorID      INT NOT NULL,
+  investigatorID  INT NOT NULL,
+  delegationID    INT NULL,
+  imported_at_utc DATETIME NOT NULL,
+  PRIMARY KEY (importID),
+  UNIQUE KEY uq_access_run_import_accept (acceptID),
+  UNIQUE KEY uq_access_run_import_experiment (experimentID) )
+ENGINE = InnoDB;
 
 -- Row-version sequence, operation records and columns, after the data above
 SOURCE us3_row_versions.sql

@@ -285,6 +285,9 @@ BEGIN
         SET l_holder = l_value;
         SET l_value  = 'unknown';
         CALL claim_write( p_stage, p_key, l_value );
+        IF ( NOT claim_is_free( l_holder ) ) THEN
+          CALL us3_stage_recover_audit( p_key, p_stage, l_holder, 1 );
+        END IF;
 
       ELSE
         SET @US3_LAST_ERRNO = @CLAIM_BAD_STAGE;

@@ -18,6 +18,7 @@ main: BEGIN
   DECLARE l_own         TINYINT DEFAULT 0;
   DECLARE l_status      INT;
   DECLARE l_actor       INT;
+  DECLARE l_why         VARCHAR(200) DEFAULT '';
   DECLARE l_in_txn      INT;
   DECLARE l_key         CHAR(36);
   DECLARE l_sha         CHAR(64);
@@ -324,6 +325,23 @@ main: BEGIN
       LEAVE body;
     END IF;
 
+    -- Whose run it may be, as add_autoflow_record requires
+    IF ( verify_owner_permission( p_person_guid, p_credential, f_invid, NULL ) <> @OK ) THEN
+      SET l_outcome = 'NOT_PERMITTED';
+      LEAVE body;
+    END IF;
+
+    -- The signers named in the review must each be able to hold their role, as new_gmp_review_record requires
+    IF ( l_has_review = 1 ) THEN
+      SET l_why = us3_gmp_lists_problem( JSON_VALUE( l_review, '$.operators' ), JSON_VALUE( l_review, '$.reviewers' ),
+                                         JSON_VALUE( l_review, '$.approvers' ) );
+      IF ( l_why <> '' ) THEN
+        SET l_outcome = 'NOT_PERMITTED';
+        SET @US3_LAST_ERROR = CONCAT( 'MySQL: ', l_why );
+        LEAVE body;
+      END IF;
+    END IF;
+
     -- Writes
     SET @gr_stage = 'parent';
     IF ( l_variant = 'protdev' ) THEN
@@ -443,6 +461,7 @@ main: BEGIN
   DECLARE l_own         TINYINT DEFAULT 0;
   DECLARE l_status      INT;
   DECLARE l_actor       INT;
+  DECLARE l_why         VARCHAR(200) DEFAULT '';
   DECLARE l_in_txn      INT;
   DECLARE l_key         CHAR(36);
   DECLARE l_sha         CHAR(64);
@@ -638,6 +657,16 @@ main: BEGIN
         LEAVE body;
       END IF;
     END IF;
+
+    -- The authority of autoflow_stages_revert and of the deletes below, read again under the lock
+    SET @gr_stage = 'authority';
+    IF ( us3_stage_reset_guard( p_person_guid, p_credential, l_run_id ) <> @OK
+         OR us3_delete_guard( p_person_guid, p_credential, l_run_id, 'other' ) <> @OK ) THEN
+      SET l_outcome = 'NOT_PERMITTED';
+      LEAVE body;
+    END IF;
+    CALL us3_stage_recover_audit( l_run_id, 'liveUpdate,import,editing',
+                                  ( SELECT CONCAT_WS( ',', liveUpdate, `import`, editing ) FROM autoflowStages WHERE autoflowID = l_run_id ), 1 );
 
     -- Writes, in the order of the separate procedures
     SET @gr_stage = 'stages';

@@ -56,6 +56,26 @@ function person( $name )
   return $people[ $name ];
 }
 
+function acct_guid( $id )
+{
+  return sprintf( '00000000-0000-4000-8000-%012d', $id );
+}
+
+function acct_pw( $id )
+{
+  return "pw-$id";
+}
+
+// Inserts an active account at the given level on a root connection, with the fixture GUID and password
+function make_person( $db, $id, $level, $email = null )
+{
+  $email = $email === null ? "u$id@example.org" : $email;
+  $db->query( "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, account_enabled,
+                                    userlevel, userNamePAM, phone )
+               VALUES ( $id, '" . acct_guid( $id ) . "', 'F$id', 'L$id', '$email', MD5( '" . acct_pw( $id ) . "' ), 1, 1,
+                        $level, 'u$id', '555' )" );
+}
+
 function connect( $login = 'secure' )
 {
   if ( $login === 'root' )
@@ -204,7 +224,7 @@ function config_code( $name )
     foreach ( q( $db, "SELECT @OK OK, @NOTPERMITTED NOTPERMITTED, @NO_AUTOFLOW_RECORD NO_AUTOFLOW_RECORD,
                               @CLAIM_BUSY CLAIM_BUSY, @CLAIM_EXPIRED CLAIM_EXPIRED, @CLAIM_LEGACY CLAIM_LEGACY,
                               @CLAIM_NOT_HELD CLAIM_NOT_HELD, @CLAIM_BAD_STAGE CLAIM_BAD_STAGE,
-                              @STATUS_CHANGED STATUS_CHANGED" )[0] as $k => $v )
+                              @STATUS_CHANGED STATUS_CHANGED, @INSERTDUP INSERTDUP, @NO_PERSON NO_PERSON, @NO_EXPERIMENT NO_EXPERIMENT" )[0] as $k => $v )
       $codes[ $k ] = $v === null ? null : (int) $v;
     $db->close();
   }

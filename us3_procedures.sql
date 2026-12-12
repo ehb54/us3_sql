@@ -74,16 +74,17 @@ BEGIN
   SET @INSTRUMENT_IN_USE = 553;
   SET @PROTOCOL_IN_USE   = 554;
   SET @NO_AUTOFLOW_RECORD = 555;  
-  SET @CLAIM_BUSY        = 556;  -- the stage is held by another owner's unexpired claim
-  SET @CLAIM_EXPIRED     = 557;  -- the stage is held by an expired claim
-  SET @CLAIM_LEGACY      = 558;  -- the stage holds a value with no owner, such as STARTED
-  SET @CLAIM_NOT_HELD    = 559;  -- the caller does not hold the claim
-  SET @CLAIM_BAD_STAGE   = 560;  -- unknown claim stage or action
+  SET @PROJECT_IN_USE    = 556;  -- the project has experiments linked to it
   SET @STATUS_CHANGED    = 561;  -- the run is not at the status the caller expected
   SET @REPORT_LINKED_ELSEWHERE = 562;  -- a report the profile names is linked to another profile
-  SET @PROJECT_IN_USE    = 563;  -- the project has experiments linked to it
   SET @DATA_IN_USE       = 564;  -- the data is required by a GMP run
   SET @STALE_REVISION    = 565;  -- the record changed since the caller read it
+  SET @LAB_IN_USE        = 566;  -- the lab still has instruments, rotors or experiments
+  SET @CLAIM_BUSY        = 567;  -- the stage is held by another owner's unexpired claim
+  SET @CLAIM_EXPIRED     = 568;  -- the stage is held by an expired claim
+  SET @CLAIM_LEGACY      = 569;  -- the stage holds a value with no owner, such as STARTED
+  SET @CLAIM_NOT_HELD    = 570;  -- the caller does not hold the claim
+  SET @CLAIM_BAD_STAGE   = 571;  -- unknown claim stage or action
  
   -- Some user levels
   SET @US3_USER       = 0;
@@ -193,6 +194,7 @@ BEGIN
   AND    s.tokenHash   = SHA2( p_password, 256 )
   AND    s.expires     > claim_clock_utc()
   AND    s.hardExpires > claim_clock_utc()
+  AND    s.method NOT IN ( 'web', 'webpam' )
   AND    p.userlevel  >= 2
   AND    COALESCE( p.activated, 0 ) = 1
   AND    COALESCE( p.account_enabled, 0 ) = 1;
@@ -270,6 +272,9 @@ BEGIN
     WHERE  personGUID = p_personGUID;
 
     SET @personGUID   = p_personGUID;
+
+    -- Groups raise the working level while the access entitlement is valid
+    SET @USERLEVEL    = us3_effective_level( @US3_ID, @USERLEVEL );
 
     IF ( @USERLEVEL < 2 ) THEN
       -- disallow userlevel < 2
@@ -439,6 +444,9 @@ BEGIN
     WHERE  email = p_email;
 
     SET @EMAIL        = p_email;
+
+    -- Groups raise the working level while the access entitlement is valid
+    SET @USERLEVEL    = us3_effective_level( @US3_ID, @USERLEVEL );
 
     IF ( @USERLEVEL < 2 ) THEN
       -- disallow userlevel < 2
@@ -748,6 +756,7 @@ END$$
 -- Atomic procedures return one row whose first column is the outcome: SAVED, DELETED, REPLACED, REPLAYED, NOT_PERMITTED, NOT_FOUND,
 -- INVALID_PAYLOAD, INCOMPATIBLE_CONTRACT, STALE_REVISION, KEY_CONFLICT, IN_USE, DUPLICATE_GUID, DUPLICATE_NAME, TRANSACTION_ACTIVE, TRANSACTION_REQUIRED, TRANSACTION_LOST, WRITE_FAILED.
 SOURCE us3_people_procs.sql
+SOURCE us3_access_procs.sql
 SOURCE us3_investigator_save_procs.sql
 SOURCE us3_buffer_procs.sql
 SOURCE us3_analyte_procs.sql

@@ -224,6 +224,10 @@ function test_gmp_roles_need_an_administrator()
   $db  = connect();
   $app = connect( 'app' );
   $app->query( "UPDATE people SET gmpReviewerRole = 'NONE' WHERE personID = 3" );
+  // Eligibility is set by the levels that manage accounts (4 and 5); a level 3 administrator is refused
+  $r = call_proc( $db, 'set_person_gappr_status', 'admin', array( 3 ) );
+  assert_eq( config_code( 'NOTPERMITTED' ), (int) $r[0][0]['status'], 'a level 3 administrator is refused' );
+  $app->query( "UPDATE people SET userlevel = 4 WHERE personID = 4" );
   foreach ( array( 'set_person_grev_status', 'set_person_gappr_status' ) as $proc )
   {
     $r = call_proc( $db, $proc, 'analyst', array( 3 ) );
@@ -233,6 +237,27 @@ function test_gmp_roles_need_an_administrator()
   $r = call_proc( $db, 'set_person_gappr_status', 'admin', array( 3 ) );
   assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'by an administrator' );
   assert_eq( 'APPROVER', q1( $app, 'SELECT gmpReviewerRole FROM people WHERE personID = 3' ), 'set' );
+  $app->query( 'UPDATE people SET userlevel = 3 WHERE personID = 4' );
+}
+
+function test_update_person_keeps_the_password_when_the_new_one_is_null_or_empty()
+{
+  $db  = connect();
+  $app = connect( 'app' );
+  $fields = array( 3, 'analyst2', 'Test', '', '', '', '', '', 'analyst2@example.org', '' );
+  $stored = q1( $app, 'SELECT password FROM people WHERE personID = 3' );
+  foreach ( array( null, '' ) as $new )
+  {
+    $r = call_proc( $db, 'update_person', 'admin', array_merge( $fields, array( $new ) ) );
+    assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'update by an administrator' );
+    assert_eq( $stored, q1( $app, 'SELECT password FROM people WHERE personID = 3' ), 'password kept for ' . var_export( $new, true ) );
+  }
+  // Another account's password is not changed by an administrator; the owner changes their own
+  call_proc( $db, 'update_person', 'admin', array_merge( $fields, array( 'new-pw' ) ) );
+  assert_eq( $stored, q1( $app, 'SELECT password FROM people WHERE personID = 3' ), 'an administrator leaves it' );
+  call_proc( $db, 'update_person', 'analyst2', array_merge( $fields, array( 'new-pw' ) ) );
+  assert_eq( md5( 'new-pw' ), q1( $app, 'SELECT password FROM people WHERE personID = 3' ), 'the owner sets a new password' );
+  $app->query( "UPDATE people SET password = '$stored' WHERE personID = 3" );
 }
 
 function test_procedures_that_returned_nothing_return_a_status()
@@ -254,7 +279,8 @@ function test_procedures_that_returned_nothing_return_a_status()
   );
   foreach ( $calls as $c )
   {
-    $sets = call_proc( $db, $c[0], 'analyst', $c[1] );
+    // A run that has not failed is started over by an administrator only
+    $sets = call_proc( $db, $c[0], $c[0] === 'autoflow_stages_revert' ? 'admin' : 'analyst', $c[1] );
     assert_eq( 1, count( $sets ), "{$c[0]} returns a result" );
     assert_eq( config_code( 'OK' ), (int) $sets[0][0]['status'], "{$c[0]} status" );
   }
@@ -507,17 +533,96 @@ function test_esign_json_keeps_characters_outside_latin1()
 {
   $db = connect();
   $db->set_charset( 'utf8mb4' );
-  $text = "{\"comment\":\"\u{65E5}\u{672C} \u{1F600} \u{00E4}\"}";
-  $json = array_fill( 0, 5, $text );
-  $r = call_proc( $db, 'new_gmp_review_record', 'admin', array_merge( array( 525252, 'pf-utf8' ), $json ) );
+  $text  = "{\"comment\":\"\u{65E5}\u{672C} \u{1F600} \u{00E4}\"}";
+  $ops   = '["3. Analyst, Two"]';
+  $queue = json_encode( array( 'to_sign' => array( '3. Analyst, Two' ), 'signed' => array() ) );
+  // The role lists are label lists; the free-text columns carry the characters
+  $r = call_proc( $db, 'new_gmp_review_record', 'admin', array( 525252, 'pf-utf8', $ops, '[]', '[]', $text, $text ) );
   assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'new record' );
   $id = (int) q1( $db, "SELECT ID FROM autoflowGMPReportEsign WHERE autoflowID = 525252" );
-  $cols = "operatorListJson, reviewersListJson, approversListJson, smeListJson, eSignStatusJson, createUpdateLogJson";
-  $r = call_proc( $db, 'update_gmp_review_record_by_admin', 'admin', array_merge( array( $id, 525252 ), array_fill( 0, 6, $text ) ) );
+  $r = call_proc( $db, 'update_gmp_review_record_by_admin', 'admin', array( $id, 525252, $ops, '[]', '[]', $text, $queue, $text ) );
   assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'admin update' );
-  assert_eq( array_fill( 0, 6, $text ), array_values( q( $db, "SELECT $cols FROM autoflowGMPReportEsign WHERE ID = $id" )[0] ), 'admin update' );
-  $signed = str_replace( 'comment', 'signed', $text );
-  $r = call_proc( $db, 'update_gmp_review_record_by_esigner', 'admin', array( $id, 525252, $signed, 'NO' ) );
+  assert_eq( array( $text, $text ), array_values( q( $db, "SELECT smeListJson, createUpdateLogJson FROM autoflowGMPReportEsign WHERE ID = $id" )[0] ), 'admin update' );
+  $signed = json_encode( array( 'to_sign' => array(),
+                                'signed' => array( array( '3. Analyst, Two' => array( 'Comment' => "\u{65E5}\u{672C} \u{1F600} \u{00E4}", 'Decision' => 'Approve', 'timeDate' => '2026-01-01 00:00:00' ) ) ) ),
+                         JSON_UNESCAPED_UNICODE );
+  $r = call_proc( $db, 'update_gmp_review_record_by_esigner', 'analyst2', array( $id, 525252, $signed, 'YES' ) );
   assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'signer update' );
-  assert_eq( $signed, q1( $db, "SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = $id" ), 'signer update' );
+  assert_eq( json_decode( $signed, true ), json_decode( q1( $db, "SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = $id" ), true ), 'signer update' );
+}
+
+// Makes real experiments 1 and 2 owned by the first analyst, replacing any rows an earlier test left there.
+function pf_real_experiments_1_and_2()
+{
+  $app = connect( 'app' );
+  // A source row outside IDs 1 and 2, which are about to be replaced.
+  do
+  {
+    list( $status, $src ) = new_experiment_call( connect(), 'analyst', 'pf-id1-src-' . uniqid(), 2 );
+    assert_eq( config_code( 'OK' ), $status, 'source experiment' );
+  }
+  while ( $src <= 2 );
+  $app->query( 'SET FOREIGN_KEY_CHECKS = 0' );
+  foreach ( array( 1, 2 ) as $id )
+  {
+    $app->query( "DELETE FROM experiment WHERE experimentID = $id" );
+    $app->query( "DELETE FROM experimentPerson WHERE experimentID = $id" );
+    $app->query( "INSERT INTO experiment ( experimentID, projectID, runID, labID, instrumentID, operatorID, experimentGUID, type, runType, runTemp, label, comment, centrifugeProtocol, dateBegin )
+                  SELECT $id, projectID, CONCAT( 'pf-id$id-', UUID() ), labID, instrumentID, operatorID, UUID(), type, runType, runTemp, label, comment, centrifugeProtocol, dateBegin
+                  FROM experiment WHERE experimentID = $src" );
+    $app->query( "INSERT INTO experimentPerson ( experimentID, personID ) VALUES ( $id, 2 )" );
+  }
+  $app->query( 'SET FOREIGN_KEY_CHECKS = 1' );
+}
+
+function pf_timestate_status( $db, $who, $exp )
+{
+  $r = call_proc( $db, 'new_timestate', $who, array( $exp, 'pf.tmst', '<x/>' ) );
+  return (int) $r[0][0]['status'];
+}
+
+function test_real_experiments_1_and_2_get_identical_ownership_checks()
+{
+  $db = connect();
+  pf_real_experiments_1_and_2();
+  foreach ( array( 1, 2 ) as $exp )
+  {
+    assert_eq( config_code( 'NOTPERMITTED' ), pf_timestate_status( $db, 'analyst2', $exp ), "experiment $exp by a non-owner" );
+    assert_eq( config_code( 'OK' ), pf_timestate_status( $db, 'analyst', $exp ), "experiment $exp by the owner" );
+    assert_eq( config_code( 'OK' ), pf_timestate_status( $db, 'admin', $exp ), "experiment $exp by an administrator" );
+  }
+}
+
+function test_an_absent_experiment_1_is_an_ordinary_missing_record()
+{
+  $db  = connect();
+  $app = connect( 'app' );
+  pf_real_experiments_1_and_2();
+  $app->query( 'SET FOREIGN_KEY_CHECKS = 0' );
+  $app->query( 'DELETE FROM timestate WHERE experimentID = 1' );
+  $app->query( 'DELETE FROM experiment WHERE experimentID = 1' );
+  $app->query( 'DELETE FROM experimentPerson WHERE experimentID = 1' );
+  $app->query( 'SET FOREIGN_KEY_CHECKS = 1' );
+
+  foreach ( array( 'analyst', 'analyst2', 'admin' ) as $who )
+    assert_eq( config_code( 'NO_EXPERIMENT' ), pf_timestate_status( $db, $who, 1 ), "absent experiment 1 for $who" );
+  assert_eq( 0, (int) q1( $app, 'SELECT COUNT(*) FROM timestate WHERE experimentID = 1' ), 'nothing written against experiment 1' );
+}
+
+function test_a_solution_is_created_without_any_experiment()
+{
+  $db  = connect();
+  $app = connect( 'app' );
+  $app->query( 'SET FOREIGN_KEY_CHECKS = 0' );
+  $app->query( 'DELETE FROM experiment WHERE experimentID IN ( 1, 2 )' );
+  $app->query( 'SET FOREIGN_KEY_CHECKS = 1' );
+
+  // The experiment and channel arguments are accepted and unused; 1 is what older desktops send.
+  foreach ( array( 1, 0 ) as $exp )
+  {
+    $guid = uuid();
+    $r    = call_proc( $db, 'new_solution', 'analyst', array( $guid, "pf-solution-$exp", 0.72, 20.0, '', $exp, 1, 2 ) );
+    assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], "new_solution with experiment argument $exp" );
+    assert_eq( 1, (int) q1( $app, "SELECT COUNT(*) FROM solution WHERE solutionGUID = '$guid'" ), 'solution row created' );
+  }
 }

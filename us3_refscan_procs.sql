@@ -152,6 +152,9 @@ BEGIN
       
     ELSE
       SET @LAST_INSERT_ID  = LAST_INSERT_ID();
+      CALL us3_hardware_audit( 'REFERENCE_SCAN_CREATE', 'reference_scan', @LAST_INSERT_ID, NULL,
+                               JSON_OBJECT( 'instrumentID', p_instrumentID, 'personID', p_personID, 'type', p_type,
+                                            'experimentIDs', p_experimentIDs ) );
 
     END IF;
    
@@ -205,6 +208,10 @@ BEGIN
     IF ( l_rows = 0 AND NOT EXISTS ( SELECT 1 FROM referenceScan WHERE ID = p_refDataID ) ) THEN
       SET @US3_LAST_ERRNO = @NO_RAWDATA;
       SET @US3_LAST_ERROR = "MySQL: No raw data with that ID exists";
+
+    ELSE
+      CALL us3_hardware_audit( 'REFERENCE_SCAN_UPLOAD', 'reference_scan', p_refDataID, NULL,
+                               JSON_OBJECT( 'bytes', LENGTH( p_data ), 'checksum', p_checksum ) );
 
     END IF;
 
@@ -272,6 +279,7 @@ CREATE PROCEDURE clear_referenceScanRecord ( p_personGUID   CHAR(36),
 
 BEGIN
   DECLARE l_count_refData INT;
+  DECLARE l_old LONGTEXT DEFAULT NULL;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -300,6 +308,12 @@ SET @DEBUG = CONCAT('Reference Scan ID = ', p_refDataID,
 
   ELSE
 
+    SELECT JSON_OBJECT( 'instrumentID', instrumentID, 'experimentIDs', experimentIDs, 'nWavelength', nWavelength,
+                        'nPoints', nPoints, 'hadData', data IS NOT NULL )
+    INTO   l_old
+    FROM   referenceScan
+    WHERE  ID = p_refDataID;
+
     UPDATE referenceScan SET
       experimentIDs    = "-1",
       nWavelength     = 0,
@@ -309,6 +323,8 @@ SET @DEBUG = CONCAT('Reference Scan ID = ', p_refDataID,
       data            = NULL,
       lastUpdated     = NOW()
     WHERE ID = p_refDataID;
+
+    CALL us3_hardware_audit( 'REFERENCE_SCAN_CLEAR', 'reference_scan', p_refDataID, l_old, NULL );
 
     SELECT @OK AS status;
 

@@ -721,6 +721,8 @@ CREATE PROCEDURE create_buffer_component ( p_personGUID    CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
+  DECLARE l_verified TINYINT DEFAULT 0;
+  DECLARE l_allowed  TINYINT DEFAULT 0;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -728,7 +730,13 @@ BEGIN
   SET @LAST_INSERT_ID = 0;
 
 
-  IF ( verify_userlevel( p_personGUID, p_password, 2 ) = @OK ) THEN
+  -- Verify first and read @USERLEVEL afterwards: verify_userlevel() sets it, so a comparison written
+  --  in the same condition reads it before it is set on a fresh connection
+  SET l_verified = ( verify_userlevel( p_personGUID, p_password, 2 ) = @OK );
+  SET l_allowed  = ( l_verified = 1 AND
+                     ( @USERLEVEL NOT BETWEEN 2 AND 4 OR COALESCE( us3_policy_allows( 'buffer_components.create', @USERLEVEL ), 1 ) = 1 ) );
+
+  IF ( l_allowed = 1 ) THEN
 
       INSERT INTO bufferComponent SET
         description              = p_name,
@@ -739,6 +747,11 @@ BEGIN
         c_range              = p_range;
 
       SET @LAST_INSERT_ID = LAST_INSERT_ID();
+
+    ELSEIF ( l_verified = 1 ) THEN
+      -- verified, but the institution's policy does not allow this level to add components
+      SET @US3_LAST_ERRNO = @NOTPERMITTED;
+      SET @US3_LAST_ERROR = 'MySQL: Not permitted at that userlevel';
 
     END IF;
 

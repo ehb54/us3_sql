@@ -5,13 +5,16 @@ DELIMITER $$
 
 -- Shared body. p_level is experiment (also the clear call), rawset, raw or edit; p_enforce = 1 refuses data a GMP run needs.
 -- Locks: experiment, raw data, edit, report. The result is left in @US3_LAST_ERRNO and @US3_LAST_ERROR for the callers to select.
+-- Authority: the write permission, and never an experiment bound to an accepted run (the delete permission functions);
+-- a delete of raw data or more leaves one EXPERIMENT_DATA_DELETE audit row, named for p_caller, in the same transaction.
 DROP PROCEDURE IF EXISTS expdel_core$$
 CREATE PROCEDURE expdel_core( p_personGUID CHAR(36),
                               p_password   VARCHAR(80),
                               p_level      VARCHAR(10),
                               p_id         INT,
                               p_enforce    TINYINT,
-                              p_expected   BIGINT UNSIGNED )
+                              p_expected   BIGINT UNSIGNED,
+                              p_caller     VARCHAR(40) )
   MODIFIES SQL DATA
 
 BEGIN
@@ -53,7 +56,7 @@ BEGIN
       SET @US3_LAST_ERROR = 'MySQL: the unassigned edit record cannot be deleted';
       SET l_go = 0;
     ELSE
-      SET l_status = verify_editData_permission( p_personGUID, p_password, p_id );
+      SET l_status = verify_editData_delete_permission( p_personGUID, p_password, p_id );
       IF ( l_status <> @OK ) THEN
         SET l_go = 0;
       ELSE
@@ -70,13 +73,13 @@ BEGIN
         SET @US3_LAST_ERROR = 'MySQL: the specified raw data record does not exist';
       END IF;
       SET l_go = 0;
-    ELSEIF ( verify_experiment_permission( p_personGUID, p_password, l_experimentID ) <> @OK ) THEN
+    ELSEIF ( verify_experiment_delete_permission( p_personGUID, p_password, l_experimentID ) <> @OK ) THEN
       SET l_go = 0;
     END IF;
 
   ELSE
     SET l_experimentID = p_id;
-    IF ( verify_experiment_permission( p_personGUID, p_password, l_experimentID ) <> @OK ) THEN
+    IF ( verify_experiment_delete_permission( p_personGUID, p_password, l_experimentID ) <> @OK ) THEN
       SET l_go = 0;
     END IF;
   END IF;
@@ -157,7 +160,7 @@ BEGIN
       END IF;
       SET l_go = 0;
 
-    ELSEIF ( verify_experiment_permission( p_personGUID, p_password, l_experimentID ) <> @OK ) THEN
+    ELSEIF ( verify_experiment_delete_permission( p_personGUID, p_password, l_experimentID ) <> @OK ) THEN
       SET l_go = 0;
 
     ELSEIF ( p_expected IS NOT NULL AND p_level IN ( 'raw', 'edit', 'experiment' ) AND l_version <> p_expected ) THEN
@@ -218,6 +221,10 @@ BEGIN
     END IF;
 
     IF ( l_go = 1 ) THEN
+
+      IF ( p_level <> 'edit' ) THEN
+        CALL us3_experiment_delete_audit( p_personGUID, l_experimentID, p_caller );
+      END IF;
 
       IF ( p_level IN ( 'experiment', 'rawset' ) ) THEN
         -- Make sure records match if they have related tables or not
@@ -314,7 +321,7 @@ CREATE PROCEDURE delete_rawData_record ( p_personGUID       CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
-  CALL expdel_core( p_personGUID, p_password, 'raw', p_rawDataID, 1, p_expected_version );
+  CALL expdel_core( p_personGUID, p_password, 'raw', p_rawDataID, 1, p_expected_version, 'delete_rawData_record' );
   SELECT @US3_LAST_ERRNO AS status;
 
 END$$
@@ -328,7 +335,7 @@ CREATE PROCEDURE delete_editedData_checked ( p_personGUID       CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
-  CALL expdel_core( p_personGUID, p_password, 'edit', p_editedDataID, 1, p_expected_version );
+  CALL expdel_core( p_personGUID, p_password, 'edit', p_editedDataID, 1, p_expected_version, 'delete_editedData_checked' );
   SELECT @US3_LAST_ERRNO AS status;
 
 END$$
