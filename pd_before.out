@@ -1,0 +1,20 @@
+FAIL test_pd_capabilities_list_the_project_delete: FUNCTION or PROCEDURE delete_project_atomic does not exist
+FAIL test_pd_a_delete_removes_the_project_and_its_links_and_nothing_else: execute command denied to user 'us3t_ps_app'@'%' for routine 'us3_test_17644_ps.delete_project_atomic'
+FAIL test_pd_a_stale_revision_is_refused_and_the_current_one_deletes: execute command denied to user 'us3t_ps_app'@'%' for routine 'us3_test_17644_ps.delete_project_atomic'
+FAIL test_pd_a_missing_project_is_not_found_for_an_administrator_and_refused_for_others: execute command denied to user 'us3t_ps_app'@'%' for routine 'us3_test_17644_ps.delete_project_atomic'
+FAIL test_pd_a_project_with_experiments_is_refused_with_the_legacy_code: execute command denied to user 'us3t_ps_app'@'%' for routine 'us3_test_17644_ps.delete_project_atomic'
+FAIL test_pd_a_repeated_request_returns_the_original_result_and_changes_nothing: execute command denied to user 'us3t_ps_app'@'%' for routine 'us3_test_17644_ps.delete_project_atomic'
+FAIL test_pd_the_same_key_for_other_contents_or_another_person_conflicts: execute command denied to user 'us3t_ps_app'@'%' for routine 'us3_test_17644_ps.delete_project_atomic'
+FAIL test_pd_permissions_equal_the_legacy_delete_project: execute command denied to user 'us3t_ps_app'@'%' for routine 'us3_test_17644_ps.delete_project_atomic'
+FAIL test_pd_an_unauthorized_caller_is_refused_without_locking: execute command denied to user 'us3t_ps_app'@'%' for routine 'us3_test_17644_ps.delete_project_atomic'
+FAIL test_pd_invalid_requests_are_refused_without_a_write: execute command denied to user 'us3t_ps_app'@'%' for routine 'us3_test_17644_ps.delete_project_atomic'
+FAIL test_pd_the_execute_only_account_deletes_and_cannot_call_the_shared_body: execute command denied to user 'us3t_ps_app'@'%' for routine 'us3_test_17644_ps.delete_project_atomic'
+FAIL test_pd_a_failure_at_every_write_leaves_the_complete_previous_state: execute command denied to user 'us3t_ps_app'@'%' for routine 'us3_test_17644_ps.delete_project_atomic'
+FAIL test_pd_every_write_is_attributed_to_the_verified_person: execute command denied to user 'us3t_ps_app'@'%' for routine 'us3_test_17644_ps.delete_project_atomic'
+FAIL test_pd_an_experiment_attached_while_the_delete_runs_is_refused_not_silently_unlinked: the delete is asleep inside its first link delete
+FAIL test_pd_a_delete_and_a_concurrent_experiment_link_never_unlink_silently: execute command denied to user 'us3t_ps_app'@'%' for routine 'us3_test_17644_ps.delete_project_atomic'
+FAIL test_pd_concurrent_identical_requests_delete_once: execute command denied to user 'us3t_ps_app'@'%' for routine 'us3_test_17644_ps.delete_project_atomic'
+FAIL test_pd_a_delete_racing_a_project_edit_from_one_revision_has_one_winner: execute command denied to user 'us3t_ps_app'@'%' for routine 'us3_test_17644_ps.delete_project_atomic'
+FAIL test_pd_inside_a_callers_transaction_the_delete_joins_it: execute command denied to user 'us3t_ps_app'@'%' for routine 'us3_test_17644_ps.delete_project_atomic'
+FAIL test_pd_a_failure_inside_a_callers_transaction_undoes_only_that_delete: execute command denied to user 'us3t_ps_app'@'%' for routine 'us3_test_17644_ps.delete_project_atomic'
+0 passed, 19 failed

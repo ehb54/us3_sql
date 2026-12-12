@@ -1,10 +1,11 @@
--- us3_delete_atomic_procs.sql: atomic delete of a solution, buffer or analyte, with a request key and the revision the caller read.
+-- us3_delete_atomic_procs.sql: atomic delete of a solution, buffer, analyte or project, with a request key and the revision the caller read.
 -- Run as us3admin after us3_solution_procs.sql and the save procedures. Outcome names are listed in us3_procedures.sql.
 
 DELIMITER $$
 
 -- Returns outcome, target_id, revision (the revision the deleted row had).
 -- Lock order: buffer row, analyte rows by ID, solution row, link rows, in-use reference rows, protocols (share), spectrum and profile rows.
+-- A project locks its row, then its experiment rows, then its owner links.
 DROP PROCEDURE IF EXISTS delete_atomic_core$$
 CREATE PROCEDURE delete_atomic_core( p_kind             VARCHAR(10),
                                      p_person_guid      CHAR(36),
@@ -95,7 +96,7 @@ main: BEGIN
 
     SET @s1_stage = 'validate';
     SET l_outcome = 'INVALID_PAYLOAD';
-    IF ( p_kind NOT IN ( 'solution', 'buffer', 'analyte' ) ) THEN
+    IF ( p_kind NOT IN ( 'solution', 'buffer', 'analyte', 'project' ) ) THEN
       SET @US3_LAST_ERROR = 'unknown record type';
       LEAVE body;
     END IF;
@@ -164,10 +165,12 @@ main: BEGIN
       SET l_status = verify_solution_permission( p_person_guid, p_credential, p_id );
     ELSEIF ( p_kind = 'buffer' ) THEN
       SET l_status = verify_buffer_permission( p_person_guid, p_credential, p_id );
+    ELSEIF ( p_kind = 'project' ) THEN
+      SET l_status = verify_project_permission( p_person_guid, p_credential, p_id );
     ELSE
       SET l_status = verify_analyte_permission( p_person_guid, p_credential, p_id );
     END IF;
-    IF ( l_status IN ( @NO_SOLUTION, @NO_BUFFER, @NO_ANALYTE ) AND
+    IF ( l_status IN ( @NO_SOLUTION, @NO_BUFFER, @NO_ANALYTE, @NO_PROJECT ) AND
          verify_userlevel( p_person_guid, p_credential, @US3_ADMIN ) = @OK ) THEN
       SET l_outcome = 'NOT_FOUND';
       SET @US3_LAST_ERROR = 'the record does not exist';
@@ -187,6 +190,9 @@ main: BEGIN
     ELSEIF ( p_kind = 'buffer' ) THEN
       SELECT COUNT(*), MAX( rowVersion ) INTO l_count, l_cur_rev
       FROM   buffer WHERE bufferID = p_id FOR UPDATE;
+    ELSEIF ( p_kind = 'project' ) THEN
+      SELECT COUNT(*), MAX( rowVersion ) INTO l_count, l_cur_rev
+      FROM   project WHERE projectID = p_id FOR UPDATE;
     ELSE
       SELECT COUNT(*), MAX( rowVersion ) INTO l_count, l_cur_rev
       FROM   analyte WHERE analyteID = p_id FOR UPDATE;
@@ -229,6 +235,14 @@ main: BEGIN
         SET @US3_LAST_ERROR = 'The buffer is in use in a solution';
         LEAVE body;
       END IF;
+    ELSEIF ( p_kind = 'project' ) THEN
+      SELECT COUNT(*) INTO l_uses FROM experiment WHERE projectID = p_id FOR UPDATE;
+      IF ( l_uses > 0 ) THEN
+        SET l_outcome = 'IN_USE';
+        SET @US3_LAST_ERRNO = @PROJECT_IN_USE;
+        SET @US3_LAST_ERROR = CONCAT( 'The project is in use by ', l_uses, ' experiment(s)' );
+        LEAVE body;
+      END IF;
     ELSE
       SELECT COUNT(*) INTO l_uses FROM solutionAnalyte WHERE analyteID = p_id FOR UPDATE;
       IF ( l_uses > 0 ) THEN
@@ -253,6 +267,10 @@ main: BEGIN
       DELETE FROM extinctionProfile WHERE componentID = p_id AND componentType = 'Buffer';
       DELETE FROM spectrum          WHERE componentID = p_id AND componentType = 'Buffer';
       DELETE FROM buffer          WHERE bufferID = p_id;
+    ELSEIF ( p_kind = 'project' ) THEN
+      SELECT COUNT(*) INTO l_count FROM projectPerson WHERE projectID = p_id FOR UPDATE;
+      DELETE FROM projectPerson   WHERE projectID = p_id;
+      DELETE FROM project         WHERE projectID = p_id;
     ELSE
       DELETE FROM analytePerson   WHERE analyteID = p_id;
       DELETE FROM extinctionProfile WHERE componentID = p_id AND componentType = 'Analyte';
@@ -346,6 +364,21 @@ BEGIN
                            p_request_key, p_expected_revision, p_analyte_id );
 END$$
 
+-- Deletes one project with its owner links; refused while an experiment is linked to it
+DROP PROCEDURE IF EXISTS delete_project_atomic$$
+CREATE PROCEDURE delete_project_atomic( p_person_guid       CHAR(36),
+                                        p_credential        VARCHAR(80),
+                                        p_contract_version  INT UNSIGNED,
+                                        p_request_key       CHAR(36),
+                                        p_expected_revision BIGINT UNSIGNED,
+                                        p_project_id        INT )
+  MODIFIES SQL DATA
+
+BEGIN
+  CALL delete_atomic_core( 'project', p_person_guid, p_credential, p_contract_version,
+                           p_request_key, p_expected_revision, p_project_id );
+END$$
+
 -- The operation and contract version pairs this database supports for the caller
 DROP PROCEDURE IF EXISTS delete_atomic_capabilities$$
 CREATE PROCEDURE delete_atomic_capabilities( p_person_guid CHAR(36),
@@ -368,7 +401,9 @@ BEGIN
     UNION ALL
     SELECT 'OK', 'delete_buffer_atomic', 1
     UNION ALL
-    SELECT 'OK', 'delete_analyte_atomic', 1;
+    SELECT 'OK', 'delete_analyte_atomic', 1
+    UNION ALL
+    SELECT 'OK', 'delete_project_atomic', 1;
   ELSE
     SELECT 'NOT_PERMITTED' AS outcome, NULL AS operation, NULL AS contract_version;
   END IF;

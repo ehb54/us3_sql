@@ -205,6 +205,7 @@ function test_pd_invalid_requests_are_refused_without_a_write()
   $db     = ps_connect();
   $before = ps_state();
   $rev    = ps_rev( 1 );
+  ps_clear_obs();
   assert_eq( 'INVALID_PAYLOAD', pd_delete( $db, 'alice', 'not-a-guid', $rev, 1 )['outcome'], 'bad key' );
   assert_eq( 'INVALID_PAYLOAD', pd_delete( $db, 'alice', null, $rev, 1 )['outcome'], 'no key' );
   assert_eq( 'INVALID_PAYLOAD', pd_delete( $db, 'alice', uuid(), null, 1 )['outcome'], 'no revision' );
@@ -252,6 +253,7 @@ function test_pd_every_write_is_attributed_to_the_verified_person()
 {
   ps_seed();
   $db = ps_connect();
+  ps_clear_obs();
   assert_eq( 'DELETED', pd_delete( $db, 'admin', uuid(), ps_rev( 1 ), 1 )['outcome'], 'admin deletes alice\'s project' );
   $rows = ps_obs();
   assert_eq( array( 'operationRecord', 'projectPerson', 'projectPerson', 'project', 'operationRecord' ), array_map( function ( $r ) { return $r['tbl']; }, $rows ), 'the write set' );
@@ -261,9 +263,32 @@ function test_pd_every_write_is_attributed_to_the_verified_person()
 
 // Races
 
+// The observation tables are MyISAM and stay locked for a whole CALL, so an experiment write that fires its trigger
+// would wait for the delete while the delete waits for that write's row lock.
+function pd_without_experiment_trigger( callable $fn )
+{
+  $root = ps_connect( 'root' );
+  $root->query( 'DROP TRIGGER IF EXISTS ps_au_experiment' );
+  try
+  {
+    $fn();
+  }
+  finally
+  {
+    $root->query( "CREATE TRIGGER ps_au_experiment AFTER UPDATE ON experiment FOR EACH ROW CALL ps_hook( 'experiment', 'U' )" );
+  }
+}
+
 // The delete holds its locks (asleep in its first link delete) while another session links an experiment:
 // the link waits for the delete and then fails its foreign key, so no experiment is silently unlinked.
 function test_pd_an_experiment_attached_while_the_delete_runs_is_refused_not_silently_unlinked()
+{
+  pd_without_experiment_trigger( function () {
+    pd_race_attach_while_deleting();
+  } );
+}
+
+function pd_race_attach_while_deleting()
 {
   ps_seed();
   $a = ps_connect();
@@ -292,7 +317,7 @@ function test_pd_an_experiment_attached_while_the_delete_runs_is_refused_not_sil
 // Either the experiment is linked and the delete is refused, or the delete wins and the link is refused.
 function test_pd_a_delete_and_a_concurrent_experiment_link_never_unlink_silently()
 {
-  ps_without_claim_trigger( function () {
+  pd_without_experiment_trigger( function () { ps_without_claim_trigger( function () {
     for ( $round = 0; $round < 8; $round++ )
     {
       ps_seed();
@@ -316,7 +341,7 @@ function test_pd_a_delete_and_a_concurrent_experiment_link_never_unlink_silently
       else
         assert_eq( array( 'DELETED', 0, 0 ), array( $r['outcome'], $linkedNow, $exists ), "round $round: delete first, link refused" );
     }
-  } );
+  } ); } );
 }
 
 function test_pd_concurrent_identical_requests_delete_once()
