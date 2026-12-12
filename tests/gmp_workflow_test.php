@@ -364,6 +364,20 @@ function test_s4_reassignment_keeps_signers_and_checks_eligibility()
   assert_eq( $np, s4_reassign( 104, $id, $run, array( $op ), array( $rev ), array( '103. Own, Er' ), $row['eSignStatusJson'] ), 'no change' );
 }
 
+function test_s4_a_reassignment_that_carries_the_stored_signatures_is_stored_as_sent()
+{
+  s4_setup();
+  $run = s4_run();
+  $op  = '2. Last, First';
+  $rev = '3. Rev, Two';
+  $signed = s4_doc( array( $rev ), array( $op => array( 'Decision' => 'Approve' ) ) );
+  $id = s4_esign( $run, json_encode( array( $op ) ), json_encode( array( $rev ) ), '[]', $signed );
+  connect( 'root' )->query( "UPDATE " . cfg( 'db' ) . ".people SET gmpReviewerRole = 'APPROVER' WHERE personID = 103" );
+  $payload = json_encode( array( 'to_sign' => array( $rev, '103. Own, Er' ), 'signed' => json_decode( $signed, true )['signed'] ) );
+  assert_eq( config_code( 'OK' ), s4_reassign( 103, $id, $run, array( $op ), array( $rev ), array( '103. Own, Er' ), $payload ), 'owner reassigns' );
+  assert_eq( $payload, s4_esign_row( $id )['eSignStatusJson'], 'the stored text is the text sent, so a reader can read it back as written' );
+}
+
 function test_s4_a_complete_signing_cannot_be_reassigned()
 {
   s4_setup();
