@@ -323,7 +323,7 @@ function test_noise_update_checks_existing_noise_and_refuses_instead_of_substitu
   assert_true( s2status( 'update_noise', 101, array( $own['noise'], $own['noiseGUID'], $own['edit'], $own['model'], $own['modelGUID'], 'ti_noise', 'n5', '<n/>' ) ) !== 0, 'a level 0 person' );
 }
 
-function test_edited_data_sentinel_needs_a_verified_user_and_experiment_sentinel_is_unchanged()
+function test_edited_data_sentinel_needs_a_verified_user_and_experiment_1_is_checked_like_any_other()
 {
   list( $p, $data ) = s2_fixture();
   $app = connect( 'app' );
@@ -343,9 +343,9 @@ function test_edited_data_sentinel_needs_a_verified_user_and_experiment_sentinel
   // The other writers keep using the placeholder for a verified user
   assert_eq( 0, s2status( 'new_model', 103, array( uuid(), 'd', '<m/>', 0.1, 0.2, uuid(), 103 ) ), 'a model with no edit profile' );
   assert_true( s2status( 'new_model', 101, array( uuid(), 'd', '<m/>', 0.1, 0.2, uuid(), 101 ) ) !== 0, 'but not for level 0' );
-  // The experiment placeholder is unchanged: a verified level 2 person passes, an unverified one does not
-  assert_eq( 0, $exp( acct_guid( 103 ), acct_pw( 103 ) ), 'experiment 1 passes for a verified analyst' );
-  assert_true( $exp( acct_guid( 103 ), 'wrong' ) !== 0, 'and not for a wrong password (as before)' );
+  // Experiment 1 has no exception: it is checked like any other, and this database has no such experiment
+  assert_eq( config_code( 'NO_EXPERIMENT' ), $exp( acct_guid( 103 ), acct_pw( 103 ) ), 'experiment 1 is not a placeholder any more' );
+  assert_true( $exp( acct_guid( 103 ), 'wrong' ) !== 0, 'and not for a wrong password' );
 }
 
 function test_profile_reads_need_a_verified_user()
