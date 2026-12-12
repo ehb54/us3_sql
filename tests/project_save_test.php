@@ -1,12 +1,7 @@
 <?php
-// Atomic project save (save_project, save_project_in_import, project_save_capabilities).
-// Run with: php tests/run.php test_ps_
-//
-// The tests use their own database, loaded from this checkout plus tests/fixtures/project_hooks.sql
-// (observation and failure injection, test only), and four logins: the application account (EXECUTE on the
-// project allowlist only), an independent reader (SELECT only), a fixture account and the shipped desktop
-// principal. Every assertion on durable state reads through the reader. Account and database names are
-// unique to this file.
+require_once __DIR__ . '/save_lib.php';
+// Atomic project save. Run: php tests/run.php ps_
+// Uses its own database (tests/fixtures/project_hooks.sql); assertions on stored state read through a SELECT-only login.
 
 function ps_name()
 {
@@ -29,15 +24,7 @@ function ps_allowlist()
 
 function ps_connect( $who = 'app', $name = null )
 {
-  if ( $who === 'root' )
-    $db = new mysqli( cfg( 'host' ), 'root', cfg( 'rootpw' ), $name ?: ps_name(), cfg( 'port' ) );
-  else
-  {
-    list( $u, $p ) = ps_logins()[ $who ];
-    $db = new mysqli( cfg( 'host' ), $u, $p, $name ?: ps_name(), cfg( 'port' ) );
-  }
-  $db->set_charset( 'utf8mb4' );
-  return $db;
+  return tl_connect( 'ps', $who, $name );
 }
 
 // People: GUID, password, personID, level. Dave is a second analyst the seed links to project P1.
@@ -54,11 +41,7 @@ function ps_people()
 
 function ps_insert_people( $root )
 {
-  foreach ( ps_people() as $who => $p )
-    $root->query( "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated,
-                                        userlevel, gmpReviewerRole, userNamePAM )
-                   VALUES ( {$p[2]}, '{$p[0]}', '$who', 'Test', '$who@example.org', MD5( '{$p[1]}' ), 1,
-                            {$p[3]}, 'NONE', '$who' )" );
+  tl_insert_people( 'ps', $root );
 }
 
 function ps_boot()
@@ -120,29 +103,22 @@ function ps_seed()
   $f->close();
 }
 
-function ps_json( $payload )
-{
-  return json_encode( $payload, JSON_UNESCAPED_SLASHES );
-}
-
 function ps_call( $db, $proc, $who, $args = array() )
 {
-  $p   = ps_people()[ $who ];
-  $all = array_merge( array( $p[0], $p[1] ), $args );
-  return multi( $db, "CALL $proc(" . implode( ', ', array_map( function ( $v ) use ( $db ) { return sql_literal( $db, $v ); }, $all ) ) . ')' );
+  return tl_call( 'ps', $db, $proc, $who, $args );
 }
 
 function ps_save_sql( $db, $who, $key, $revision, $body, $entry = 'save_project' )
 {
   $p = ps_people()[ $who ];
   return "CALL $entry(" . implode( ', ', array_map( function ( $v ) use ( $db ) { return sql_literal( $db, $v ); },
-                                                   array( $p[0], $p[1], 1, $key, $revision, is_array( $body ) ? ps_json( $body ) : $body ) ) ) . ')';
+                                                   array( $p[0], $p[1], 1, $key, $revision, is_array( $body ) ? tl_json( $body ) : $body ) ) ) . ')';
 }
 
 // save_project (or the import entry) and return its one result row
 function ps_save( $db, $who, $key, $revision, $payload, $version = 1, $entry = 'save_project' )
 {
-  $sets = ps_call( $db, $entry, $who, array( $version, $key, $revision, is_array( $payload ) ? ps_json( $payload ) : $payload ) );
+  $sets = ps_call( $db, $entry, $who, array( $version, $key, $revision, is_array( $payload ) ? tl_json( $payload ) : $payload ) );
   assert_eq( 1, count( $sets ), "$entry returns one result set" );
   assert_eq( 1, count( $sets[0] ), "$entry returns one row" );
   return $sets[0][0];
@@ -207,10 +183,7 @@ function ps_project( $guid )
 
 function ps_count( $sql )
 {
-  $reader = ps_connect( 'reader' );
-  $n      = q1( $reader, $sql );
-  $reader->close();
-  return (int) $n;
+  return tl_count( 'ps', $sql );
 }
 
 function ps_rev( $id )
@@ -220,86 +193,31 @@ function ps_rev( $id )
 
 function ps_obs( $where = '1' )
 {
-  $reader = ps_connect( 'reader' );
-  $rows   = q( $reader, "SELECT * FROM ps_obs WHERE $where ORDER BY seq" );
-  $reader->close();
-  return $rows;
+  return tl_obs( 'ps', $where );
 }
 
 function ps_clear_obs()
 {
-  $f = ps_connect( 'fixture' );
-  $f->query( 'DELETE FROM ps_obs' );
-  $f->close();
+  tl_clear_obs( 'ps' );
 }
 
 function ps_arm( $tbl, $n, $action = 'signal', $sleep = 0 )
 {
-  $f = ps_connect( 'fixture' );
-  $f->query( "INSERT INTO ps_fail ( tbl, n, action, sleep_s ) VALUES ( '$tbl', $n, '$action', $sleep )" );
-  $f->close();
+  tl_arm( 'ps', $tbl, $n, $action, $sleep );
 }
 
 function ps_disarm()
 {
-  $f = ps_connect( 'fixture' );
-  $f->query( 'DELETE FROM ps_fail' );
-  $f->close();
+  tl_disarm( 'ps' );
 }
 
-function ps_async( $db, $sql )
-{
-  $db->query( $sql, MYSQLI_ASYNC );
-}
-
-function ps_reap( $db )
-{
-  $r    = $db->reap_async_query();
-  $rows = $r instanceof mysqli_result ? $r->fetch_all( MYSQLI_ASSOC ) : array();
-  if ( $r instanceof mysqli_result )
-    $r->free();
-  while ( $db->more_results() && $db->next_result() )
-  {
-    $x = $db->store_result();
-    if ( $x instanceof mysqli_result )
-      $x->free();
-  }
-  return $rows;
-}
-
-function ps_error_code( callable $fn )
-{
-  try
-  {
-    $fn();
-  }
-  catch ( mysqli_sql_exception $e )
-  {
-    return $e->getCode();
-  }
-  return 0;
-}
-
-// The MyISAM observation tables take table locks for a whole statement, so a statement that waits on a
-// row lock while it fires a trigger would hold them against the other session. The claim INSERT is such a
-// statement, so the races run without the operationRecord insert trigger.
+// The claim INSERT would hold the MyISAM observation tables' locks against the other session, so the races run without its trigger.
 function ps_without_claim_trigger( callable $fn )
 {
-  $root = ps_connect( 'root' );
-  $root->query( 'DROP TRIGGER IF EXISTS ps_ai_operationRecord' );
-  try
-  {
-    $fn();
-  }
-  finally
-  {
-    $root->query( "CREATE TRIGGER ps_ai_operationRecord AFTER INSERT ON operationRecord FOR EACH ROW CALL ps_hook( 'operationRecord', 'I' )" );
-  }
+  tl_without_claim_trigger( 'ps', $fn );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Characterization of the current write path: new_project2 and update_project2 as the desktop calls them
-// ---------------------------------------------------------------------------------------------
 
 function test_ps_t1_legacy_create_and_edit_are_the_oracle()
 {
@@ -343,9 +261,7 @@ function test_ps_t1_legacy_create_and_edit_are_the_oracle()
   assert_eq( '', $edited['project']['molecules'], 'empty text is stored as empty text' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Create, edit, replay
-// ---------------------------------------------------------------------------------------------
 
 function test_ps_create_stores_the_project_and_its_owner_link()
 {
@@ -495,9 +411,7 @@ function test_ps_stale_revision_is_refused_and_changes_nothing()
   assert_eq( 'STALE_REVISION', ps_save( $db, 'alice', uuid(), $ok['revision'], ps_edit_body( ps_ids()['P1'], array( 'notes' => 'alice again' ) ) )['outcome'], 'alice is behind dave' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Authority, and missing versus refused
-// ---------------------------------------------------------------------------------------------
 
 function test_ps_authority_is_enforced_and_refusals_change_nothing()
 {
@@ -562,7 +476,7 @@ function test_ps_a_wrong_credential_and_an_unsupported_version_are_refused_befor
   ps_seed();
   $db = ps_connect();
   $p  = ps_people()['alice'];
-  $sets = multi( $db, 'CALL save_project( ' . sql_literal( $db, $p[0] ) . ", 'wrong', 1, '" . uuid() . "', NULL, " . sql_literal( $db, ps_json( ps_create_body( uuid() ) ) ) . ' )' );
+  $sets = multi( $db, 'CALL save_project( ' . sql_literal( $db, $p[0] ) . ", 'wrong', 1, '" . uuid() . "', NULL, " . sql_literal( $db, tl_json( ps_create_body( uuid() ) ) ) . ' )' );
   assert_eq( 'NOT_PERMITTED', $sets[0][0]['outcome'], 'wrong credential' );
   $key  = uuid();
   $body = ps_create_body( uuid() );
@@ -579,9 +493,7 @@ function test_ps_a_wrong_credential_and_an_unsupported_version_are_refused_befor
   assert_eq( 'NOT_PERMITTED', $bad[0][0]['outcome'], 'capabilities refuse a bad credential' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Delete
-// ---------------------------------------------------------------------------------------------
 
 function test_ps_delete_refuses_a_project_that_experiments_reference()
 {
@@ -591,7 +503,7 @@ function test_ps_delete_refuses_a_project_that_experiments_reference()
   assert_eq( 563, (int) ps_call( $db, 'delete_project', 'alice', array( 2 ) )[0][0]['status'], 'PROJECT_IN_USE' );
   assert_eq( $before, ps_state(), 'a refused delete changed nothing, and the experiment keeps its project' );
   assert_eq( 563, (int) ps_call( $db, 'delete_project', 'admin', array( 2 ) )[0][0]['status'], 'an administrator is refused too' );
-  // Once the experiment no longer references it, the delete goes through
+  // When the experiment is unlinked from the project, the delete goes through
   $f = ps_connect( 'fixture' );
   $f->query( 'UPDATE experiment SET projectID = NULL WHERE experimentID = 1' );
   assert_eq( 0, (int) ps_call( $db, 'delete_project', 'alice', array( 2 ) )[0][0]['status'], 'delete after the link is gone' );
@@ -604,6 +516,29 @@ function test_ps_delete_refuses_a_project_that_experiments_reference()
   assert_eq( 1, ps_count( 'SELECT COUNT(*) FROM project' ), 'only P3 remains' );
 }
 
+// A delete that finds the project gone after the permission check answers OK, as the base procedure did
+function test_ps_a_delete_whose_project_is_deleted_meanwhile_answers_ok()
+{
+  ps_seed();
+  $a = ps_connect();
+  $b = ps_connect( 'fixture' );
+  $b->query( 'START TRANSACTION' );
+  $b->query( 'DELETE FROM projectPerson WHERE projectID = 1' );
+  $b->query( 'DELETE FROM project WHERE projectID = 1' );
+  $p = ps_people()['alice'];
+  tl_async( $a, "CALL delete_project('{$p[0]}', '{$p[1]}', 1)" );
+  $root = connect( 'root' );
+  for ( $i = 0, $n = 0; $i < 100 && $n < 1; $i++ )
+  {
+    usleep( 100000 );
+    $n = (int) q1( $root, 'SELECT COUNT(*) FROM information_schema.INNODB_LOCK_WAITS' );
+  }
+  $root->close();
+  assert_true( $n >= 1, 'the delete waits for the uncommitted delete' );
+  $b->query( 'COMMIT' );
+  assert_eq( 0, (int) tl_reap( $a )[0]['status'], 'the project is already gone' );
+}
+
 function test_ps_delete_and_save_do_not_deadlock_and_leave_one_consistent_result()
 {
   ps_without_claim_trigger( function () {
@@ -613,11 +548,11 @@ function test_ps_delete_and_save_do_not_deadlock_and_leave_one_consistent_result
       ps_seed();
       $a = ps_connect();
       $b = ps_connect();
-      ps_async( $a, ps_save_sql( $a, 'alice', uuid(), ps_rev( 1 ), ps_edit_body( $ids['P1'], array( 'notes' => "r$round" ) ) ) );
+      tl_async( $a, ps_save_sql( $a, 'alice', uuid(), ps_rev( 1 ), ps_edit_body( $ids['P1'], array( 'notes' => "r$round" ) ) ) );
       $p = ps_people()['alice'];
-      ps_async( $b, 'CALL delete_project(' . implode( ', ', array_map( function ( $v ) use ( $b ) { return sql_literal( $b, $v ); }, array( $p[0], $p[1], 1 ) ) ) . ')' );
-      $ra = ps_reap( $a )[0];
-      $rb = ps_reap( $b )[0];
+      tl_async( $b, 'CALL delete_project(' . implode( ', ', array_map( function ( $v ) use ( $b ) { return sql_literal( $b, $v ); }, array( $p[0], $p[1], 1 ) ) ) . ')' );
+      $ra = tl_reap( $a )[0];
+      $rb = tl_reap( $b )[0];
       assert_true( in_array( $ra['outcome'], array( 'SAVED', 'NOT_FOUND' ) ), "round $round: save outcome {$ra['outcome']}" );
       assert_eq( 0, (int) $rb['status'], "round $round: the delete completes" );
       assert_eq( 0, ps_count( 'SELECT COUNT(*) FROM project WHERE projectID = 1' ), "round $round: project gone" );
@@ -636,7 +571,7 @@ function test_ps_delete_and_a_concurrent_experiment_link_never_unlink_silently()
     $a = ps_connect();
     $f = ps_connect( 'fixture' );
     $p = ps_people()['alice'];
-    ps_async( $a, 'CALL delete_project(' . implode( ', ', array_map( function ( $v ) use ( $a ) { return sql_literal( $a, $v ); }, array( $p[0], $p[1], 1 ) ) ) . ')' );
+    tl_async( $a, 'CALL delete_project(' . implode( ', ', array_map( function ( $v ) use ( $a ) { return sql_literal( $a, $v ); }, array( $p[0], $p[1], 1 ) ) ) . ')' );
     $linked = true;
     try
     {
@@ -646,7 +581,7 @@ function test_ps_delete_and_a_concurrent_experiment_link_never_unlink_silently()
     {
       $linked = false;
     }
-    $r = ps_reap( $a )[0];
+    $r = tl_reap( $a )[0];
     $linkedNow = ps_count( 'SELECT COUNT(*) FROM experiment WHERE experimentID = 2 AND projectID = 1' );
     $exists    = ps_count( 'SELECT COUNT(*) FROM project WHERE projectID = 1' );
     if ( $linked )
@@ -657,9 +592,7 @@ function test_ps_delete_and_a_concurrent_experiment_link_never_unlink_silently()
   }
 }
 
-// ---------------------------------------------------------------------------------------------
 // Failure at every write boundary leaves the previous aggregate
-// ---------------------------------------------------------------------------------------------
 
 function test_ps_failure_at_each_write_leaves_the_previous_state()
 {
@@ -695,7 +628,7 @@ function test_ps_an_observer_sees_only_complete_states_during_the_save()
   $guid   = uuid();
   $before = ps_state();
   ps_arm( 'projectPerson', 1, 'sleep', 3 );
-  ps_async( $db, ps_save_sql( $db, 'alice', uuid(), null, ps_create_body( $guid ) ) );
+  tl_async( $db, ps_save_sql( $db, 'alice', uuid(), null, ps_create_body( $guid ) ) );
   // The observation table is MyISAM and locked by the open statement, so wait on the sleeping session instead
   $deadline = microtime( true ) + 10;
   $asleep   = 0;
@@ -708,14 +641,12 @@ function test_ps_an_observer_sees_only_complete_states_during_the_save()
   }
   assert_true( $asleep >= 1, 'the save is asleep inside its owner link write' );
   assert_eq( $before, ps_state( $obs ), 'during the open transaction the observer sees the previous state only' );
-  assert_eq( 'SAVED', ps_reap( $db )[0]['outcome'], 'save finishes' );
+  assert_eq( 'SAVED', tl_reap( $db )[0]['outcome'], 'save finishes' );
   ps_disarm();
   assert_eq( 1, count( ps_project( $guid )['person'] ), 'the committed state is complete' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Races
-// ---------------------------------------------------------------------------------------------
 
 function test_ps_concurrent_identical_requests_commit_once()
 {
@@ -726,10 +657,10 @@ function test_ps_concurrent_identical_requests_commit_once()
       $a   = ps_connect();
       $b   = ps_connect();
       $sql = ps_save_sql( $a, 'alice', uuid(), null, ps_create_body( uuid() ) );
-      ps_async( $a, $sql );
-      ps_async( $b, $sql );
-      $ra = ps_reap( $a )[0];
-      $rb = ps_reap( $b )[0];
+      tl_async( $a, $sql );
+      tl_async( $b, $sql );
+      $ra = tl_reap( $a )[0];
+      $rb = tl_reap( $b )[0];
       $o  = array( $ra['outcome'], $rb['outcome'] );
       sort( $o );
       assert_eq( array( 'REPLAYED', 'SAVED' ), $o, "round $round outcomes" );
@@ -750,10 +681,10 @@ function test_ps_racing_edits_from_one_revision_commit_one()
       $rev = ps_rev( 1 );
       $a   = ps_connect();
       $b   = ps_connect();
-      ps_async( $a, ps_save_sql( $a, 'alice', uuid(), $rev, ps_edit_body( $g, array( 'goals' => 'from A' ) ) ) );
-      ps_async( $b, ps_save_sql( $b, 'alice', uuid(), $rev, ps_edit_body( $g, array( 'notes' => 'from B' ) ) ) );
-      $ra = ps_reap( $a )[0];
-      $rb = ps_reap( $b )[0];
+      tl_async( $a, ps_save_sql( $a, 'alice', uuid(), $rev, ps_edit_body( $g, array( 'goals' => 'from A' ) ) ) );
+      tl_async( $b, ps_save_sql( $b, 'alice', uuid(), $rev, ps_edit_body( $g, array( 'notes' => 'from B' ) ) ) );
+      $ra = tl_reap( $a )[0];
+      $rb = tl_reap( $b )[0];
       $o  = array( $ra['outcome'], $rb['outcome'] );
       sort( $o );
       assert_eq( array( 'SAVED', 'STALE_REVISION' ), $o, "round $round exactly one commits" );
@@ -795,9 +726,9 @@ function test_ps_negative_control_without_the_project_lock_both_racing_edits_com
     $rev = (int) q1( $root, 'SELECT rowVersion FROM project WHERE projectID = 1' );
     $a   = ps_connect( 'root', $name );
     $b   = ps_connect( 'root', $name );
-    ps_async( $a, ps_save_sql( $a, 'alice', uuid(), $rev, ps_edit_body( $ids['P1'], array( 'goals' => "A$round" ) ) ) );
-    ps_async( $b, ps_save_sql( $b, 'alice', uuid(), $rev, ps_edit_body( $ids['P1'], array( 'notes' => 'B' ) ) ) );
-    $o = array( ps_reap( $a )[0]['outcome'], ps_reap( $b )[0]['outcome'] );
+    tl_async( $a, ps_save_sql( $a, 'alice', uuid(), $rev, ps_edit_body( $ids['P1'], array( 'goals' => "A$round" ) ) ) );
+    tl_async( $b, ps_save_sql( $b, 'alice', uuid(), $rev, ps_edit_body( $ids['P1'], array( 'notes' => 'B' ) ) ) );
+    $o = array( tl_reap( $a )[0]['outcome'], tl_reap( $b )[0]['outcome'] );
     if ( $o === array( 'SAVED', 'SAVED' ) )
       $both++;
   }
@@ -808,9 +739,7 @@ function test_ps_negative_control_without_the_project_lock_both_racing_edits_com
   assert_true( $both > 0, 'without the lock both edits from one revision committed in some round (lost update)' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Grants
-// ---------------------------------------------------------------------------------------------
 
 function test_ps_the_execute_only_account_saves_and_cannot_write_directly()
 {
@@ -825,14 +754,14 @@ function test_ps_the_execute_only_account_saves_and_cannot_write_directly()
   foreach ( array( 'INSERT INTO project ( projectGUID ) VALUES ( UUID() )', 'UPDATE project SET goals = \'x\'', 'DELETE FROM project',
                    'INSERT INTO projectPerson ( projectID, personID ) VALUES ( 3, 2 )', 'UPDATE projectPerson SET personID = 2',
                    'DELETE FROM projectPerson', 'UPDATE experiment SET projectID = NULL', 'DELETE FROM operationRecord' ) as $stmt )
-    assert_eq( 1142, ps_error_code( function () use ( $db, $stmt ) { $db->query( $stmt ); } ), "direct write refused: $stmt" );
+    assert_eq( 1142, tl_error_code( function () use ( $db, $stmt ) { $db->query( $stmt ); } ), "direct write refused: $stmt" );
   $legacy = array( 'new_project2' => array( uuid(), 'g', 'm', 'p', 'e', 'b', 's', 'q', 'd', 'n', 'x', 'submitted', 2 ),
                    'update_project2' => array( 1, ps_ids()['P1'], 'g', 'm', 'p', 'e', 'b', 's', 'q', 'd', 'n', 'x', 'submitted' ),
                    'new_project' => array( uuid(), 'g', 'm', 'p', 'e', 'b', 's', 'q', 'n', 'x', 'submitted', 2 ) );
   foreach ( $legacy as $proc => $args )
-    assert_eq( 1370, ps_error_code( function () use ( $db, $proc, $args ) { ps_call( $db, $proc, 'alice', $args ); } ), "$proc is refused (routine permission denied)" );
-  assert_eq( 1370, ps_error_code( function () use ( $db ) {
-    ps_call( $db, 'project_save_core', 'alice', array( 'standalone', 1, uuid(), null, ps_json( ps_create_body( uuid() ) ) ) ); } ), 'the shared body is not callable' );
+    assert_eq( 1370, tl_error_code( function () use ( $db, $proc, $args ) { ps_call( $db, $proc, 'alice', $args ); } ), "$proc is refused (routine permission denied)" );
+  assert_eq( 1370, tl_error_code( function () use ( $db ) {
+    ps_call( $db, 'project_save_core', 'alice', array( 'standalone', 1, uuid(), null, tl_json( ps_create_body( uuid() ) ) ) ); } ), 'the shared body is not callable' );
   assert_eq( $before, ps_state(), 'refused calls changed nothing' );
   assert_eq( 563, (int) ps_call( $db, 'delete_project', 'alice', array( 2 ) )[0][0]['status'], 'the allowlisted delete refuses a project in use' );
   $legacyDb = ps_connect( 'legacy' );
@@ -840,9 +769,7 @@ function test_ps_the_execute_only_account_saves_and_cannot_write_directly()
   assert_eq( 0, (int) $sets[0][0]['status'], 'the legacy account can still call the mutators' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Transaction mode and attribution
-// ---------------------------------------------------------------------------------------------
 
 function test_ps_the_standalone_entry_refuses_an_active_transaction()
 {
@@ -931,9 +858,7 @@ function test_ps_every_write_is_attributed_to_the_verified_person()
   assert_eq( null, $db->query( 'SELECT @s1_verified_actor' )->fetch_row()[0], 'the mirror is cleared on exit' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Invalid requests and the values the columns accept
-// ---------------------------------------------------------------------------------------------
 
 function test_ps_invalid_requests_are_refused_without_a_write()
 {
@@ -944,7 +869,7 @@ function test_ps_invalid_requests_are_refused_without_a_write()
   $mut = function ( $base, $fn ) { $b = $base; $fn( $b ); return $b; };
   $create = ps_create_body( uuid() );
   $edit   = ps_edit_body( $ids['P1'], array( 'notes' => 'n' ) );
-  $raw    = function ( $body, $from, $to ) { return str_replace( $from, $to, ps_json( $body ) ); };
+  $raw    = function ( $body, $from, $to ) { return str_replace( $from, $to, tl_json( $body ) ); };
   $fl     = function ( $over ) { return (object) ps_fields( $over ); };
   $bad = array(
     'unknown top-level member'  => array( null, $mut( $create, function ( &$b ) { $b['extra'] = 1; } ) ),
@@ -1033,9 +958,7 @@ function test_ps_an_edit_keeps_columns_that_are_null_in_a_legacy_row()
   assert_eq( array( null, null, 'Renamed' ), array( $p['expDesign'], $p['notes'], $p['description'] ), 'untouched NULL columns stay NULL' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Create owner: the same decision as new_project2
-// ---------------------------------------------------------------------------------------------
 
 function test_ps_create_owner_decision_equals_new_project2()
 {
@@ -1057,9 +980,7 @@ function test_ps_create_owner_decision_equals_new_project2()
   assert_eq( 8, $accepted, 'owner, administrator and operator with a permit' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Revision read: the value save_project expects, with the access of get_project_info
-// ---------------------------------------------------------------------------------------------
 
 function ps_revision_read( $db, $who, $id, $password = null )
 {

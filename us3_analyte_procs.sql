@@ -407,9 +407,7 @@ BEGIN
 END$$
 
 -- DELETEs a analyte, plus information in related tables.
--- The analyte row is locked first, as the solution save locks it, so a solution cannot attach
--- the analyte while this checks that no solution uses it. Outside a transaction this routine
--- owns its own; inside one it joins it and leaves the commit to the caller.
+-- Locks the analyte row first, as the solution save does; joins the caller's transaction or owns its own.
 DROP PROCEDURE IF EXISTS delete_analyte$$
 CREATE PROCEDURE delete_analyte ( p_personGUID CHAR(36),
                                   p_password   VARCHAR(80),
@@ -451,16 +449,16 @@ BEGIN
     WHERE analyteID = p_analyteID
     FOR UPDATE;
 
-    IF ( l_present = 0 ) THEN
-      SET @US3_LAST_ERRNO = @NO_ANALYTE;
-      SET @US3_LAST_ERROR = 'MySQL: the specified analyte does not exist';
-
-    ELSEIF ( count_analytes = 0 ) THEN
+    IF ( count_analytes = 0 ) THEN
     
       DELETE FROM analytePerson
       WHERE analyteID = p_analyteID;
       
       DELETE FROM spectrum
+      WHERE componentID = p_analyteID
+      AND   componentType = 'Analyte';
+
+      DELETE FROM extinctionProfile
       WHERE componentID = p_analyteID
       AND   componentType = 'Analyte';
       

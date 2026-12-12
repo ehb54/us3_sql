@@ -611,52 +611,7 @@ CREATE PROCEDURE delete_rawData ( p_personGUID   CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
-  -- Set up to delete any number of reports with this experimentID
-  DECLARE l_last_row INT DEFAULT 0;
-  DECLARE l_reportID INT;
-  DECLARE get_reports CURSOR FOR
-    SELECT reportID
-    FROM   report
-    WHERE  experimentID = p_experimentID;
-  DECLARE CONTINUE HANDLER FOR NOT FOUND SET l_last_row = 1;
-
-  CALL config();
-  SET @US3_LAST_ERRNO = @OK;
-  SET @US3_LAST_ERROR = '';
-
-  IF ( verify_experiment_delete_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
-    CALL us3_experiment_delete_audit( p_personGUID, p_experimentID, 'delete_rawData' );
-
-    -- Delete all associated reports. The experiment permission covers them,
-    -- and only this procedure's status is returned.
-    CALL delete_report_rows( NULL, p_experimentID );
-
-    -- Make sure records match if they have related tables or not
-    -- Have to do it in a couple of stages because of the constraints
-    DELETE      noise
-    FROM        rawData
-    LEFT JOIN   editedData  ON ( editedData.rawDataID = rawData.rawDataID )
-    LEFT JOIN   model       ON ( model.editedDataID   = editedData.editedDataID )
-    LEFT JOIN   noise       ON ( noise.modelID        = model.modelID )
-    WHERE       rawData.experimentID = p_experimentID;
-
-    DELETE      model, modelPerson
-    FROM        rawData
-    LEFT JOIN   editedData  ON ( editedData.rawDataID = rawData.rawDataID )
-    LEFT JOIN   model       ON ( model.editedDataID   = editedData.editedDataID )
-    LEFT JOIN   modelPerson ON ( modelPerson.modelID  = model.modelID )
-    WHERE       rawData.experimentID = p_experimentID;
-
-    DELETE      editedData
-    FROM        rawData
-    LEFT JOIN   editedData  ON ( editedData.rawDataID = rawData.rawDataID )
-    WHERE       rawData.experimentID = p_experimentID;
-
-    DELETE FROM rawData
-    WHERE       experimentID = p_experimentID;
-
-  END IF;
-
+  CALL expdel_core( p_personGUID, p_password, 'rawset', p_experimentID, 0, NULL, 'delete_rawData' );
   SELECT @US3_LAST_ERRNO AS status;
 
 END$$
@@ -1434,31 +1389,7 @@ CREATE PROCEDURE delete_editedData ( p_personGUID   CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
-  CALL config();
-  SET @US3_LAST_ERRNO = @OK;
-  SET @US3_LAST_ERROR = '';
-
-  IF ( verify_editData_delete_permission( p_personGUID, p_password, p_editedDataID ) = @OK ) THEN
-
-    -- Make sure records match if they have related tables or not
-    DELETE      reportDocument, documentLink
-    FROM        reportDocument
-    LEFT JOIN   documentLink ON ( documentLink.reportDocumentID = reportDocument.reportDocumentID )
-    WHERE       reportDocument.editedDataID = p_editedDataID;
-
-    DELETE      model, noise, modelPerson, pcsa_modelrecs
-    FROM        editedData
-    LEFT JOIN   model       ON ( model.editedDataID   = editedData.editedDataID )
-    LEFT JOIN   noise       ON ( noise.modelID        = model.modelID )
-    LEFT JOIN   modelPerson ON ( modelPerson.modelID  = model.modelID )
-    LEFT JOIN   pcsa_modelrecs ON ( pcsa_modelrecs.editedDataID = editedData.editedDataID )
-    WHERE       editedData.editedDataID = p_editedDataID;
-
-    DELETE      FROM editedData
-    WHERE       editedData.editedDataID = p_editedDataID;
-
-  END IF;
-
+  CALL expdel_core( p_personGUID, p_password, 'edit', p_editedDataID, 0, NULL, 'delete_editedData' );
   SELECT @US3_LAST_ERRNO AS status;
 
 END$$

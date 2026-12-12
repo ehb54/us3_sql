@@ -39,9 +39,14 @@ function changed_routines()
     'velmwl_row_for_update', 'update_autoflowAnalysisVelMwl_channel_decision_in_txn',
     'update_autoflowAnalysisVelMwl_channel_filename_in_txn', 'update_autoflowAnalysisVelMwl_channel_2dsaModel_in_txn',
     'update_autoflowAnalysisVelMwl_channel_prepDone_in_txn', 'reset_autoflowAnalysisVelMwl_channel_incomplete_in_txn',
+    // Atomic GMP run creation and failed-run reset
+    'save_gmp_run', 'reset_gmp_run', 'gmp_run_capabilities',
     // Atomic solution save and the constituent deletes that share its locks
     'solution_save_core', 'save_solution', 'save_solution_in_import', 'solution_save_capabilities',
     'delete_buffer', 'delete_analyte', 'get_solution_revision',
+    // Atomic deletes and the legacy solution delete, which now runs in one transaction
+    'delete_atomic_core', 'delete_solution_atomic', 'delete_buffer_atomic', 'delete_analyte_atomic', 'delete_atomic_capabilities',
+    'delete_solution', 'lock_solution_constituents',
     // Atomic buffer save
     'buffer_save_core', 'save_buffer', 'save_buffer_in_import', 'buffer_save_capabilities', 'get_buffer_revision',
     // Atomic analyte save
@@ -55,6 +60,10 @@ function changed_routines()
     // Atomic investigator save
     'investigator_save_core', 'save_investigator', 'save_investigator_in_import', 'get_investigator',
     'investigator_save_capabilities', 'verify_person_edit_permission', 'new_person',
+    // Replace of a run's data inside the importer's transaction
+    'replace_run_data_in_import', 'import_run_capabilities', 'get_run_revision',
+    // Time zone support check that does not read mysql.time_zone_name
+    'timestamp2UTC',
     // Schema fixes
     'release_run_reservations', 'new_experiment', 'update_experiment', 'delete_experiment', 'clear_data_for_experiment',
     'new_aprofile', 'create_buffer_component', 'update_autoflow_report_at_import_for_run', 'get_report_info_by_id_for_run',
@@ -68,7 +77,8 @@ function changed_routines()
     'autoflow_abde_analysis_status_revert', 'autoflow_velmwl_analysis_status_revert', 'new_gmp_review_history_record',
     'upload_referenceScanData', 'upload_gmpReportData', 'upload_gmpReportData_html', 'upload_gmpReportEsignData',
     'new_timestate', 'update_editedData', 'delete_eprofile', 'new_solutionBuffer', 'set_autoflow_auto_increment',
-    'delete_report_rows', 'delete_report', 'delete_rawData', 'update_instrument_select_by_id',
+    'delete_report_rows', 'delete_report', 'delete_rawData', 'delete_editedData', 'expdel_core', 'delete_rawData_record',
+    'delete_editedData_checked', 'data_delete_capabilities', 'update_instrument_select_by_id',
     'verify_owner_permission', 'new_report', 'new_project2', 'new_protocol',
     'new_gmp_review_record', 'update_gmp_review_record_by_admin', 'update_gmp_review_record_by_esigner',
     'update_person', 'new_person', 'us3_people_authorize', 'us3_session_expiry', 'us3_people_audit', 'account_update', 'account_create', 'account_delete', 'account_register', 'account_activate', 'account_session_open', 'account_session_open_pam', 'account_session_close', 'account_set_password', 'account_reset_password', 'us3_session_actor',
@@ -79,6 +89,10 @@ function changed_routines()
     'add_rotor', 'add_rotor_calibration', 'replace_rotor_calibration', 'delete_rotor_calibration', 'delete_rotor', 'add_lab',
     'add_instrument', 'add_instrument_new', 'update_instrument', 'update_instrument_new', 'update_instrument_set_selected',
     'update_instrument_set_unselected', 'delete_instrument', 'decode_instrument_passw', 'add_radialcal', 'new_referenceScanRecord',
+    // GMP e-signature authority and atomic operations
+    'delete_gmp_review_record_by_id', 'gmp_esign_head_id', 'gmp_esign_has_signed', 'gmp_esign_is_run_manager',
+    'gmp_esign_may_archive', 'gmp_review_capabilities', 'get_gmp_review_revision', 'sign_gmp_review_record',
+    'archive_gmp_review_record',
     // Permission checks that take the caller from p_personGUID, which this branch builds on
     'delete_person', 'verify_analyte_permission', 'verify_buffer_permission', 'verify_experiment_permission',
     'verify_model_permission', 'verify_mrecs_permission', 'verify_noise_permission', 'verify_project_permission',

@@ -1099,68 +1099,13 @@ CREATE PROCEDURE clear_data_for_experiment ( p_personGUID   CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
-  DECLARE l_reportID  INT;
-
-  CALL config();
-  SET @US3_LAST_ERRNO = @OK;
-  SET @US3_LAST_ERROR = '';
-
-  SET l_reportID = 0;
-  
-  IF ( verify_experiment_delete_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
-    CALL us3_experiment_delete_audit( p_personGUID, p_experimentID, 'clear_data_for_experiment' );
-
-
-    -- Make sure records match if they have related tables or not
-    -- Have to do it in a couple of stages because of the constraints
-    DELETE      noise
-    FROM        rawData
-    LEFT JOIN   editedData  ON ( editedData.rawDataID = rawData.rawDataID )
-    LEFT JOIN   model       ON ( model.editedDataID   = editedData.editedDataID )
-    LEFT JOIN   noise       ON ( noise.modelID        = model.modelID )
-    WHERE       rawData.experimentID = p_experimentID;
-
-    DELETE      model, modelPerson
-    FROM        rawData
-    LEFT JOIN   editedData  ON ( editedData.rawDataID = rawData.rawDataID )
-    LEFT JOIN   model       ON ( model.editedDataID   = editedData.editedDataID )
-    LEFT JOIN   modelPerson ON ( modelPerson.modelID  = model.modelID )
-    WHERE       rawData.experimentID = p_experimentID;
-
-    -- Delete any associated reports
-    CALL delete_report_rows( NULL, p_experimentID );
-
-    DELETE      editedData
-    FROM        rawData
-    LEFT JOIN   editedData  ON ( editedData.rawDataID = rawData.rawDataID )
-    WHERE       rawData.experimentID = p_experimentID;
-
-    DELETE FROM rawData
-    WHERE       experimentID = p_experimentID;
-
-    CALL release_run_reservations( p_experimentID,
-                                   ( SELECT runID FROM experiment WHERE experimentID = p_experimentID ) );
-
-    DELETE FROM experimentPerson
-    WHERE experimentID = p_experimentID;
-
-    DELETE FROM speedstep
-    WHERE experimentID = p_experimentID;
-
-    DELETE FROM timestate
-    WHERE experimentID = p_experimentID;
-
-    DELETE FROM experiment
-    WHERE experimentID = p_experimentID;   
-
-  END IF;
-
+  CALL expdel_core( p_personGUID, p_password, 'experiment', p_experimentID, 0, NULL, 'clear_data_for_experiment' );
   SELECT @US3_LAST_ERRNO AS status;
 
 END$$
 
 
--- DELETEs an experiment, plus information in related tables
+-- DELETEs an experiment, plus information in related tables, in one transaction
 DROP PROCEDURE IF EXISTS delete_experiment$$
 CREATE PROCEDURE delete_experiment ( p_personGUID   CHAR(36),
                                      p_password     VARCHAR(80),
@@ -1168,84 +1113,7 @@ CREATE PROCEDURE delete_experiment ( p_personGUID   CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
-  DECLARE no_more_requestIDs TINYINT DEFAULT 0;
-  DECLARE l_requestID INT;
-  DECLARE l_reportID  INT;
-
-  -- Cursor for iterating through HPC requestID's
-  DECLARE request_csr CURSOR FOR
-    SELECT HPCAnalysisRequestID FROM HPCAnalysisRequest
-    WHERE  experimentID = p_experimentID;
-
-  DECLARE CONTINUE HANDLER FOR NOT FOUND 
-    SET no_more_requestIDs = 1;
-
-  CALL config();
-  SET @US3_LAST_ERRNO = @OK;
-  SET @US3_LAST_ERROR = '';
-  SET no_more_requestIDs = 0;
-
-  IF ( verify_experiment_delete_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
-    CALL us3_experiment_delete_audit( p_personGUID, p_experimentID, 'delete_experiment' );
-
-
-    -- Make sure records match if they have related tables or not
-    -- Have to do it in a couple of stages because of the constraints
-    DELETE      noise
-    FROM        rawData
-    LEFT JOIN   editedData  ON ( editedData.rawDataID = rawData.rawDataID )
-    LEFT JOIN   model       ON ( model.editedDataID   = editedData.editedDataID )
-    LEFT JOIN   noise       ON ( noise.modelID        = model.modelID )
-    WHERE       rawData.experimentID = p_experimentID;
-
-    DELETE      model, modelPerson
-    FROM        rawData
-    LEFT JOIN   editedData  ON ( editedData.rawDataID = rawData.rawDataID )
-    LEFT JOIN   model       ON ( model.editedDataID   = editedData.editedDataID )
-    LEFT JOIN   modelPerson ON ( modelPerson.modelID  = model.modelID )
-    WHERE       rawData.experimentID = p_experimentID;
-
-    -- Delete all the HPC info
-    --  Commented out for now, to retain for data mining, etc.
-    -- OPEN request_csr;
-    -- request_loop:REPEAT
-    --   FETCH request_csr INTO l_requestID;
-    --   IF ( no_more_requestIDs = 0 ) THEN
-    --     CALL delete_HPCRequest( p_personGUID, p_password, l_requestID );
-    --   END IF;
-    -- UNTIL no_more_requestIDs
-    -- END REPEAT request_loop;
-    -- CLOSE request_csr;
-    -- SET no_more_requestIDs = 0;
-
-    -- Delete any associated reports
-    CALL delete_report_rows( NULL, p_experimentID );
-
-    DELETE      editedData
-    FROM        rawData
-    LEFT JOIN   editedData  ON ( editedData.rawDataID = rawData.rawDataID )
-    WHERE       rawData.experimentID = p_experimentID;
-
-    DELETE FROM rawData
-    WHERE       experimentID = p_experimentID;
-
-    CALL release_run_reservations( p_experimentID,
-                                   ( SELECT runID FROM experiment WHERE experimentID = p_experimentID ) );
-
-    DELETE FROM experimentPerson
-    WHERE experimentID = p_experimentID;
-
-    DELETE FROM speedstep
-    WHERE experimentID = p_experimentID;
-
-    DELETE FROM timestate
-    WHERE experimentID = p_experimentID;
-
-    DELETE FROM experiment
-    WHERE experimentID = p_experimentID;
-
-  END IF;
-
+  CALL expdel_core( p_personGUID, p_password, 'experiment', p_experimentID, 0, NULL, 'delete_experiment' );
   SELECT @US3_LAST_ERRNO AS status;
 
 END$$

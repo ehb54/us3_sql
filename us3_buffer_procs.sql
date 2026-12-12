@@ -420,9 +420,7 @@ BEGIN
 END$$
 
 -- DELETEs a buffer, plus information in related tables.
--- The buffer row is locked first, as the solution save locks it, so a solution cannot attach
--- the buffer while this checks that no solution uses it. Outside a transaction this routine
--- owns its own; inside one it joins it and leaves the commit to the caller.
+-- Locks the buffer row first, as the solution save does; joins the caller's transaction or owns its own.
 DROP PROCEDURE IF EXISTS delete_buffer$$
 CREATE PROCEDURE delete_buffer ( p_personGUID CHAR(36),
                                  p_password   VARCHAR(80),
@@ -464,11 +462,7 @@ BEGIN
     WHERE bufferID = p_bufferID
     FOR UPDATE;
 
-    IF ( l_present = 0 ) THEN
-      SET @US3_LAST_ERRNO = @NO_BUFFER;
-      SET @US3_LAST_ERROR = 'MySQL: the specified buffer does not exist';
-
-    ELSEIF ( count_buffers = 0 ) THEN
+    IF ( count_buffers = 0 ) THEN
 
       DELETE FROM bufferLink
       WHERE bufferID = p_bufferID;
@@ -477,6 +471,10 @@ BEGIN
       WHERE bufferID = p_bufferID;
 
       DELETE FROM extinctionProfile 
+      WHERE componentID = p_bufferID
+      AND   componentType = 'Buffer';
+
+      DELETE FROM spectrum
       WHERE componentID = p_bufferID
       AND   componentType = 'Buffer';
 

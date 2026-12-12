@@ -1,7 +1,6 @@
 <?php
-// S1a cases added after the first pass: another instance with the same IDs, the retention boundary,
-// the solution delete proxy, ambiguous GUIDs and a missing constituent inside an import.
-// Run with: php tests/run.php s1_ (helpers come from solution_save_test.php)
+// More solution save cases: another instance with the same IDs, the retention boundary, ambiguous GUIDs and an import with a missing constituent.
+// Run: php tests/run.php s1_ (helpers come from solution_save_test.php)
 
 function s1_other_name()
 {
@@ -50,13 +49,11 @@ function s1_boot_other()
 function s1_other_save( $db, $guid, $pw, $key, $revision, $body )
 {
   $sets = multi( $db, 'CALL save_solution(' . implode( ', ', array_map( function ( $v ) use ( $db ) { return s1_literal( $db, $v ); },
-                 array( $guid, $pw, 1, $key, $revision, s1_json( $body ) ) ) ) . ')' );
+                 array( $guid, $pw, 1, $key, $revision, tl_json( $body ) ) ) ) . ')' );
   return $sets[0][0];
 }
 
-// ---------------------------------------------------------------------------------------------
-// T17: the same IDs in another instance confer nothing
-// ---------------------------------------------------------------------------------------------
+// The same IDs in another instance confer nothing
 
 function test_s1_t17_ids_and_credentials_from_another_instance_are_refused()
 {
@@ -83,7 +80,7 @@ function test_s1_t17_ids_and_credentials_from_another_instance_are_refused()
   assert_eq( 'NOT_FOUND', s1_save( $a, 'alice', uuid(), $revA, s1_body( 'edit', $gb, 2, array( 'notes' => 'x' ), array() ) )['outcome'], 'its solution GUID' );
   // Its person and password do not sign in here
   $p = multi( $a, 'CALL save_solution(' . implode( ', ', array_map( function ( $v ) use ( $a ) { return s1_literal( $a, $v ); },
-              array( $six, 'six-pw', 1, uuid(), null, s1_json( s1_create_body( uuid(), array( 'owner_id' => 6 ) ) ) ) ) ) . ')' );
+              array( $six, 'six-pw', 1, uuid(), null, tl_json( s1_create_body( uuid(), array( 'owner_id' => 6 ) ) ) ) ) ) . ')' );
   assert_eq( 'NOT_PERMITTED', $p[0][0]['outcome'], 'its person' );
   // A person ID that exists only there cannot own a solution here
   $o = s1_save( $a, 'alice', uuid(), null, s1_create_body( uuid(), array( 'owner_id' => 6 ) ) );
@@ -100,9 +97,7 @@ function test_s1_t17_ids_and_credentials_from_another_instance_are_refused()
   assert_eq( 1, (int) q1( $readerB, 'SELECT COUNT(*) FROM operationRecord' ), 'the other instance still holds only its own record' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Retention boundary of operationRecord: no age limit in SQL; a purged record never duplicates
-// ---------------------------------------------------------------------------------------------
 
 function test_s1_retention_an_old_record_still_replays_and_a_purged_one_cannot_duplicate()
 {
@@ -136,9 +131,7 @@ function test_s1_retention_an_old_record_still_replays_and_a_purged_one_cannot_d
   assert_eq( 3, s1_count( 'SELECT COUNT(*) FROM solution' ), 'one new solution only' );
 }
 
-// ---------------------------------------------------------------------------------------------
-// T19: solution delete. S1a has no delete entry; the legacy procedure is checked as a proxy
-// ---------------------------------------------------------------------------------------------
+// Solution delete: there is no atomic entry here, so the legacy procedure is checked.
 
 function test_s1_t19_legacy_solution_delete_removes_links_and_keeps_constituents()
 {
@@ -153,9 +146,7 @@ function test_s1_t19_legacy_solution_delete_removes_links_and_keeps_constituents
     assert_eq( $before[ $t ], $after[ $t ], "$t intact" );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Ambiguous GUIDs and a missing constituent inside an import
-// ---------------------------------------------------------------------------------------------
 
 function test_s1_guid_case_does_not_make_a_second_identity()
 {

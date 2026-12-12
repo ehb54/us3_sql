@@ -1,38 +1,10 @@
---
--- us3_solution_save_procs.sql
---
--- Atomic solution save, contract version 1.
---   save_solution              standalone entry: owns the transaction
---   save_solution_in_import    entry for a caller that already holds a transaction
---   solution_save_capabilities supported operation and version pairs
---   solution_save_core         shared body; not for application grants
--- Run as us3admin, after us3_solution_procs.sql
---
+-- us3_solution_save_procs.sql: atomic solution save and its capabilities entry.
+-- Run as us3admin after us3_solution_procs.sql. Outcome names are listed in us3_procedures.sql.
 
 DELIMITER $$
 
--- Shared body of both save entries. p_mode is 'standalone' or 'import'.
--- It verifies the caller itself, so a grant on it would still not skip authentication.
---
--- Returns one row: outcome, solution_id, solution_guid, revision. The ID, GUID and
--- revision are NULL unless the outcome is SAVED or REPLAYED. The detail of a refusal
--- is left in @US3_LAST_ERROR.
---   SAVED                  the aggregate was written (in import mode, until the caller commits)
---   REPLAYED               the same request was saved before; the original result is returned
---   TRANSACTION_ACTIVE     standalone entry called inside a transaction; nothing was done
---   TRANSACTION_REQUIRED   import entry called outside a transaction; nothing was done
---   NOT_PERMITTED          bad credentials, or no authority over the target
---   INCOMPATIBLE_CONTRACT  unsupported contract version
---   INVALID_PAYLOAD        malformed request, duplicate or overlapping references, bad values
---   NOT_FOUND              edit target does not exist
---   DUPLICATE_GUID         create with the GUID of an existing solution
---   STALE_REVISION         the solution changed since expected_revision
---   KEY_CONFLICT           request key reused with other contents or by another person
---   CONSTITUENT_NOT_FOUND  buffer or analyte does not exist (or is ambiguous)
---   CONSTITUENT_NOT_PERMITTED  the caller may not use the buffer or analyte
---   WRITE_FAILED           a database error; the changes of this save were rolled back
---   TRANSACTION_LOST       import mode only: the database ended the caller's whole transaction
---                          (a deadlock), so the importer must restart the entire import
+-- Shared body of both save entries (p_mode is 'standalone' or 'import'); it verifies the caller itself.
+-- Returns outcome, solution_id, solution_guid, revision; also CONSTITUENT_NOT_FOUND and CONSTITUENT_NOT_PERMITTED.
 DROP PROCEDURE IF EXISTS solution_save_core$$
 CREATE PROCEDURE solution_save_core( p_mode             VARCHAR(10),
                                      p_personGUID       CHAR(36),
@@ -102,10 +74,7 @@ main: BEGIN
   DECLARE l_up_count     INT DEFAULT 0;
   DECLARE l_rm_count     INT DEFAULT 0;
 
-  -- Any database error: restore the session, then undo this call's writes and report it.
-  -- A caller's own transaction is rolled back only as far as this call's savepoint. If InnoDB
-  -- already ended the whole transaction (a deadlock), the savepoint is gone: the outcome is
-  -- TRANSACTION_LOST and the importer must restart the entire import.
+  -- On a database error, undo this call's writes to its savepoint; after a deadlock the transaction is gone (TRANSACTION_LOST).
   DECLARE EXIT HANDLER FOR SQLEXCEPTION
   BEGIN
     DECLARE l_lost  TINYINT DEFAULT 0;
@@ -118,15 +87,13 @@ main: BEGIN
     SET @s1_stage = NULL;
     DROP TEMPORARY TABLE IF EXISTS s1_up;
     DROP TEMPORARY TABLE IF EXISTS s1_rm;
-    IF l_sp = 1 THEN
-      IF l_errno = 1213 THEN
-        SET l_lost = 1;
-      ELSE
-        BEGIN
-          DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SET l_lost = 1;
-          ROLLBACK TO SAVEPOINT s1_solution_save;
-        END;
-      END IF;
+    IF l_errno = 1213 THEN
+      SET l_lost = 1;
+    ELSEIF l_sp = 1 THEN
+      BEGIN
+        DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SET l_lost = 1;
+        ROLLBACK TO SAVEPOINT s1_solution_save;
+      END;
     ELSEIF l_own = 1 THEN
       ROLLBACK;
     END IF;
@@ -187,7 +154,7 @@ main: BEGIN
       LEAVE body;
     END IF;
 
-    -- ---- Validate the request, without reading any state ----
+    -- Validate the request, without reading any state
     SET @s1_stage = 'validate';
     SET l_outcome = 'INVALID_PAYLOAD';
 
@@ -497,19 +464,18 @@ main: BEGIN
       SET l_last_g = l_g;
     END LOOP fold_rm;
 
-    -- ---- Resolve references (re-checked under lock below) ----
-    -- A refusal here is held back until the request key is claimed: a retry of a request that
-    -- already committed must return its original result even if the state has moved on since.
+    -- Resolve references (re-checked under lock below)
+    -- A refusal here waits until the request key is claimed, so a retry of a committed request returns its first result.
     SET @s1_stage = 'resolve';
     resolve: BEGIN
       IF ( l_buffer_guid IS NOT NULL ) THEN
-        SELECT COUNT(*) INTO l_count FROM buffer WHERE bufferGUID = l_buffer_guid;
+        -- One statement: a buffer deleted between a count and a second read would leave l_buffer_id NULL
+        SELECT COUNT(*), MIN( bufferID ) INTO l_count, l_buffer_id FROM buffer WHERE bufferGUID = l_buffer_guid;
         IF ( l_count <> 1 ) THEN
           SET l_pending = 'CONSTITUENT_NOT_FOUND';
           SET l_pending_msg = 'the buffer does not exist';
           LEAVE resolve;
         END IF;
-        SELECT bufferID INTO l_buffer_id FROM buffer WHERE bufferGUID = l_buffer_guid;
       END IF;
 
       UPDATE s1_up u SET u.analyte_id = ( SELECT MIN( a.analyteID ) FROM analyte a WHERE a.analyteGUID = u.guid );
@@ -537,7 +503,7 @@ main: BEGIN
       END IF;
     END resolve;
 
-    -- ---- The unit of work ----
+    -- The unit of work
     SET @s1_stage = 'begin';
     IF ( p_mode = 'standalone' ) THEN
       START TRANSACTION;
@@ -646,7 +612,7 @@ main: BEGIN
       END IF;
     END IF;
 
-    -- ---- Authority, after the locks ----
+    -- Authority, after the locks
     SET @s1_stage = 'authority';
     IF ( l_create = 1 ) THEN
       SELECT COUNT(*) INTO l_count FROM people WHERE personID = l_owner;
@@ -709,7 +675,7 @@ main: BEGIN
       END IF;
     END IF;
 
-    -- ---- Writes ----
+    -- Writes
     IF ( l_create = 1 ) THEN
       SET @s1_stage = 'create_root';
       INSERT INTO solution SET
@@ -786,7 +752,7 @@ main: BEGIN
     SET l_outcome = 'SAVED';
   END body;
 
-  -- ---- Finish: commit what this call owns, or undo it ----
+  -- Finish: commit what this call owns, or undo it
   SET @s1_stage = 'finish';
   IF ( l_outcome = 'SAVED' ) THEN
     IF ( l_own = 1 ) THEN
@@ -878,7 +844,7 @@ BEGIN
   END IF;
 END$$
 
--- The stored revision of one solution, for the caller to pass as expected_revision. Same access as get_solution.
+-- The stored revision and owner of one solution, for the caller to pass as expected_revision. Same access as get_solution.
 DROP PROCEDURE IF EXISTS get_solution_revision$$
 CREATE PROCEDURE get_solution_revision( p_person_guid CHAR(36),
                                      p_credential  VARCHAR(80),
@@ -902,13 +868,15 @@ BEGIN
   SET @US3_COORDINATED = l_prev_coord;
 
   IF ( l_status <> @OK ) THEN
-    SELECT 'NOT_PERMITTED' AS outcome, NULL AS revision;
+    SELECT 'NOT_PERMITTED' AS outcome, NULL AS revision, NULL AS ownerID;
   ELSEIF ( ( SELECT COUNT(*) FROM solution WHERE solutionID = p_solution_id ) = 0 ) THEN
-    SELECT 'NOT_FOUND' AS outcome, NULL AS revision;
+    SELECT 'NOT_FOUND' AS outcome, NULL AS revision, NULL AS ownerID;
   ELSEIF ( l_allowed = 0 ) THEN
-    SELECT 'NOT_PERMITTED' AS outcome, NULL AS revision;
+    SELECT 'NOT_PERMITTED' AS outcome, NULL AS revision, NULL AS ownerID;
   ELSE
-    SELECT 'OK' AS outcome, rowVersion AS revision FROM solution WHERE solutionID = p_solution_id;
+    SELECT 'OK' AS outcome, rowVersion AS revision,
+           ( SELECT MIN( personID ) FROM solutionPerson WHERE solutionID = p_solution_id ) AS ownerID
+      FROM solution WHERE solutionID = p_solution_id;
   END IF;
 END$$
 

@@ -1,8 +1,5 @@
--- Test-only hooks for the analyte save tests. Load into a disposable test database only.
---   an_obs   one row per row-level write on the analyte tables and operationRecord; MyISAM, so the
---            rows survive a rollback. actor is the person the save procedure verified.
---   an_fail  arms a failure or a pause on the Nth write to a table.
--- Cascaded deletes do not fire triggers, so cascades are checked by comparing state, not by this log.
+-- Test-only hooks for the analyte save tests; load into a disposable database only.
+-- an_obs logs each row-level write (MyISAM, so it survives a rollback); an_fail arms a failure or pause on the Nth write to a table.
 
 DROP TABLE IF EXISTS an_obs;
 CREATE TABLE an_obs (

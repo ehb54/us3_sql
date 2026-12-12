@@ -1,12 +1,7 @@
 <?php
-// Atomic buffer save (save_buffer, save_buffer_in_import, buffer_save_capabilities).
-// Run with: php tests/run.php bs_
-//
-// The cases follow the S1 test plan structure for buffers. The tests use their own database, loaded from this
-// checkout plus tests/fixtures/buffer_hooks.sql (observation and failure injection, test only), and four
-// logins: the application account (EXECUTE on the buffer allowlist only), an independent reader (SELECT
-// only), a fixture account and the shipped desktop principal. Every assertion on durable state reads through
-// the reader. Account and database names are unique to this file.
+require_once __DIR__ . '/save_lib.php';
+// Atomic buffer save. Run: php tests/run.php bs_
+// Uses its own database (tests/fixtures/buffer_hooks.sql); assertions on stored state read through a SELECT-only login.
 
 function bs_name()
 {
@@ -29,15 +24,7 @@ function bs_allowlist()
 
 function bs_connect( $who = 'app', $name = null )
 {
-  if ( $who === 'root' )
-    $db = new mysqli( cfg( 'host' ), 'root', cfg( 'rootpw' ), $name ?: bs_name(), cfg( 'port' ) );
-  else
-  {
-    list( $u, $p ) = bs_logins()[ $who ];
-    $db = new mysqli( cfg( 'host' ), $u, $p, $name ?: bs_name(), cfg( 'port' ) );
-  }
-  $db->set_charset( 'utf8mb4' );
-  return $db;
+  return tl_connect( 'bs', $who, $name );
 }
 
 // People: GUID, password, personID, level
@@ -53,11 +40,7 @@ function bs_people()
 
 function bs_insert_people( $root )
 {
-  foreach ( bs_people() as $who => $p )
-    $root->query( "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated,
-                                        userlevel, gmpReviewerRole, userNamePAM )
-                   VALUES ( {$p[2]}, '{$p[0]}', '$who', 'Test', '$who@example.org', MD5( '{$p[1]}' ), 1,
-                            {$p[3]}, 'NONE', '$who' )" );
+  tl_insert_people( 'bs', $root );
 }
 
 function bs_boot()
@@ -133,30 +116,23 @@ function bs_seed()
   $f->close();
 }
 
-function bs_json( $payload )
-{
-  return json_encode( $payload, JSON_UNESCAPED_SLASHES );
-}
-
 // CALL a procedure as a person, returning every result set
 function bs_call( $db, $proc, $who, $args = array() )
 {
-  $p   = bs_people()[ $who ];
-  $all = array_merge( array( $p[0], $p[1] ), $args );
-  return multi( $db, "CALL $proc(" . implode( ', ', array_map( function ( $v ) use ( $db ) { return sql_literal( $db, $v ); }, $all ) ) . ')' );
+  return tl_call( 'bs', $db, $proc, $who, $args );
 }
 
 function bs_save_sql( $db, $who, $key, $revision, $body, $entry = 'save_buffer' )
 {
   $p = bs_people()[ $who ];
   return "CALL $entry(" . implode( ', ', array_map( function ( $v ) use ( $db ) { return sql_literal( $db, $v ); },
-                                                   array( $p[0], $p[1], 1, $key, $revision, is_array( $body ) ? bs_json( $body ) : $body ) ) ) . ')';
+                                                   array( $p[0], $p[1], 1, $key, $revision, is_array( $body ) ? tl_json( $body ) : $body ) ) ) . ')';
 }
 
 // save_buffer (or the import entry) and return its one result row
 function bs_save( $db, $who, $key, $revision, $payload, $version = 1, $entry = 'save_buffer' )
 {
-  $sets = bs_call( $db, $entry, $who, array( $version, $key, $revision, is_array( $payload ) ? bs_json( $payload ) : $payload ) );
+  $sets = bs_call( $db, $entry, $who, array( $version, $key, $revision, is_array( $payload ) ? tl_json( $payload ) : $payload ) );
   assert_eq( 1, count( $sets ), "$entry returns one result set" );
   assert_eq( 1, count( $sets[0] ), "$entry returns one row" );
   return $sets[0][0];
@@ -232,10 +208,7 @@ function bs_buffer( $guid )
 
 function bs_count( $sql )
 {
-  $reader = bs_connect( 'reader' );
-  $n      = q1( $reader, $sql );
-  $reader->close();
-  return (int) $n;
+  return tl_count( 'bs', $sql );
 }
 
 function bs_rev( $id )
@@ -258,70 +231,26 @@ function assert_f32( $text, $actual, $msg = '' )
 
 function bs_obs( $where = '1' )
 {
-  $reader = bs_connect( 'reader' );
-  $rows   = q( $reader, "SELECT * FROM bs_obs WHERE $where ORDER BY seq" );
-  $reader->close();
-  return $rows;
+  return tl_obs( 'bs', $where );
 }
 
 function bs_clear_obs()
 {
-  $f = bs_connect( 'fixture' );
-  $f->query( 'DELETE FROM bs_obs' );
-  $f->close();
+  tl_clear_obs( 'bs' );
 }
 
 function bs_arm( $tbl, $n, $action = 'signal', $sleep = 0 )
 {
-  $f = bs_connect( 'fixture' );
-  $f->query( "INSERT INTO bs_fail ( tbl, n, action, sleep_s ) VALUES ( '$tbl', $n, '$action', $sleep )" );
-  $f->close();
+  tl_arm( 'bs', $tbl, $n, $action, $sleep );
 }
 
 function bs_disarm()
 {
-  $f = bs_connect( 'fixture' );
-  $f->query( 'DELETE FROM bs_fail' );
-  $f->close();
+  tl_disarm( 'bs' );
 }
 
-function bs_async( $db, $sql )
-{
-  $db->query( $sql, MYSQLI_ASYNC );
-}
-
-function bs_reap( $db )
-{
-  $r    = $db->reap_async_query();
-  $rows = $r instanceof mysqli_result ? $r->fetch_all( MYSQLI_ASSOC ) : array();
-  if ( $r instanceof mysqli_result )
-    $r->free();
-  while ( $db->more_results() && $db->next_result() )
-  {
-    $x = $db->store_result();
-    if ( $x instanceof mysqli_result )
-      $x->free();
-  }
-  return $rows;
-}
-
-function bs_error_code( callable $fn )
-{
-  try
-  {
-    $fn();
-  }
-  catch ( mysqli_sql_exception $e )
-  {
-    return $e->getCode();
-  }
-  return 0;
-}
-
-// ---------------------------------------------------------------------------------------------
 // Characterization of the current write path: new_buffer, add_buffer_component, update_buffer,
 // delete_buffer_components and the extinction profile procedures, called as the desktop does
-// ---------------------------------------------------------------------------------------------
 
 function bs_legacy( $db, $proc, $args )
 {
@@ -376,9 +305,7 @@ function test_bs_t1_legacy_create_and_edit_are_the_oracle()
   assert_eq( array_column( $created['links'], 'conc_e' ), array_column( $mine['links'], 'conc_e' ), 'stored FLOATs equal the legacy path' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Create, edit, clear, remove child, reopen
-// ---------------------------------------------------------------------------------------------
 
 function test_bs_create_with_existing_components()
 {
@@ -537,9 +464,7 @@ function test_bs_manual_and_legacy_marker()
   assert_eq( $before, bs_state(), 'state unchanged' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Failure at every write boundary leaves the previous aggregate
-// ---------------------------------------------------------------------------------------------
 
 function test_bs_failure_after_the_root_and_after_each_child_write()
 {
@@ -579,7 +504,7 @@ function test_bs_an_observer_sees_only_complete_states_during_the_save()
   $guid   = uuid();
   $before = bs_state();
   bs_arm( 'bufferLink', 1, 'sleep', 3 );
-  bs_async( $db, bs_save_sql( $db, 'alice', uuid(), null, bs_create_body( $guid ) ) );
+  tl_async( $db, bs_save_sql( $db, 'alice', uuid(), null, bs_create_body( $guid ) ) );
   // The observation table is MyISAM and locked by the open statement, so wait on the sleeping session instead
   $deadline = microtime( true ) + 10;
   $asleep   = 0;
@@ -592,14 +517,12 @@ function test_bs_an_observer_sees_only_complete_states_during_the_save()
   }
   assert_true( $asleep >= 1, 'the save is asleep inside its first link write' );
   assert_eq( $before, bs_state( $obs ), 'during the open transaction the observer sees the previous state only' );
-  assert_eq( 'SAVED', bs_reap( $db )[0]['outcome'], 'save finishes' );
+  assert_eq( 'SAVED', tl_reap( $db )[0]['outcome'], 'save finishes' );
   bs_disarm();
   assert_eq( 2, count( bs_buffer( $guid )['links'] ), 'the committed state is complete' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Retry, conflict, races
-// ---------------------------------------------------------------------------------------------
 
 function test_bs_retry_with_the_same_key_commits_once()
 {
@@ -653,21 +576,10 @@ function test_bs_same_key_with_changed_contents_conflicts()
   assert_true( $mid !== $after, 'the edit changed state' );
 }
 
-// The MyISAM observation tables take table locks for a whole statement, so a statement that waits on a
-// row lock while it fires a trigger would hold them against the other session. The claim INSERT is such a
-// statement, so the races run without the operationRecord insert trigger.
+// The claim INSERT would hold the MyISAM observation tables' locks against the other session, so the races run without its trigger.
 function bs_without_claim_trigger( callable $fn )
 {
-  $root = bs_connect( 'root' );
-  $root->query( 'DROP TRIGGER IF EXISTS bs_ai_operationRecord' );
-  try
-  {
-    $fn();
-  }
-  finally
-  {
-    $root->query( "CREATE TRIGGER bs_ai_operationRecord AFTER INSERT ON operationRecord FOR EACH ROW CALL bs_hook( 'operationRecord', 'I' )" );
-  }
+  tl_without_claim_trigger( 'bs', $fn );
 }
 
 function test_bs_concurrent_identical_requests_commit_once()
@@ -680,10 +592,10 @@ function test_bs_concurrent_identical_requests_commit_once()
       $b    = bs_connect();
       $key  = uuid();
       $sql  = bs_save_sql( $a, 'alice', $key, null, bs_create_body( uuid() ) );
-      bs_async( $a, $sql );
-      bs_async( $b, $sql );
-      $ra = bs_reap( $a )[0];
-      $rb = bs_reap( $b )[0];
+      tl_async( $a, $sql );
+      tl_async( $b, $sql );
+      $ra = tl_reap( $a )[0];
+      $rb = tl_reap( $b )[0];
       $o  = array( $ra['outcome'], $rb['outcome'] );
       sort( $o );
       assert_eq( array( 'REPLAYED', 'SAVED' ), $o, "round $round outcomes" );
@@ -706,10 +618,10 @@ function test_bs_racing_edits_from_one_revision_commit_one()
       $b   = bs_connect();
       $ea  = bs_edit_body( $g, array( 'description' => 'from A' ), array( 'upsert' => array( bs_up( 1, '7' ) ) ) );
       $eb  = bs_edit_body( $g, array( 'ph' => '6.5' ), array( 'remove' => array( 2 ) ) );
-      bs_async( $a, bs_save_sql( $a, 'alice', uuid(), $new['revision'], $ea ) );
-      bs_async( $b, bs_save_sql( $b, 'alice', uuid(), $new['revision'], $eb ) );
-      $ra = bs_reap( $a )[0];
-      $rb = bs_reap( $b )[0];
+      tl_async( $a, bs_save_sql( $a, 'alice', uuid(), $new['revision'], $ea ) );
+      tl_async( $b, bs_save_sql( $b, 'alice', uuid(), $new['revision'], $eb ) );
+      $ra = tl_reap( $a )[0];
+      $rb = tl_reap( $b )[0];
       $o  = array( $ra['outcome'], $rb['outcome'] );
       sort( $o );
       assert_eq( array( 'SAVED', 'STALE_REVISION' ), $o, "round $round exactly one commits" );
@@ -761,9 +673,9 @@ function test_bs_negative_control_without_the_buffer_lock_both_racing_edits_comm
     $rev = (int) q1( $root, 'SELECT rowVersion FROM buffer WHERE bufferID = 1' );
     $a   = bs_connect( 'root', $name );
     $b   = bs_connect( 'root', $name );
-    bs_async( $a, bs_save_sql( $a, 'alice', uuid(), $rev, bs_edit_body( $ids['B1'], array( 'description' => "A$round" ), array() ) ) );
-    bs_async( $b, bs_save_sql( $b, 'alice', uuid(), $rev, bs_edit_body( $ids['B1'], array( 'ph' => '6.5' ), array() ) ) );
-    $o = array( bs_reap( $a )[0]['outcome'], bs_reap( $b )[0]['outcome'] );
+    tl_async( $a, bs_save_sql( $a, 'alice', uuid(), $rev, bs_edit_body( $ids['B1'], array( 'description' => "A$round" ), array() ) ) );
+    tl_async( $b, bs_save_sql( $b, 'alice', uuid(), $rev, bs_edit_body( $ids['B1'], array( 'ph' => '6.5' ), array() ) ) );
+    $o = array( tl_reap( $a )[0]['outcome'], tl_reap( $b )[0]['outcome'] );
     if ( $o === array( 'SAVED', 'SAVED' ) )
       $both++;
   }
@@ -774,9 +686,7 @@ function test_bs_negative_control_without_the_buffer_lock_both_racing_edits_comm
   assert_true( $both > 0, 'without the lock both edits from one revision committed in some round (lost update)' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Authority
-// ---------------------------------------------------------------------------------------------
 
 function test_bs_authority_is_enforced_and_refusals_change_nothing()
 {
@@ -816,7 +726,7 @@ function test_bs_a_wrong_credential_and_an_unsupported_version_are_refused_befor
   $db     = bs_connect();
   $before = bs_state();
   $p      = bs_people()['alice'];
-  $sets   = multi( $db, 'CALL save_buffer( ' . sql_literal( $db, $p[0] ) . ", 'wrong', 1, '" . uuid() . "', NULL, " . sql_literal( $db, bs_json( bs_create_body( uuid() ) ) ) . ' )' );
+  $sets   = multi( $db, 'CALL save_buffer( ' . sql_literal( $db, $p[0] ) . ", 'wrong', 1, '" . uuid() . "', NULL, " . sql_literal( $db, tl_json( bs_create_body( uuid() ) ) ) . ' )' );
   assert_eq( 'NOT_PERMITTED', $sets[0][0]['outcome'], 'wrong credential' );
   // An unsupported version is refused before replay or mutation, even for a key that already committed
   $key  = uuid();
@@ -837,9 +747,7 @@ function test_bs_a_wrong_credential_and_an_unsupported_version_are_refused_befor
   assert_eq( 'NOT_PERMITTED', $bad[0][0]['outcome'], 'capabilities refuse a bad credential' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Grants
-// ---------------------------------------------------------------------------------------------
 
 function test_bs_the_execute_only_account_saves_and_cannot_write_directly()
 {
@@ -855,25 +763,23 @@ function test_bs_the_execute_only_account_saves_and_cannot_write_directly()
                    'INSERT INTO bufferLink ( bufferID, bufferComponentID, concentration ) VALUES ( 2, 1, 1 )', 'UPDATE bufferLink SET concentration = 9',
                    'DELETE FROM bufferLink', 'DELETE FROM bufferComponent', 'UPDATE bufferPerson SET private = 0',
                    'DELETE FROM extinctionProfile', 'DELETE FROM operationRecord' ) as $stmt )
-    assert_eq( 1142, bs_error_code( function () use ( $db, $stmt ) { $db->query( $stmt ); } ), "direct write refused: $stmt" );
+    assert_eq( 1142, tl_error_code( function () use ( $db, $stmt ) { $db->query( $stmt ); } ), "direct write refused: $stmt" );
   $legacy = array( 'new_buffer' => array( uuid(), 'x', 0, 7, 1, 1, 0, 1, 2 ), 'update_buffer' => array( 1, 'x', 0, 7, 1, 1, 0, 1 ),
                    'add_buffer_component' => array( 1, 3, 1 ), 'delete_buffer_components' => array( 1 ),
                    'create_buffer_component' => array( uuid(), 'x', 'mM', '', 0, '', '' ) );
   foreach ( $legacy as $proc => $args )
-    assert_eq( 1370, bs_error_code( function () use ( $db, $proc, $args ) { bs_call( $db, $proc, 'alice', $args ); } ), "$proc is refused (routine permission denied)" );
-  assert_eq( 1370, bs_error_code( function () use ( $db ) {
-    bs_call( $db, 'buffer_save_core', 'alice', array( 'standalone', 1, uuid(), null, bs_json( bs_create_body( uuid() ) ) ) ); } ), 'the shared body is not callable' );
+    assert_eq( 1370, tl_error_code( function () use ( $db, $proc, $args ) { bs_call( $db, $proc, 'alice', $args ); } ), "$proc is refused (routine permission denied)" );
+  assert_eq( 1370, tl_error_code( function () use ( $db ) {
+    bs_call( $db, 'buffer_save_core', 'alice', array( 'standalone', 1, uuid(), null, tl_json( bs_create_body( uuid() ) ) ) ); } ), 'the shared body is not callable' );
   assert_eq( $before, bs_state(), 'refused calls changed nothing' );
   // The allowlisted delete still refuses a buffer a solution uses
   assert_eq( 516, (int) bs_call( $db, 'delete_buffer', 'alice', array( 2 ) )[0][0]['status'], 'delete_buffer: BUFFER_IN_USE' );
-  // The shipped desktop principal can still call the legacy mutators (pre-cutover state)
+  // The shipped desktop principal can still call the legacy mutators
   $legacyDb = bs_connect( 'legacy' );
   assert_eq( 0, bs_legacy( $legacyDb, 'add_buffer_component', array( 1, 3, 1 ) ), 'the legacy account can still call the mutators' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // In-use rules and the lock order shared with the solution save
-// ---------------------------------------------------------------------------------------------
 
 function test_bs_a_buffer_used_by_a_solution_can_be_edited_but_not_deleted()
 {
@@ -902,20 +808,18 @@ function test_bs_a_buffer_edit_and_a_solution_save_on_the_same_buffer_do_not_dea
       $sol = array( 'intent' => 'create', 'solution_guid' => uuid(), 'owner_id' => 2,
                     'fields' => (object) array( 'description' => 'S-new', 'common_vbar20' => 0.73, 'storage_temp' => 4, 'notes' => 'n' ),
                     'constituents' => (object) array( 'buffer_guid' => $ids['B1'], 'upsert' => array( array( 'analyte_guid' => $ids['A1'], 'amount' => '0.5' ) ) ) );
-      bs_async( $a, bs_save_sql( $a, 'alice', uuid(), bs_rev( 1 ), bs_edit_body( $ids['B1'], array( 'description' => "r$round" ), array( 'upsert' => array( bs_up( 3, '1' ) ) ) ) ) );
+      tl_async( $a, bs_save_sql( $a, 'alice', uuid(), bs_rev( 1 ), bs_edit_body( $ids['B1'], array( 'description' => "r$round" ), array( 'upsert' => array( bs_up( 3, '1' ) ) ) ) ) );
       $p = bs_people()['alice'];
-      bs_async( $b, 'CALL save_solution(' . implode( ', ', array_map( function ( $v ) use ( $b ) { return sql_literal( $b, $v ); },
-                  array( $p[0], $p[1], 1, uuid(), null, bs_json( $sol ) ) ) ) . ')' );
-      $ra = bs_reap( $a )[0];
-      $rb = bs_reap( $b )[0];
+      tl_async( $b, 'CALL save_solution(' . implode( ', ', array_map( function ( $v ) use ( $b ) { return sql_literal( $b, $v ); },
+                  array( $p[0], $p[1], 1, uuid(), null, tl_json( $sol ) ) ) ) . ')' );
+      $ra = tl_reap( $a )[0];
+      $rb = tl_reap( $b )[0];
       assert_eq( array( 'SAVED', 'SAVED' ), array( $ra['outcome'], $rb['outcome'] ), "round $round: both complete, no deadlock" );
     }
   } );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Transaction mode and composition with an outer unit of work
-// ---------------------------------------------------------------------------------------------
 
 function test_bs_the_standalone_entry_refuses_an_active_transaction()
 {
@@ -1018,9 +922,7 @@ function test_bs_every_write_is_attributed_to_the_verified_person()
   assert_eq( null, $db->query( 'SELECT @s1_verified_actor' )->fetch_row()[0], 'the mirror is cleared on exit' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Invalid requests and typed refusals
-// ---------------------------------------------------------------------------------------------
 
 function test_bs_invalid_requests_are_refused_without_a_write()
 {
@@ -1031,7 +933,7 @@ function test_bs_invalid_requests_are_refused_without_a_write()
   $mut = function ( $base, $fn ) { $b = $base; $fn( $b ); return $b; };
   $create = bs_create_body( uuid() );
   $edit   = bs_edit_body( $ids['B1'], array( 'description' => 'n' ), array() );
-  $raw    = function ( $body, $from, $to ) { return str_replace( $from, $to, bs_json( $body ) ); };
+  $raw    = function ( $body, $from, $to ) { return str_replace( $from, $to, tl_json( $body ) ); };
   $fl = function ( $over ) { return (object) bs_fields( $over ); };
   $cm = function ( $c ) { return (object) $c; };
   $bad = array(
@@ -1168,9 +1070,7 @@ function test_bs_the_request_digest_does_not_depend_on_group_concat_max_len()
   assert_eq( 'KEY_CONFLICT', bs_save( $db, 'alice', $ekey, $one['revision'], bs_edit_body( $guid, array(), array( 'remove' => array_slice( $rm, 0, 28 ) ) ) )['outcome'], 'a shorter remove list is a conflict' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // A real deadlock inside an import ends the whole transaction
-// ---------------------------------------------------------------------------------------------
 
 function test_bs_a_deadlock_in_an_import_reports_transaction_lost_and_leaves_the_connection_clean()
 {
@@ -1191,7 +1091,7 @@ function test_bs_a_deadlock_in_an_import_reports_transaction_lost_and_leaves_the
 
     $a->query( 'START TRANSACTION' );
     // The save locks buffer 1, then component 1, then waits for X on component 2
-    bs_async( $a, bs_save_sql( $a, 'alice', uuid(), bs_rev( 1 ), bs_edit_body( $ids['B1'], array( 'description' => 'dl' ),
+    tl_async( $a, bs_save_sql( $a, 'alice', uuid(), bs_rev( 1 ), bs_edit_body( $ids['B1'], array( 'description' => 'dl' ),
               array( 'upsert' => array( bs_up( 1, '3' ), bs_up( 2, '4' ) ) ) ), 'save_buffer_in_import' ) );
     usleep( 1000000 );
     $dead = false;
@@ -1203,7 +1103,7 @@ function test_bs_a_deadlock_in_an_import_reports_transaction_lost_and_leaves_the
     {
       $dead = true;
     }
-    $rows = bs_reap( $a );
+    $rows = tl_reap( $a );
     $x->query( 'ROLLBACK' );
     if ( $dead || $rows[0]['outcome'] !== 'TRANSACTION_LOST' )
     {
@@ -1229,9 +1129,7 @@ function test_bs_a_deadlock_in_an_import_reports_transaction_lost_and_leaves_the
   throw new TestFailure( 'could not make the importer the deadlock victim in 6 attempts (last: ' . ( $why ?? '?' ) . ')' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Create owner: the same decision as new_buffer, which only verifies the caller
-// ---------------------------------------------------------------------------------------------
 
 function test_bs_create_owner_decision_equals_new_buffer()
 {
@@ -1249,9 +1147,7 @@ function test_bs_create_owner_decision_equals_new_buffer()
   assert_eq( 9, $accepted, 'three verified callers may create for each of the three people' );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Revision read: the value save_buffer expects, with the access of get_buffer_info
-// ---------------------------------------------------------------------------------------------
 
 function bs_revision_read( $db, $who, $id, $password = null )
 {

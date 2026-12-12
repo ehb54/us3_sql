@@ -1,38 +1,10 @@
---
--- us3_analyte_save_procs.sql
---
--- Atomic analyte save, contract version 1.
---   save_analyte             standalone entry: owns the transaction
---   save_analyte_in_import   entry for a caller that already holds a transaction
---   analyte_save_capabilities supported operation and version pairs
---   analyte_save_core        shared body; not for application grants
--- The aggregate is the analyte row (including its nucleotide columns), its owner link and its
--- extinction profile, the three things the desktop writes in one analyte save.
--- The legacy spectrum table and imageAnalyte are not written by the desktop and are not touched.
--- Run as us3admin, after us3_analyte_procs.sql
---
+-- us3_analyte_save_procs.sql: atomic analyte save (analyte row, owner link, extinction profile) and its capabilities entry.
+-- Run as us3admin after us3_analyte_procs.sql. Outcome names are listed in us3_procedures.sql.
 
 DELIMITER $$
 
--- Shared body of both save entries. p_mode is 'standalone' or 'import'.
--- It verifies the caller itself, so a grant on it would still not skip authentication.
---
--- Returns one row: outcome, analyte_id, analyte_guid, revision. The ID, GUID and revision are
--- NULL unless the outcome is SAVED or REPLAYED. The detail of a refusal is left in @US3_LAST_ERROR.
---   SAVED                  the aggregate was written (in import mode, until the caller commits)
---   REPLAYED               the same request was saved before; the original result is returned
---   TRANSACTION_ACTIVE     standalone entry called inside a transaction; nothing was done
---   TRANSACTION_REQUIRED   import entry called outside a transaction; nothing was done
---   NOT_PERMITTED          bad credentials, or no authority over the target
---   INCOMPATIBLE_CONTRACT  unsupported contract version
---   INVALID_PAYLOAD        malformed request, duplicate wavelengths, values the columns cannot hold
---   NOT_FOUND              edit target does not exist
---   DUPLICATE_GUID         create with the GUID of an existing analyte
---   STALE_REVISION         the analyte changed since expected_revision
---   KEY_CONFLICT           request key reused with other contents or by another person
---   WRITE_FAILED           a database error; the changes of this save were rolled back
---   TRANSACTION_LOST       import mode only: the database ended the caller's whole transaction
---                          (a deadlock), so the importer must restart the entire import
+-- Shared body of both save entries (p_mode is 'standalone' or 'import'); it verifies the caller itself.
+-- Returns outcome, analyte_id, analyte_guid, revision.
 DROP PROCEDURE IF EXISTS analyte_save_core$$
 CREATE PROCEDURE analyte_save_core( p_mode              VARCHAR(10),
                                     p_personGUID        CHAR(36),
@@ -138,10 +110,7 @@ main: BEGIN
   DECLARE t_mg           VARCHAR(60) DEFAULT '~';
   DECLARE t_ca           VARCHAR(60) DEFAULT '~';
 
-  -- Any database error: restore the session, then undo this call's writes and report it.
-  -- A caller's own transaction is rolled back only as far as this call's savepoint. If InnoDB
-  -- already ended the whole transaction (a deadlock), the savepoint is gone: the outcome is
-  -- TRANSACTION_LOST and the importer must restart the entire import.
+  -- On a database error, undo this call's writes to its savepoint; after a deadlock the transaction is gone (TRANSACTION_LOST).
   DECLARE EXIT HANDLER FOR SQLEXCEPTION
   BEGIN
     DECLARE l_lost  TINYINT DEFAULT 0;
@@ -153,15 +122,13 @@ main: BEGIN
     SET @s1_verified_actor = NULL;
     SET @s1_stage = NULL;
     DROP TEMPORARY TABLE IF EXISTS s1_aex;
-    IF l_sp = 1 THEN
-      IF l_errno = 1213 THEN
-        SET l_lost = 1;
-      ELSE
-        BEGIN
-          DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SET l_lost = 1;
-          ROLLBACK TO SAVEPOINT s1_analyte_save;
-        END;
-      END IF;
+    IF l_errno = 1213 THEN
+      SET l_lost = 1;
+    ELSEIF l_sp = 1 THEN
+      BEGIN
+        DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SET l_lost = 1;
+        ROLLBACK TO SAVEPOINT s1_analyte_save;
+      END;
     ELSEIF l_own = 1 THEN
       ROLLBACK;
     END IF;
@@ -219,7 +186,7 @@ main: BEGIN
       LEAVE body;
     END IF;
 
-    -- ---- Validate the request, without reading any state ----
+    -- Validate the request, without reading any state
     SET @s1_stage = 'validate';
     SET l_outcome = 'INVALID_PAYLOAD';
 
@@ -516,9 +483,8 @@ main: BEGIN
       SET l_last_wl = l_wl;
     END LOOP fold_ex;
 
-    -- ---- Resolve references (re-checked under lock below) ----
-    -- A refusal here is held back until the request key is claimed: a retry of a request that
-    -- already committed must return its original result even if the state has moved on since.
+    -- Resolve references (re-checked under lock below)
+    -- A refusal here waits until the request key is claimed, so a retry of a committed request returns its first result.
     SET @s1_stage = 'resolve';
     resolve: BEGIN
       SELECT COUNT(*) INTO l_count FROM analyte WHERE analyteGUID = l_analyte_guid;
@@ -538,7 +504,7 @@ main: BEGIN
       END IF;
     END resolve;
 
-    -- ---- The unit of work ----
+    -- The unit of work
     SET @s1_stage = 'begin';
     IF ( p_mode = 'standalone' ) THEN
       START TRANSACTION;
@@ -619,7 +585,7 @@ main: BEGIN
       END IF;
     END IF;
 
-    -- ---- Authority, after the lock ----
+    -- Authority, after the lock
     SET @s1_stage = 'authority';
     IF ( l_create = 1 ) THEN
       SELECT COUNT(*) INTO l_count FROM people WHERE personID = l_owner;
@@ -647,7 +613,7 @@ main: BEGIN
       END IF;
     END IF;
 
-    -- ---- Writes ----
+    -- Writes
     -- Columns the payload does not carry on a create take the table's defaults, as new_analyte leaves them
     IF ( l_create = 1 ) THEN
       SET @s1_stage = 'create_root';
@@ -742,7 +708,7 @@ main: BEGIN
     SET l_outcome = 'SAVED';
   END body;
 
-  -- ---- Finish: commit what this call owns, or undo it ----
+  -- Finish: commit what this call owns, or undo it
   SET @s1_stage = 'finish';
   IF ( l_outcome = 'SAVED' ) THEN
     IF ( l_own = 1 ) THEN

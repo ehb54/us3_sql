@@ -1,8 +1,5 @@
--- Test-only hooks for the project save tests. Load into a disposable test database only.
---   ps_obs   one row per row-level write on the project tables, experiment and operationRecord; MyISAM,
---            so the rows survive a rollback. actor is the person the save procedure verified.
---   ps_fail  arms a failure or a pause on the Nth write to a table.
--- Cascaded deletes do not fire triggers, so cascades are checked by comparing state, not by this log.
+-- Test-only hooks for the project save tests; load into a disposable database only.
+-- ps_obs logs each row-level write (MyISAM, so it survives a rollback); ps_fail arms a failure or pause on the Nth write to a table.
 
 DROP TABLE IF EXISTS ps_obs;
 CREATE TABLE ps_obs (
