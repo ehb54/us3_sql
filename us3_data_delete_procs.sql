@@ -4,6 +4,7 @@
 DELIMITER $$
 
 -- Shared body. p_level is experiment (also the clear call), rawset, raw or edit; p_enforce = 1 refuses data a GMP run needs.
+-- Only the level, guard and caller label sets the entries pass are accepted; any other set is refused as not permitted.
 -- Locks: experiment, raw data, edit, report. The result is left in @US3_LAST_ERRNO and @US3_LAST_ERROR for the callers to select.
 -- Authority: the write permission, and never an experiment bound to an accepted run (the delete permission functions);
 -- a delete of raw data or more leaves one EXPERIMENT_DATA_DELETE audit row, named for p_caller, in the same transaction.
@@ -49,8 +50,19 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
+  -- Only the level, enforce, revision and label sets the entries below pass; anything else is refused before any read
+  IF ( NOT COALESCE( ( BINARY p_level = 'experiment' AND p_enforce <=> 0 AND p_expected IS NULL
+                       AND BINARY p_caller IN ( 'clear_data_for_experiment', 'delete_experiment' ) )
+                  OR ( BINARY p_level = 'rawset' AND p_enforce <=> 0 AND p_expected IS NULL AND BINARY p_caller = 'delete_rawData' )
+                  OR ( BINARY p_level = 'edit' AND p_enforce <=> 0 AND p_expected IS NULL AND BINARY p_caller = 'delete_editedData' )
+                  OR ( BINARY p_level = 'raw' AND p_enforce <=> 1 AND BINARY p_caller = 'delete_rawData_record' )
+                  OR ( BINARY p_level = 'edit' AND p_enforce <=> 1 AND BINARY p_caller = 'delete_editedData_checked' ), 0 ) ) THEN
+    SET @US3_LAST_ERRNO = @NOTPERMITTED;
+    SET @US3_LAST_ERROR = 'MySQL: this combination of level, guard and caller is not offered';
+    SET l_go = 0;
+
   -- Permission is read here without a lock and read again under the locks below
-  IF ( p_level = 'edit' ) THEN
+  ELSEIF ( p_level = 'edit' ) THEN
     IF ( p_id = 1 ) THEN
       SET @US3_LAST_ERRNO = @NO_EDITDATA;
       SET @US3_LAST_ERROR = 'MySQL: the unassigned edit record cannot be deleted';
