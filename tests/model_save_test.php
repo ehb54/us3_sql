@@ -83,7 +83,7 @@ function mw_ids()
 }
 
 // Resets data to the seed. Edit 2 belongs to alice's experiment and edit 3 to carol's. Model 1 (alice, edit 2) has noise 1 (ti) and 2 (ri);
-// model 2 (carol, edit 3) has noise 3; model 3 (alice, unassigned edit) has none. Model 1 is named in an autoflow models link.
+// model 2 (carol, edit 3) has noise 3; model 3 (alice, unassigned edit) has none. The autoflow models link names no model by ID.
 function mw_seed()
 {
   mw_boot();
@@ -860,15 +860,48 @@ function test_mw_every_write_is_attributed_to_the_verified_person()
     assert_eq( 4, (int) $r['actor'], "{$r['tbl']} {$r['op']} attributed to the admin" );
 }
 
-// The use rule: a model named by another record is deleted, as delete_model deletes it
+// The use rule: a model named by a GMP run's analysis link is refused
 
-function test_mw_a_model_named_by_another_record_is_deleted_as_the_legacy_delete_does()
+function mw_link( $key, $modelID, $linkID = 2 )
+{
+  $f = mw_connect( 'fixture' );
+  $f->query( "INSERT INTO autoflowModelsLink ( autoflowAnalysisID, modelsDesc, autoflowID )
+              VALUES ( $linkID, JSON_OBJECT( '$key', JSON_ARRAY( JSON_OBJECT( 'modelID', '$modelID' ) ) ), 1 )" );
+  $f->close();
+}
+
+function test_mw_a_model_named_by_a_gmp_analysis_link_is_refused_and_nothing_changes()
+{
+  foreach ( array( '2DSA_IT', '2DSA_MC', 'PCSA' ) as $key )
+  {
+    mw_seed();
+    mw_link( $key, 1 );
+    $db     = mw_connect();
+    $before = mw_state();
+    $r      = mw_delete( $db, 'model', 'alice', uuid(), mw_rev( 1 ), 1 );
+    assert_eq( 'IN_USE', $r['outcome'], "$key: refused" );
+    assert_eq( $before, mw_state(), "$key: nothing changed" );
+  }
+}
+
+function test_mw_the_gmp_use_rule_is_by_model_id_under_the_three_analysis_keys_only()
 {
   mw_seed();
+  mw_link( '2DSA_IT', 3 );
+  mw_link( 'FITMEN', 2, 3 );
   $db = mw_connect();
-  assert_eq( 'DELETED', mw_delete( $db, 'model', 'alice', uuid(), mw_rev( 1 ), 1 )['outcome'], 'delete' );
-  assert_eq( 0, mw_count( 'SELECT COUNT(*) FROM model WHERE modelID = 1' ), 'model gone' );
-  assert_eq( 1, mw_count( 'SELECT COUNT(*) FROM autoflowModelsLink' ), 'the link record is not touched' );
+  assert_eq( 'DELETED', mw_delete( $db, 'model', 'alice', uuid(), mw_rev( 1 ), 1 )['outcome'], 'a model no link names is deleted' );
+  assert_eq( 'DELETED', mw_delete( $db, 'model', 'carol', uuid(), mw_rev( 2 ), 2 )['outcome'], 'a model named under another key is deleted' );
+  assert_eq( 'IN_USE', mw_delete( $db, 'model', 'admin', uuid(), mw_rev( 3 ), 3 )['outcome'], 'the administrator is refused too' );
+  assert_eq( 3, mw_count( 'SELECT COUNT(*) FROM autoflowModelsLink' ), 'the link records are not touched' );
+}
+
+function test_mw_a_noise_file_of_a_gmp_model_is_still_deleted()
+{
+  mw_seed();
+  mw_link( '2DSA_IT', 1 );
+  $db = mw_connect();
+  assert_eq( 'DELETED', mw_delete( $db, 'noise', 'alice', uuid(), mw_rev( 1 ), 1 )['outcome'], 'noise delete' );
 }
 
 // Grants

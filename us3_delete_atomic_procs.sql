@@ -4,7 +4,7 @@
 DELIMITER $$
 
 -- Returns outcome, target_id, revision (the revision the deleted row had).
--- Lock order: buffer row, analyte rows by ID, solution row, link rows, in-use reference rows, protocols (share), spectrum and profile rows.
+-- Lock order: buffer row, analyte rows by ID, solution row, link rows, in-use reference rows (a model's GMP link rows too), protocols (share), spectrum and profile rows.
 -- A model and a noise file lock the model row, then the noise rows. A noise file's revision is its model's.
 DROP PROCEDURE IF EXISTS delete_atomic_core$$
 CREATE PROCEDURE delete_atomic_core( p_kind             VARCHAR(10),
@@ -266,8 +266,21 @@ main: BEGIN
         SET @US3_LAST_ERROR = 'The analyte is in use in a solution';
         LEAVE body;
       END IF;
+    ELSEIF ( p_kind = 'model' ) THEN
+      -- A GMP run's analysis link names its models by ID
+      SELECT COUNT(*) INTO l_uses FROM autoflowModelsLink
+      WHERE  JSON_SEARCH( modelsDesc, 'one', CAST( p_id AS CHAR ), NULL, '$."2DSA_IT"[*].modelID' ) IS NOT NULL
+         OR  JSON_SEARCH( modelsDesc, 'one', CAST( p_id AS CHAR ), NULL, '$."2DSA_MC"[*].modelID' ) IS NOT NULL
+         OR  JSON_SEARCH( modelsDesc, 'one', CAST( p_id AS CHAR ), NULL, '$."PCSA"[*].modelID'    ) IS NOT NULL
+      LOCK IN SHARE MODE;
+      IF ( l_uses > 0 ) THEN
+        SET l_outcome = 'IN_USE';
+        SET @US3_LAST_ERRNO = @DATA_IN_USE;
+        SET @US3_LAST_ERROR = 'The model was produced within the GMP framework';
+        LEAVE body;
+      END IF;
     END IF;
-    -- A model or noise file is deleted whatever names it, as delete_model and delete_noise do
+    -- A noise file is deleted whatever names it, as delete_noise does
 
     -- Writes: the dependent rows, then the record
     SET @s1_stage = 'delete';
