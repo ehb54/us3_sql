@@ -406,7 +406,8 @@ BEGIN
 
 END$$
 
--- DELETEs a analyte, plus information in related tables
+-- DELETEs a analyte, plus information in related tables.
+-- Locks the analyte row first, as the solution save does; joins the caller's transaction or owns its own.
 DROP PROCEDURE IF EXISTS delete_analyte$$
 CREATE PROCEDURE delete_analyte ( p_personGUID CHAR(36),
                                   p_password   VARCHAR(80),
@@ -415,6 +416,16 @@ CREATE PROCEDURE delete_analyte ( p_personGUID CHAR(36),
 
 BEGIN
   DECLARE count_analytes INT;
+  DECLARE l_present      INT;
+  DECLARE l_own          TINYINT DEFAULT 0;
+
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    IF l_own = 1 THEN
+      ROLLBACK;
+    END IF;
+    RESIGNAL;
+  END;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -422,10 +433,21 @@ BEGIN
 
   IF ( verify_analyte_permission( p_personGUID, p_password, p_analyteID ) = @OK ) THEN
 
-    -- Find out if this analyte is used in any solution first
+    IF ( @@in_transaction = 0 ) THEN
+      START TRANSACTION;
+      SET l_own = 1;
+    END IF;
+
+    SELECT COUNT(*) INTO l_present
+    FROM analyte
+    WHERE analyteID = p_analyteID
+    FOR UPDATE;
+
+    -- Find out if this analyte is used in any solution first (read after the lock)
     SELECT COUNT(*) INTO count_analytes
     FROM solutionAnalyte
-    WHERE analyteID = p_analyteID;
+    WHERE analyteID = p_analyteID
+    FOR UPDATE;
 
     IF ( count_analytes = 0 ) THEN
     
@@ -435,14 +457,23 @@ BEGIN
       DELETE FROM spectrum
       WHERE componentID = p_analyteID
       AND   componentType = 'Analyte';
+
+      DELETE FROM extinctionProfile
+      WHERE componentID = p_analyteID
+      AND   componentType = 'Analyte';
       
       DELETE FROM analyte
       WHERE analyteID = p_analyteID;
 
     ELSE
       SET @US3_LAST_ERRNO = @ANALYTE_IN_USE;
-      SET @US3_last_ERROR = 'The analyte is in use in a solution';
+      SET @US3_LAST_ERROR = 'The analyte is in use in a solution';
 
+    END IF;
+
+    IF ( l_own = 1 ) THEN
+      COMMIT;
+      SET l_own = 0;
     END IF;
 
   END IF;

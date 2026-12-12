@@ -74,13 +74,16 @@ BEGIN
   SET @INSTRUMENT_IN_USE = 553;
   SET @PROTOCOL_IN_USE   = 554;
   SET @NO_AUTOFLOW_RECORD = 555;  
-  SET @CLAIM_BUSY        = 556;  -- the stage is held by another owner's unexpired claim
-  SET @CLAIM_EXPIRED     = 557;  -- the stage is held by an expired claim
-  SET @CLAIM_LEGACY      = 558;  -- the stage holds a value with no owner, such as STARTED
-  SET @CLAIM_NOT_HELD    = 559;  -- the caller does not hold the claim
-  SET @CLAIM_BAD_STAGE   = 560;  -- unknown claim stage or action
+  SET @PROJECT_IN_USE    = 556;  -- the project has experiments linked to it
   SET @STATUS_CHANGED    = 561;  -- the run is not at the status the caller expected
   SET @REPORT_LINKED_ELSEWHERE = 562;  -- a report the profile names is linked to another profile
+  SET @DATA_IN_USE       = 564;  -- the data is required by a GMP run
+  SET @STALE_REVISION    = 565;  -- the record changed since the caller read it
+  SET @CLAIM_BUSY        = 567;  -- the stage is held by another owner's unexpired claim
+  SET @CLAIM_EXPIRED     = 568;  -- the stage is held by an expired claim
+  SET @CLAIM_LEGACY      = 569;  -- the stage holds a value with no owner, such as STARTED
+  SET @CLAIM_NOT_HELD    = 570;  -- the caller does not hold the claim
+  SET @CLAIM_BAD_STAGE   = 571;  -- unknown claim stage or action
  
   -- Some user levels
   SET @US3_USER       = 0;
@@ -147,10 +150,10 @@ BEGIN
   DECLARE count_gmt INT;
   DECLARE utcTime   DATETIME;
 
-  -- 1. Check for timezone table support
-  SELECT COUNT(*) INTO count_gmt
-  FROM mysql.time_zone_name
-  WHERE name = 'UTC' OR name = 'GMT';
+  -- 1. Check for timezone table support; a named-zone CONVERT_TZ avoids reading mysql.time_zone_name,
+  --    which on MariaDB 10.11 is an Aria table that makes a later SAVEPOINT in the transaction fail (1178)
+  SET count_gmt = ( COALESCE( CONVERT_TZ( '2000-01-01 00:00:00', '+00:00', 'UTC' ),
+                              CONVERT_TZ( '2000-01-01 00:00:00', '+00:00', 'GMT' ) ) IS NOT NULL );
 
   IF ( count_gmt > 0 ) THEN
     -- Try the conversion
@@ -742,7 +745,10 @@ BEGIN
 
 END$$
 
+-- Atomic procedures return one row whose first column is the outcome: SAVED, DELETED, REPLACED, REPLAYED, NOT_PERMITTED, NOT_FOUND,
+-- INVALID_PAYLOAD, INCOMPATIBLE_CONTRACT, STALE_REVISION, KEY_CONFLICT, IN_USE, DUPLICATE_GUID, DUPLICATE_NAME, TRANSACTION_ACTIVE, TRANSACTION_REQUIRED, TRANSACTION_LOST, WRITE_FAILED.
 SOURCE us3_people_procs.sql
+SOURCE us3_investigator_save_procs.sql
 SOURCE us3_buffer_procs.sql
 SOURCE us3_analyte_procs.sql
 SOURCE us3_exp_procs.sql
@@ -750,19 +756,30 @@ SOURCE us3_expdata_procs.sql
 SOURCE us3_proj_procs.sql
 SOURCE us3_hardware_procs.sql
 SOURCE us3_solution_procs.sql
+SOURCE us3_solution_save_procs.sql
+SOURCE us3_buffer_save_procs.sql
+SOURCE us3_analyte_save_procs.sql
+SOURCE us3_project_save_procs.sql
+SOURCE us3_delete_atomic_procs.sql
 SOURCE us3_spectrum_procs.sql
 SOURCE us3_model_procs.sql
 SOURCE us3_mrecs_procs.sql
 SOURCE us3_noise_procs.sql
+SOURCE us3_model_save_procs.sql
 SOURCE us3_report_procs.sql
+SOURCE us3_import_run_procs.sql
 SOURCE us3_timestate_procs.sql
 SOURCE us3_eprofile_procs.sql
 SOURCE us3_protocol_procs.sql
 SOURCE us3_aprofile_procs.sql
 SOURCE us3_autoflow_procs.sql
+SOURCE us3_protocol_write_procs.sql
+SOURCE us3_data_delete_procs.sql
 SOURCE us3_refscan_procs.sql
 SOURCE us3_session_procs.sql
 SOURCE us3_claim_procs.sql
 SOURCE us3_autoflow_txn_procs.sql
+SOURCE us3_gmp_esign_procs.sql
+SOURCE us3_gmp_run_procs.sql
 
 DELIMITER ;

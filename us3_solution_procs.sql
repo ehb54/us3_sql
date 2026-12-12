@@ -514,7 +514,44 @@ BEGIN
 
 END$$
 
--- DELETEs an individual solution, plus information in related tables
+-- Lock order for every writer of the record tables: buffer row, analyte rows by ID, solution row, then the link rows.
+-- Locks the buffer and analyte rows a solution names, so a delete of the solution queues behind a buffer or analyte
+-- delete as the saves do. p_current = 1 reads the links under lock; 0 reads the transaction's snapshot.
+DROP PROCEDURE IF EXISTS lock_solution_constituents$$
+CREATE PROCEDURE lock_solution_constituents ( p_solutionID INT,
+                                              p_current    TINYINT )
+  MODIFIES SQL DATA
+
+BEGIN
+  DECLARE l_id    INT;
+  DECLARE l_last  INT DEFAULT 0;
+  DECLARE l_count INT;
+
+  IF ( p_current = 1 ) THEN
+    SELECT MIN( bufferID ) INTO l_id FROM solutionBuffer WHERE solutionID = p_solutionID FOR UPDATE;
+  ELSE
+    SELECT MIN( bufferID ) INTO l_id FROM solutionBuffer WHERE solutionID = p_solutionID;
+  END IF;
+  IF ( l_id IS NOT NULL ) THEN
+    SELECT COUNT(*) INTO l_count FROM buffer WHERE bufferID = l_id FOR UPDATE;
+  END IF;
+
+  lock_analytes: LOOP
+    IF ( p_current = 1 ) THEN
+      SELECT MIN( analyteID ) INTO l_id FROM solutionAnalyte WHERE solutionID = p_solutionID AND analyteID > l_last FOR UPDATE;
+    ELSE
+      SELECT MIN( analyteID ) INTO l_id FROM solutionAnalyte WHERE solutionID = p_solutionID AND analyteID > l_last;
+    END IF;
+    IF ( l_id IS NULL ) THEN
+      LEAVE lock_analytes;
+    END IF;
+    SELECT COUNT(*) INTO l_count FROM analyte WHERE analyteID = l_id FOR UPDATE;
+    SET l_last = l_id;
+  END LOOP lock_analytes;
+END$$
+
+-- DELETEs an individual solution, plus information in related tables.
+-- Locks the constituents, the solution row, then the rows that make it in use; joins the caller's transaction or owns its own.
 DROP PROCEDURE IF EXISTS delete_solution$$
 CREATE PROCEDURE delete_solution ( p_personGUID   CHAR(36),
                                    p_password     VARCHAR(80),
@@ -524,6 +561,17 @@ CREATE PROCEDURE delete_solution ( p_personGUID   CHAR(36),
 BEGIN
   DECLARE count_solutions INT;
   DECLARE count_protosols INT;
+  DECLARE l_present       INT;
+  DECLARE l_desc          TEXT;
+  DECLARE l_own           TINYINT DEFAULT 0;
+
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    IF l_own = 1 THEN
+      ROLLBACK;
+    END IF;
+    RESIGNAL;
+  END;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -531,16 +579,32 @@ BEGIN
 
   IF ( verify_solution_permission( p_personGUID, p_password, p_solutionID ) = @OK ) THEN
 
-    -- Find out if this solution is used in any experiment first
+    IF ( @@in_transaction = 0 ) THEN
+      START TRANSACTION;
+      SET l_own = 1;
+    END IF;
+
+    CALL lock_solution_constituents( p_solutionID, 0 );
+
+    SELECT COUNT(*), MAX( description ) INTO l_present, l_desc
+    FROM solution
+    WHERE solutionID = p_solutionID
+    FOR UPDATE;
+
+    -- A link added since the first read is locked now, out of order; a deadlock there is the caller's retry
+    CALL lock_solution_constituents( p_solutionID, 1 );
+
+    -- Find out if this solution is used in any experiment first (read after the lock)
     SELECT COUNT(*) INTO count_solutions
     FROM experimentSolutionChannel
-    WHERE solutionID = p_solutionID;
+    WHERE solutionID = p_solutionID
+    FOR UPDATE;
 
     -- Or if this solution is used in any protocol
     SELECT COUNT(*) INTO count_protosols
-    FROM solution ss, protocol pp
-    WHERE ss.solutionID = p_solutionID
-    AND   ( ss.description = pp.solution1 OR ss.description = pp.solution2 );
+    FROM protocol
+    WHERE solution1 = l_desc OR solution2 = l_desc
+    LOCK IN SHARE MODE;
 
     IF ( ( count_solutions = 0 ) && ( count_protosols = 0 ) ) THEN
     
@@ -562,6 +626,11 @@ BEGIN
       SET @US3_LAST_ERRNO = @SOLUTION_IN_USE;
       SET @US3_last_ERROR = 'The solution is in use in an experiment or protocol';
 
+    END IF;
+
+    IF ( l_own = 1 ) THEN
+      COMMIT;
+      SET l_own = 0;
     END IF;
     
   END IF;
