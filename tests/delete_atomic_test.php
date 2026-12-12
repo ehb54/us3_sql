@@ -355,7 +355,7 @@ function test_da_capabilities_list_the_deletes_and_refuse_a_bad_credential()
     $ops[ $r['operation'] ] = array( $r['outcome'], (int) $r['contract_version'] );
   assert_eq( array( 'delete_solution_atomic' => array( 'OK', 1 ), 'delete_buffer_atomic' => array( 'OK', 1 ),
                     'delete_analyte_atomic' => array( 'OK', 1 ), 'delete_model_atomic' => array( 'OK', 1 ),
-                    'delete_noise_atomic' => array( 'OK', 1 ) ), $ops, 'operations and versions' );
+                    'delete_noise_atomic' => array( 'OK', 1 ), 'delete_project_atomic' => array( 'OK', 1 ) ), $ops, 'operations and versions' );
   $p    = da_people()['alice'];
   $bad  = multi( $db, 'CALL delete_atomic_capabilities(' . sql_literal( $db, $p[0] ) . ", 'wrong')" );
   assert_eq( 'NOT_PERMITTED', $bad[0][0]['outcome'], 'bad credential' );
