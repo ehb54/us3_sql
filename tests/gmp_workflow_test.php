@@ -373,7 +373,15 @@ function test_s4_a_reassignment_that_carries_the_stored_signatures_is_stored_as_
   $signed = s4_doc( array( $rev ), array( $op => array( 'Decision' => 'Approve' ) ) );
   $id = s4_esign( $run, json_encode( array( $op ) ), json_encode( array( $rev ) ), '[]', $signed );
   connect( 'root' )->query( "UPDATE " . cfg( 'db' ) . ".people SET gmpReviewerRole = 'APPROVER' WHERE personID = 103" );
-  $payload = json_encode( array( 'to_sign' => array( $rev, '103. Own, Er' ), 'signed' => json_decode( $signed, true )['signed'] ) );
+  // As a client that sorts its keys sends it: the document's keys and each entry's keys in a different order than stored
+  $entries = json_decode( $signed, true )['signed'];
+  foreach ( $entries as $i => $entry )
+    foreach ( $entry as $label => $fields )
+    {
+      ksort( $fields );
+      $entries[$i][$label] = $fields;
+    }
+  $payload = json_encode( array( 'signed' => $entries, 'to_sign' => array( $rev, '103. Own, Er' ) ) );
   assert_eq( config_code( 'OK' ), s4_reassign( 103, $id, $run, array( $op ), array( $rev ), array( '103. Own, Er' ), $payload ), 'owner reassigns' );
   assert_eq( $payload, s4_esign_row( $id )['eSignStatusJson'], 'the stored text is the text sent, so a reader can read it back as written' );
 }

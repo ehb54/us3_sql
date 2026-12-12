@@ -6152,7 +6152,8 @@ update_gmp_review_record_by_admin: BEGIN
       -- The signatures already stored are kept as stored, whatever the caller sends for them
       -- A payload that already carries the stored signatures is stored as sent, since JSON_SET reformats the text
       SET l_new = IF( p_eSignJson IS NOT NULL AND us3_gmp_signed_count( l_status ) > 0
-                      AND NOT COALESCE( JSON_COMPACT( JSON_EXTRACT( p_eSignJson, '$.signed' ) ) = JSON_COMPACT( JSON_EXTRACT( l_status, '$.signed' ) ), 0 ),
+                      AND NOT ( us3_gmp_signed_count( p_eSignJson ) = us3_gmp_signed_count( l_status )
+                                AND us3_gmp_signed_preserved( l_status, p_eSignJson ) = 1 ),
                       JSON_SET( p_eSignJson, '$.signed', JSON_EXTRACT( l_status, '$.signed' ) ),
                       p_eSignJson );
 
