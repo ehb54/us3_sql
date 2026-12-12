@@ -23,7 +23,7 @@ function changed_routines()
     'solution_save_core', 'save_solution', 'save_solution_in_import', 'solution_save_capabilities',
     'delete_buffer', 'delete_analyte', 'get_solution_revision',
     // Atomic deletes and the legacy solution delete, which now runs in one transaction
-    'delete_atomic_core', 'delete_solution_atomic', 'delete_buffer_atomic', 'delete_analyte_atomic', 'delete_atomic_capabilities',
+    'delete_atomic_core', 'delete_solution_atomic', 'delete_buffer_atomic', 'delete_analyte_atomic', 'delete_model_atomic', 'delete_noise_atomic', 'delete_atomic_capabilities',
     'delete_solution', 'lock_solution_constituents',
     // Atomic buffer save
     'buffer_save_core', 'save_buffer', 'save_buffer_in_import', 'buffer_save_capabilities', 'get_buffer_revision',
@@ -32,6 +32,8 @@ function changed_routines()
     // Atomic project save and the delete that shares its lock
     'project_save_core', 'save_project', 'save_project_in_import', 'project_save_capabilities', 'get_project_revision',
     'get_project_experiments', 'delete_project',
+    // Atomic model and noise save and the deletes that share their locks
+    'model_save_core', 'save_model', 'save_noise', 'model_save_capabilities', 'get_model_revision', 'get_noise_revision',
     // Sign-in session tokens and the person edit that verifies before comparing
     'update_person', 'check_user_password', 'confirm_password', 'create_session', 'create_session_for',
     'end_session', 'renew_session',
