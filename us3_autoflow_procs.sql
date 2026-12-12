@@ -7411,7 +7411,7 @@ BEGIN
   END IF;
 END$$
 
--- An operation record of a GMP signature or reassignment is never changed, except that the receipt of a
+-- An operation record of a GMP signature, reassignment or meniscus fit is never changed, except that the receipt of a
 -- record written without one is completed once.
 DROP TRIGGER IF EXISTS operationRecord_au_evidence$$
 CREATE TRIGGER operationRecord_au_evidence AFTER UPDATE ON operationRecord FOR EACH ROW
