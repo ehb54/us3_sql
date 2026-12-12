@@ -754,7 +754,7 @@ BEGIN
 END$$
 
 -- Atomic procedures return one row whose first column is the outcome: SAVED, DELETED, REPLACED, REPLAYED, NOT_PERMITTED, NOT_FOUND,
--- INVALID_PAYLOAD, INCOMPATIBLE_CONTRACT, STALE_REVISION, KEY_CONFLICT, IN_USE, DUPLICATE_GUID, TRANSACTION_ACTIVE, TRANSACTION_REQUIRED, TRANSACTION_LOST, WRITE_FAILED.
+-- INVALID_PAYLOAD, INCOMPATIBLE_CONTRACT, STALE_REVISION, KEY_CONFLICT, IN_USE, DUPLICATE_GUID, DUPLICATE_NAME, TRANSACTION_ACTIVE, TRANSACTION_REQUIRED, TRANSACTION_LOST, WRITE_FAILED.
 SOURCE us3_people_procs.sql
 SOURCE us3_access_procs.sql
 SOURCE us3_investigator_save_procs.sql
@@ -774,6 +774,7 @@ SOURCE us3_spectrum_procs.sql
 SOURCE us3_model_procs.sql
 SOURCE us3_mrecs_procs.sql
 SOURCE us3_noise_procs.sql
+SOURCE us3_model_save_procs.sql
 SOURCE us3_report_procs.sql
 SOURCE us3_import_run_procs.sql
 SOURCE us3_timestate_procs.sql
@@ -781,6 +782,7 @@ SOURCE us3_eprofile_procs.sql
 SOURCE us3_protocol_procs.sql
 SOURCE us3_aprofile_procs.sql
 SOURCE us3_autoflow_procs.sql
+SOURCE us3_protocol_write_procs.sql
 SOURCE us3_data_delete_procs.sql
 SOURCE us3_refscan_procs.sql
 SOURCE us3_session_procs.sql

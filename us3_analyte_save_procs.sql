@@ -223,7 +223,7 @@ main: BEGIN
       LEAVE body;
     END IF;
     SET l_intent = LEFT( JSON_VALUE( p_payload, '$.intent' ), 8 );
-    IF ( l_intent NOT IN ( 'create', 'edit' ) OR JSON_VALUE( p_payload, '$.intent' ) <> l_intent ) THEN
+    IF ( l_intent NOT IN ( 'create', 'edit' ) OR JSON_VALUE( p_payload, '$.intent' ) COLLATE utf8mb4_bin <> l_intent ) THEN
       SET @US3_LAST_ERROR = 'intent must be create or edit';
       LEAVE body;
     END IF;
@@ -668,7 +668,7 @@ main: BEGIN
                                           valueType = 'molarExtinction', xml = l_xml;
       ELSE
         SELECT COUNT(*) INTO l_count FROM extinctionProfile
-        WHERE  profileID = l_pid AND valueType = 'molarExtinction' AND xml <=> l_xml;
+        WHERE  profileID = l_pid AND valueType = 'molarExtinction' AND xml <=> l_xml COLLATE utf8mb4_bin;
         IF ( l_count = 0 ) THEN
           UPDATE extinctionProfile SET valueType = 'molarExtinction', xml = l_xml WHERE profileID = l_pid;
         END IF;

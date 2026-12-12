@@ -747,18 +747,24 @@ BEGIN
   FROM       noise
   WHERE      modelID = p_modelID;
 
-  IF ( count_noise = 0 ) THEN
-    SET @US3_LAST_ERRNO = @NOROWS;
-    SET @US3_LAST_ERROR = 'MySQL: no rows returned';
+  IF ( verify_model_permission( p_personGUID, p_password, p_modelID ) = @OK ) THEN
+    IF ( count_noise = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NOROWS;
+      SET @US3_LAST_ERROR = 'MySQL: no rows returned';
 
-    SELECT @US3_LAST_ERRNO AS status;
+      SELECT @US3_LAST_ERRNO AS status;
+
+    ELSE
+      SELECT @OK AS status;
+
+      SELECT   noiseID, noiseType, timeEntered
+      FROM     noise 
+      WHERE    modelID = p_modelID;
+
+    END IF;
 
   ELSE
-    SELECT @OK AS status;
-
-    SELECT   noiseID, noiseType, timeEntered
-    FROM     noise 
-    WHERE    modelID = p_modelID;
+    SELECT @US3_LAST_ERRNO AS status;
 
   END IF;
 

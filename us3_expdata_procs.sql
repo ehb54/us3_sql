@@ -1539,6 +1539,7 @@ CREATE PROCEDURE get_editedDataFilenamesIDs ( p_personGUID   CHAR(36),
 
 BEGIN
   DECLARE count_editedData INT;
+  DECLARE count_permitted  INT;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -1549,19 +1550,35 @@ BEGIN
   FROM       editedData
   WHERE      label = p_label;
 
-  
+  -- Only the edits download_editData would give this caller
+  SELECT     COUNT(*)
+  INTO       count_permitted
+  FROM       editedData
+  WHERE      label = p_label
+  AND        verify_editData_permission( p_personGUID, p_password, editedDataID ) = @OK;
+
   IF ( count_editedData = 0 ) THEN
     SET @US3_LAST_ERRNO = @NOROWS;
     SET @US3_LAST_ERROR = 'MySQL: no rows returned';
 
     SELECT @US3_LAST_ERRNO AS status;
 
+  ELSEIF ( count_permitted = 0 ) THEN
+    SET @US3_LAST_ERRNO = @NOTPERMITTED;
+    SET @US3_LAST_ERROR = 'MySQL: you do not have permission to view or modify this experiment';
+
+    SELECT @US3_LAST_ERRNO AS status;
+
   ELSE
+    SET @US3_LAST_ERRNO = @OK;
+    SET @US3_LAST_ERROR = '';
+
     SELECT @OK AS status;
 
     SELECT   filename, editedDataID, rawDataID, timestamp2UTC( lastUpdated ) AS UTC_lastUpdated
     FROM     editedData
-    WHERE    label = p_label;
+    WHERE    label = p_label
+    AND      verify_editData_permission( p_personGUID, p_password, editedDataID ) = @OK;
 
   END IF;
 

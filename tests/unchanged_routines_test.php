@@ -45,7 +45,7 @@ function changed_routines()
     'solution_save_core', 'save_solution', 'save_solution_in_import', 'solution_save_capabilities',
     'delete_buffer', 'delete_analyte', 'get_solution_revision',
     // Atomic deletes and the legacy solution delete, which now runs in one transaction
-    'delete_atomic_core', 'delete_solution_atomic', 'delete_buffer_atomic', 'delete_analyte_atomic', 'delete_atomic_capabilities',
+    'delete_atomic_core', 'delete_solution_atomic', 'delete_buffer_atomic', 'delete_analyte_atomic', 'delete_model_atomic', 'delete_noise_atomic', 'delete_project_atomic', 'delete_atomic_capabilities',
     'delete_solution', 'lock_solution_constituents',
     // Atomic buffer save
     'buffer_save_core', 'save_buffer', 'save_buffer_in_import', 'buffer_save_capabilities', 'get_buffer_revision',
@@ -54,6 +54,11 @@ function changed_routines()
     // Atomic project save and the delete that shares its lock
     'project_save_core', 'save_project', 'save_project_in_import', 'project_save_capabilities', 'get_project_revision',
     'get_project_experiments', 'delete_project',
+    // Atomic model and noise save and the deletes that share their locks
+    'model_save_core', 'save_model', 'save_noise', 'model_save_capabilities', 'get_model_revision', 'get_noise_revision',
+    // Atomic run protocol save and the deletes of a protocol and an analysis profile
+    'pw_is_str', 'pw_is_int', 'pw_is_float', 'run_protocol_save_core', 'save_run_protocol', 'run_protocol_delete_core',
+    'delete_protocol_atomic', 'delete_aprofile_atomic', 'protocol_write_capabilities', 'get_protocol_revision', 'get_aprofile_revision',
     // Sign-in session tokens and the person edit that verifies before comparing
     'update_person', 'check_user_password', 'confirm_password', 'create_session', 'create_session_for',
     'end_session', 'renew_session',
@@ -105,6 +110,8 @@ function changed_routines()
     'delete_impact_capabilities', 'us3_experiment_bound', 'us3_edit_experiment', 'us3_model_experiment', 'us3_noise_experiment', 'us3_mrecs_experiment', 'us3_bound_write_ok', 'verify_experiment_delete_permission', 'verify_editData_delete_permission', 'verify_model_delete_permission', 'verify_noise_delete_permission', 'verify_mrecs_delete_permission', 'us3_experiment_derived', 'us3_experiment_derived_count', 'experiment_delete_impact', 'us3_experiment_delete_audit', 'access_run_discard', 'access_sentinel_check', 'verify_editData_permission', 'clear_data_for_experiment_old', 'delete_cell_experiments', 'delete_speedsteps', 'delete_experiment_solutions', 'delete_timestate', 'delete_editedData', 'delete_model', 'delete_noise', 'delete_mrecs', 'new_model', 'update_model', 'new_noise', 'update_noise', 'new_mrecs', 'update_mrecs', 'count_aprofiles', 'get_aprofile_desc', 'get_aprofile_info', 'get_aprofile_info_byID',
     // Reporting and export
     'us3_report_owner_readable', 'us3_report_readable', 'report_read_authorize', 'report_read_authorize_triple', 'report_read_authorize_document', 'report_picker_owners', 'report_list', 'export_authorize', 'export_audit',
+    // Reads that check the caller
+    'get_editedDataFilenamesIDs', 'get_noiseTypesIDs',
   );
 }
 
