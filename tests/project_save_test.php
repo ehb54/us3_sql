@@ -501,9 +501,9 @@ function test_ps_delete_refuses_a_project_that_experiments_reference()
   ps_seed();
   $db     = ps_connect();
   $before = ps_state();
-  assert_eq( 563, (int) ps_call( $db, 'delete_project', 'alice', array( 2 ) )[0][0]['status'], 'PROJECT_IN_USE' );
+  assert_eq( 556, (int) ps_call( $db, 'delete_project', 'alice', array( 2 ) )[0][0]['status'], 'PROJECT_IN_USE' );
   assert_eq( $before, ps_state(), 'a refused delete changed nothing, and the experiment keeps its project' );
-  assert_eq( 563, (int) ps_call( $db, 'delete_project', 'admin', array( 2 ) )[0][0]['status'], 'an administrator is refused too' );
+  assert_eq( 556, (int) ps_call( $db, 'delete_project', 'admin', array( 2 ) )[0][0]['status'], 'an administrator is refused too' );
   // When the experiment is unlinked from the project, the delete goes through
   $f = ps_connect( 'fixture' );
   $f->query( 'UPDATE experiment SET projectID = NULL WHERE experimentID = 1' );
@@ -586,7 +586,7 @@ function test_ps_delete_and_a_concurrent_experiment_link_never_unlink_silently()
     $linkedNow = ps_count( 'SELECT COUNT(*) FROM experiment WHERE experimentID = 2 AND projectID = 1' );
     $exists    = ps_count( 'SELECT COUNT(*) FROM project WHERE projectID = 1' );
     if ( $linked )
-      assert_eq( array( 563, 1, 1 ), array( (int) $r['status'], $linkedNow, $exists ), "round $round: linked first, delete refused" );
+      assert_eq( array( 556, 1, 1 ), array( (int) $r['status'], $linkedNow, $exists ), "round $round: linked first, delete refused" );
     else
       assert_eq( array( 0, 0, 0 ), array( (int) $r['status'], $linkedNow, $exists ), "round $round: delete first, link refused" );
     assert_eq( 1, ps_count( 'SELECT COUNT(*) FROM experiment WHERE projectID = 2 AND experimentID = 1' ), "round $round: the other experiment keeps its project" );
@@ -764,7 +764,7 @@ function test_ps_the_execute_only_account_saves_and_cannot_write_directly()
   assert_eq( 1370, tl_error_code( function () use ( $db ) {
     ps_call( $db, 'project_save_core', 'alice', array( 'standalone', 1, uuid(), null, tl_json( ps_create_body( uuid() ) ) ) ); } ), 'the shared body is not callable' );
   assert_eq( $before, ps_state(), 'refused calls changed nothing' );
-  assert_eq( 563, (int) ps_call( $db, 'delete_project', 'alice', array( 2 ) )[0][0]['status'], 'the allowlisted delete refuses a project in use' );
+  assert_eq( 556, (int) ps_call( $db, 'delete_project', 'alice', array( 2 ) )[0][0]['status'], 'the allowlisted delete refuses a project in use' );
   $legacyDb = ps_connect( 'legacy' );
   $sets = ps_call( $legacyDb, 'update_project2', 'alice', $legacy['update_project2'] );
   assert_eq( 0, (int) $sets[0][0]['status'], 'the legacy account can still call the mutators' );
@@ -777,7 +777,7 @@ function test_ps_the_standalone_entry_refuses_an_active_transaction()
   ps_seed();
   $db = ps_connect();
   $db->query( 'START TRANSACTION' );
-  assert_eq( 563, (int) ps_call( $db, 'delete_project', 'alice', array( 2 ) )[0][0]['status'], 'a statement in the caller\'s transaction' );
+  assert_eq( 556, (int) ps_call( $db, 'delete_project', 'alice', array( 2 ) )[0][0]['status'], 'a statement in the caller\'s transaction' );
   $row = ps_save( $db, 'alice', uuid(), null, ps_create_body( uuid() ) );
   assert_eq( 'TRANSACTION_ACTIVE', $row['outcome'], 'standalone refused before any write' );
   assert_eq( 1, (int) q1( $db, 'SELECT @@in_transaction' ), 'the caller\'s transaction was not ended' );

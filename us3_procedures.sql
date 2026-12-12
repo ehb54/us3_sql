@@ -74,16 +74,16 @@ BEGIN
   SET @INSTRUMENT_IN_USE = 553;
   SET @PROTOCOL_IN_USE   = 554;
   SET @NO_AUTOFLOW_RECORD = 555;  
-  SET @CLAIM_BUSY        = 556;  -- the stage is held by another owner's unexpired claim
-  SET @CLAIM_EXPIRED     = 557;  -- the stage is held by an expired claim
-  SET @CLAIM_LEGACY      = 558;  -- the stage holds a value with no owner, such as STARTED
-  SET @CLAIM_NOT_HELD    = 559;  -- the caller does not hold the claim
-  SET @CLAIM_BAD_STAGE   = 560;  -- unknown claim stage or action
+  SET @PROJECT_IN_USE    = 556;  -- the project has experiments linked to it
   SET @STATUS_CHANGED    = 561;  -- the run is not at the status the caller expected
   SET @REPORT_LINKED_ELSEWHERE = 562;  -- a report the profile names is linked to another profile
-  SET @PROJECT_IN_USE    = 563;  -- the project has experiments linked to it
   SET @DATA_IN_USE       = 564;  -- the data is required by a GMP run
   SET @STALE_REVISION    = 565;  -- the record changed since the caller read it
+  SET @CLAIM_BUSY        = 567;  -- the stage is held by another owner's unexpired claim
+  SET @CLAIM_EXPIRED     = 568;  -- the stage is held by an expired claim
+  SET @CLAIM_LEGACY      = 569;  -- the stage holds a value with no owner, such as STARTED
+  SET @CLAIM_NOT_HELD    = 570;  -- the caller does not hold the claim
+  SET @CLAIM_BAD_STAGE   = 571;  -- unknown claim stage or action
  
   -- Some user levels
   SET @US3_USER       = 0;

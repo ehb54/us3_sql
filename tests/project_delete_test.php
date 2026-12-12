@@ -27,7 +27,7 @@ function pd_class( $status )
 {
   if ( $status === 0 )
     return 'DELETED';
-  if ( $status === 563 )
+  if ( $status === 556 )
     return 'IN_USE';
   if ( $status === 515 )
     return 'NOT_FOUND';
@@ -109,7 +109,7 @@ function test_pd_a_project_with_experiments_is_refused_with_the_legacy_code()
   $before = ps_state();
   $row    = pd_delete( $db, 'alice', uuid(), ps_rev( 2 ), 2 );
   assert_eq( 'IN_USE', $row['outcome'], 'in use' );
-  assert_eq( 563, (int) q1( $db, 'SELECT @US3_LAST_ERRNO' ), 'the session error code is PROJECT_IN_USE' );
+  assert_eq( 556, (int) q1( $db, 'SELECT @US3_LAST_ERRNO' ), 'the session error code is PROJECT_IN_USE' );
   assert_eq( $before, ps_state(), 'nothing changed, no operation record' );
   assert_eq( 0, (int) q1( $db, 'SELECT @@in_transaction' ), 'no transaction left open' );
   $f = ps_connect( 'fixture' );
