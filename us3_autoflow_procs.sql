@@ -5943,7 +5943,12 @@ BEGIN
   SET @US3_LAST_ERROR = '';
   SET @LAST_INSERT_ID = 0;
 
-  IF ( us3_run_guard( p_personGUID, p_password, us3_esign_run_id( p_ID ), 'signer' ) = @OK ) THEN
+  IF ( us3_run_guard( p_personGUID, p_password, us3_esign_run_id( p_ID ), 'signer' ) = @OK
+       AND gmp_esign_may_archive( p_ID ) = 0 ) THEN
+    SET @US3_LAST_ERRNO = @NOTPERMITTED;
+    SET @US3_LAST_ERROR = 'MySQL: not permitted to copy this e-signature record to history';
+
+  ELSEIF ( @US3_LAST_ERRNO = @OK ) THEN
     -- Explicit columns: the row-version columns are the history row's own
     INSERT INTO autoflowGMPReportEsignHistory ( ID, autoflowID, autoflowName, operatorListJson,
                                                 reviewersListJson, approversListJson, smeListJson,
@@ -5990,6 +5995,10 @@ BEGIN
     IF ( count_records = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'Record cannot be deleted as it does not exist for current experiment run';   
+
+    ELSEIF ( gmp_esign_may_archive( p_ID ) = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NOTPERMITTED;
+      SET @US3_LAST_ERROR = 'MySQL: not permitted to delete this e-signature record';
 
     ELSE
       DELETE FROM autoflowGMPReportEsign

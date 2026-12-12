@@ -314,7 +314,7 @@ main: BEGIN
       DECLARE CONTINUE HANDLER FOR 1062 SET l_dup = 1;
       INSERT INTO operationRecord ( operationID, kind, roots, actingPersonID, authPersonID,
                                     client, requestSHA256 )
-      VALUES ( l_key, 'gmp.esign.sign', '[]', l_actor, l_actor,
+      VALUES ( l_key, 'gmp.esign.sign', JSON_ARRAY( JSON_OBJECT( 'aggregate', 'gmpReport', 'id', l_autoflow_id ) ), l_actor, l_actor,
                LEFT( COALESCE( @US3_CLIENT, SUBSTRING_INDEX( USER(), '@', 1 ) ), 64 ), l_sha );
     END;
 
@@ -384,7 +384,6 @@ main: BEGIN
     SELECT rowVersion INTO l_revision FROM autoflowGMPReportEsign WHERE ID = l_esign_id;
 
     UPDATE operationRecord SET
-      roots   = JSON_ARRAY( JSON_OBJECT( 'aggregate', 'gmpReport', 'id', l_autoflow_id ) ),
       receipt = JSON_OBJECT( 'esign_id', l_esign_id, 'revision', l_revision, 'complete', l_complete )
     WHERE operationID = l_key;
 
@@ -524,7 +523,7 @@ main: BEGIN
       DECLARE CONTINUE HANDLER FOR 1062 SET l_dup = 1;
       INSERT INTO operationRecord ( operationID, kind, roots, actingPersonID, authPersonID,
                                     client, requestSHA256 )
-      VALUES ( l_key, 'gmp.esign.archive', '[]', l_actor, l_actor,
+      VALUES ( l_key, 'gmp.esign.archive', JSON_ARRAY( JSON_OBJECT( 'aggregate', 'gmpReport', 'id', l_autoflow_id ) ), l_actor, l_actor,
                LEFT( COALESCE( @US3_CLIENT, SUBSTRING_INDEX( USER(), '@', 1 ) ), 64 ), l_sha );
     END;
 
@@ -606,7 +605,6 @@ main: BEGIN
     SELECT rowVersion INTO l_revision FROM autoflowGMPReportEsignHistory WHERE ID = l_esign_id;
 
     UPDATE operationRecord SET
-      roots   = JSON_ARRAY( JSON_OBJECT( 'aggregate', 'gmpReport', 'id', l_autoflow_id ) ),
       receipt = JSON_OBJECT( 'esign_id', l_esign_id, 'revision', l_revision )
     WHERE operationID = l_key;
 

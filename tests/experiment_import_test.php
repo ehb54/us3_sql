@@ -221,6 +221,29 @@ function test_deleting_raw_data_audits_the_counts_and_the_impact_matches()
   assert_eq( array( 'EXPERIMENT_DATA_DELETE' => 3 ), array_count_values( access_audit_actions() ), 'each leaves one row' );
 }
 
+function test_the_atomic_raw_and_edit_deletes_keep_the_authority_and_the_audit_of_the_legacy_deletes()
+{
+  list( $p, $data ) = s2_fixture();
+  $np = config_code( 'NOTPERMITTED' );
+  assert_eq( $np, s2status( 'delete_rawData_record', 102, array( $data[9403]['raw'], null ) ), 'a person with no link to the run' );
+  assert_eq( $np, s2status( 'delete_editedData_checked', 102, array( $data[9403]['edit'], null ) ), 'also for an edit' );
+  assert_eq( 1, s2_exists( 9403 )['rawData'], 'nothing removed' );
+  assert_eq( array(), access_audit_actions(), 'and nothing audited' );
+
+  assert_eq( 0, s2status( 'delete_rawData_record', 103, array( $data[9402]['raw'], null ) ), 'the record person deletes a raw record' );
+  $audit = q( connect( 'app' ), "SELECT actor_personID, target_id, new_values FROM access_audit WHERE action = 'EXPERIMENT_DATA_DELETE'" );
+  assert_eq( 1, count( $audit ), 'one audit row' );
+  assert_eq( 103, (int) $audit[0]['actor_personID'], 'names the actor' );
+  assert_eq( '9402', $audit[0]['target_id'] );
+  assert_eq( 'delete_rawData_record', json_decode( $audit[0]['new_values'], true )['procedure'] );
+
+  list( $a, $b ) = s2_bind( $p );
+  assert_eq( $np, s2status( 'delete_rawData_record', 104, array( $b['raw'], null ) ), 'a raw record of a bound run is not deleted, even by an administrator' );
+  assert_eq( $np, s2status( 'delete_editedData_checked', 104, array( $b['edit'], null ) ), 'nor an edit' );
+  assert_eq( 1, s2_exists( 9401 )['rawData'], 'nothing removed' );
+  assert_eq( 1, s2count( "SELECT COUNT(*) FROM access_audit WHERE action = 'EXPERIMENT_DATA_DELETE'" ), 'and the refusals are not audited' );
+}
+
 function test_the_impact_preview_of_a_bound_run_says_so()
 {
   list( $p, $data ) = s2_fixture();
