@@ -71,6 +71,8 @@ function changed_routines()
     'delete_person', 'verify_analyte_permission', 'verify_buffer_permission', 'verify_experiment_permission',
     'verify_model_permission', 'verify_mrecs_permission', 'verify_noise_permission', 'verify_project_permission',
     'verify_protocol_permission', 'verify_report_permission', 'verify_solution_permission',
+    // Reads that check the caller
+    'get_editedDataFilenamesIDs',
   );
 }
 
