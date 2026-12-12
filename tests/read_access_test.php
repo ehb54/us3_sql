@@ -94,3 +94,37 @@ function test_get_noise_types_ids_matches_model_permission()
   $oracle = (int) ra_call( $db, 'get_model_info', 'analyst', array( 987654 ) )[0][0]['status'];
   assert_eq( $oracle, (int) ra_call( $db, 'get_noiseTypesIDs', 'analyst', array( 987654 ) )[0][0]['status'], 'missing model' );
 }
+
+function test_get_aprofile_reads_require_a_signed_in_user()
+{
+  $db   = connect();
+  $guid = '77777777-2222-4333-8444-' . substr( md5( uniqid() ), 0, 12 );
+  $db->query( "INSERT INTO analysisprofile ( aprofileGUID, name, xml ) VALUES ( '$guid', 'ra-profile', '<p/>' )" );
+  $id = $db->insert_id;
+
+  // The sibling that checks only verify_user, refused by a bad password and by an unknown person
+  $unknown = '00000000-0000-4000-8000-0000000000ff';
+  list( $aguid, $apw ) = person( 'analyst' );
+  $sib_bad = (int) ra_call( $db, 'get_buffer_component_info', 'analyst', array( 1 ), 'wrong-pw' )[0][0]['status'];
+  $sib_unk = (int) multi( $db, "CALL get_buffer_component_info('$unknown', 'x', 1)" )[0][0]['status'];
+  assert_true( $sib_bad !== config_code( 'OK' ), 'sibling refuses a bad password' );
+
+  $calls = array( 'get_aprofile_desc' => array(), 'get_aprofile_info' => array( $guid ), 'get_aprofile_info_byID' => array( $id ) );
+  foreach ( $calls as $proc => $args )
+  {
+    foreach ( array( 'analyst', 'analyst2', 'admin' ) as $who )
+    {
+      $r = ra_call( $db, $proc, $who, $args );
+      assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], "$proc $who status" );
+      assert_true( count( $r[1] ) >= 1, "$proc $who rows" );
+    }
+
+    $r = ra_call( $db, $proc, 'analyst', $args, 'wrong-pw' );
+    assert_eq( $sib_bad, (int) $r[0][0]['status'], "$proc wrong password" );
+    assert_eq( 1, count( $r ), "$proc wrong password no rows" );
+
+    $r = multi( $db, "CALL $proc('$unknown', 'x'" . ( $args ? ', ' . sql_literal( $db, $args[0] ) : '' ) . ')' );
+    assert_eq( $sib_unk, (int) $r[0][0]['status'], "$proc unknown user" );
+    assert_eq( 1, count( $r ), "$proc unknown user no rows" );
+  }
+}

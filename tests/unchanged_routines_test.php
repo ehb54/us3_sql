@@ -73,6 +73,7 @@ function changed_routines()
     'verify_protocol_permission', 'verify_report_permission', 'verify_solution_permission',
     // Reads that check the caller
     'get_editedDataFilenamesIDs', 'get_noiseTypesIDs',
+    'get_aprofile_desc', 'get_aprofile_info', 'get_aprofile_info_byID',
   );
 }
 
