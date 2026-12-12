@@ -486,6 +486,23 @@ function test_s4_a_recorded_desktop_payload_is_accepted_and_the_signing_service_
   assert_eq( 'YES', s4_esign_row( $id )['eSignStatusAll'], 'complete' );
 }
 
+function test_s4_the_signing_service_copies_a_fully_signed_record_to_history_for_the_last_signer()
+{
+  s4_setup();
+  $run = s4_run();
+  $label = '3. Rev, Two';
+  $id = s4_esign( $run, '[]', json_encode( array( $label ) ), '[]', json_encode( array( 'to_sign' => array( $label ), 'signed' => array() ) ) );
+  $doc = '{"to_sign": [], "signed": [{"' . $label . '": {"Comment": "Looks fine", "Decision": "Approve", "timeDate": "2026-12-01 10:11:12"}}]}';
+  $db = connect();
+  list( $g, $p ) = person( 'analyst' );
+  $db->query( 'SET @US3_ACTING_ID = 3' );
+  $signed = multi( $db, "CALL update_gmp_review_record_by_esigner( '$g', '$p', $id, $run, " . sql_literal( $db, $doc ) . ", 'YES' )" );
+  assert_eq( config_code( 'OK' ), (int) $signed[0][0]['status'], 'signed for the declared person' );
+  $copied = multi( $db, "CALL new_gmp_review_history_record( '$g', '$p', $id )" );
+  $db->query( 'SET @US3_ACTING_ID = NULL' );
+  assert_eq( config_code( 'OK' ), (int) $copied[0][0]['status'], 'copied to history for the person who signed' );
+}
+
 // ---- Eligibility edits -------------------------------------------------------------------------------------------
 
 function test_s4_level_3_and_self_cannot_edit_reviewer_or_approver_eligibility()

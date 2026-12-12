@@ -95,7 +95,7 @@ BEGIN
 END$$
 
 -- 1 when the verified caller may copy the record to history or delete it: a run manager, or a person
--- who signed it once it is fully signed. 1 for a missing record, so the caller reports it as missing.
+-- who signed it (the declared acting person when a program signs for them) once it is fully signed. 1 for a missing record, so the caller reports it as missing.
 DROP FUNCTION IF EXISTS gmp_esign_may_archive$$
 CREATE FUNCTION gmp_esign_may_archive( p_eSignID INT )
   RETURNS TINYINT
@@ -116,7 +116,7 @@ BEGIN
   IF ( gmp_esign_is_run_manager( l_autoflow ) = 1 ) THEN
     RETURN 1;
   END IF;
-  RETURN IF( l_all = 'YES' AND gmp_esign_has_signed( l_json, @US3_ID ) = 1, 1, 0 );
+  RETURN IF( l_all = 'YES' AND gmp_esign_has_signed( l_json, us3_gmp_actor() ) = 1, 1, 0 );
 END$$
 
 -- Capabilities: the operation and contract version pairs this database supports for the caller
