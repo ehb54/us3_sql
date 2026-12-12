@@ -197,7 +197,7 @@ main: BEGIN
       LEAVE body;
     END IF;
     SET l_intent = LEFT( JSON_VALUE( p_payload, '$.intent' ), 8 );
-    IF ( l_intent NOT IN ( 'create', 'edit' ) OR JSON_VALUE( p_payload, '$.intent' ) <> l_intent ) THEN
+    IF ( l_intent NOT IN ( 'create', 'edit' ) OR JSON_VALUE( p_payload, '$.intent' ) COLLATE utf8mb4_bin <> l_intent ) THEN
       SET @US3_LAST_ERROR = 'intent must be create or edit';
       LEAVE body;
     END IF;
