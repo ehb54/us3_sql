@@ -62,3 +62,35 @@ function test_get_edited_data_filenames_ids_matches_edit_permission()
   $r = ra_call( $db, 'get_editedDataFilenamesIDs', 'analyst', array( 'ra-no-such-label' ) );
   assert_eq( 301, (int) $r[0][0]['status'], 'missing label' );
 }
+// A model owned by a person with a noise file. Returns the modelID.
+function ra_model( $owner, $edit )
+{
+  $app = connect( 'app' );
+  $app->query( 'SET FOREIGN_KEY_CHECKS = 0' );
+  $app->query( "INSERT INTO model ( editedDataID, modelGUID, description, xml ) VALUES ( $edit, UUID(), 'ra', '<m/>' )" );
+  $model = $app->insert_id;
+  $app->query( "INSERT INTO modelPerson ( modelID, personID ) VALUES ( $model, $owner )" );
+  $app->query( "INSERT INTO noise ( noiseGUID, editedDataID, modelID, noiseType, xml ) VALUES ( UUID(), $edit, $model, 'ti_noise', '<n/>' )" );
+  return $model;
+}
+
+function test_get_noise_types_ids_matches_model_permission()
+{
+  $db   = connect();
+  list( , $exp ) = new_experiment_call( $db, 'analyst', 'ra-noise-' . uniqid(), 2 );
+  $edit  = ra_edit( $exp, 'ra-noise', 'n.xml' );
+  $model = ra_model( 2, $edit );
+
+  foreach ( array_merge( ra_callers(), array( array( 'analyst2', 'wrong-pw' ) ) ) as $c )
+  {
+    list( $who, $pw ) = $c;
+    $id     = "$who/" . ( $pw === null ? 'ok' : 'badpw' );
+    $oracle = (int) ra_call( $db, 'get_model_info', $who, array( $model ), $pw )[0][0]['status'];
+    $r      = ra_call( $db, 'get_noiseTypesIDs', $who, array( $model ), $pw );
+    assert_eq( $oracle, (int) $r[0][0]['status'], "$id status" );
+    assert_eq( $oracle === config_code( 'OK' ) ? 1 : 0, isset( $r[1] ) ? count( $r[1] ) : 0, "$id rows" );
+  }
+
+  $oracle = (int) ra_call( $db, 'get_model_info', 'analyst', array( 987654 ) )[0][0]['status'];
+  assert_eq( $oracle, (int) ra_call( $db, 'get_noiseTypesIDs', 'analyst', array( 987654 ) )[0][0]['status'], 'missing model' );
+}
