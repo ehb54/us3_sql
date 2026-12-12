@@ -758,7 +758,7 @@ main: BEGIN
       SELECT MAX( rowVersion ) INTO l_child_rev FROM protocolAprofile WHERE protocolID = p_id FOR UPDATE;
       SET l_cur_rev = GREATEST( l_cur_rev, COALESCE( l_child_rev, 0 ) );
     ELSE
-      SELECT COUNT(*), MAX( rowVersion ) INTO l_count, l_cur_rev
+      SELECT COUNT(*), MAX( rowVersion ), MAX( aprofileGUID ) INTO l_count, l_cur_rev, l_guid
       FROM   analysisprofile WHERE aprofileID = p_id FOR UPDATE;
       IF ( l_count = 0 ) THEN
         SET l_outcome = 'NOT_FOUND';
@@ -779,7 +779,7 @@ main: BEGIN
       LEAVE body;
     END IF;
 
-    -- A protocol a GMP run names, in a current or a finished run, is in use; this is the check the desktop applies.
+    -- A protocol a GMP run names, in a current or a finished run, is in use, as the desktop checks; a profile a run or its analysis names by GUID is in use too.
     -- The rows are read under a shared lock, so a run added by another session waits for this delete.
     SET @s1_stage = 'uses';
     IF ( p_kind = 'protocol' ) THEN
@@ -789,6 +789,19 @@ main: BEGIN
         SET l_outcome = 'IN_USE';
         SET @US3_LAST_ERRNO = @PROTOCOL_IN_USE;
         SET @US3_LAST_ERROR = 'The protocol is in use in a GMP run';
+        LEAVE body;
+      END IF;
+    ELSE
+      SELECT COUNT(*) INTO l_uses  FROM autoflow                  WHERE aprofileGUID = l_guid LOCK IN SHARE MODE;
+      SELECT COUNT(*) INTO l_count FROM autoflowHistory           WHERE aprofileGUID = l_guid LOCK IN SHARE MODE;
+      SET l_uses = l_uses + l_count;
+      SELECT COUNT(*) INTO l_count FROM autoflowAnalysis          WHERE aprofileGUID = l_guid LOCK IN SHARE MODE;
+      SET l_uses = l_uses + l_count;
+      SELECT COUNT(*) INTO l_count FROM autoflowAnalysisHistory   WHERE aprofileGUID = l_guid LOCK IN SHARE MODE;
+      IF ( l_uses + l_count > 0 ) THEN
+        SET l_outcome = 'IN_USE';
+        SET @US3_LAST_ERRNO = @PROTOCOL_IN_USE;
+        SET @US3_LAST_ERROR = 'The analysis profile is in use in a GMP run';
         LEAVE body;
       END IF;
     END IF;

@@ -75,14 +75,14 @@ function pw_guid( $n )
 }
 
 // Seed: protocols 1 and 2 (alice), 3 (carol), 4 (alice); profiles 1 to 4 with the same GUIDs as protocols 1 to 3 (profile 3 has none: GUID 9);
-// protocol 2 is named by a GMP run, protocol 4 by a finished one. Profile 1 has two reports with 3 items, profile 2 one with 1, profile 4 one with none.
+// protocol 2 and profile 3 are named by a GMP run, protocol 4 and profile 4 by a finished one. Profile 1 has two reports with 3 items, profile 2 one with 1, profile 4 one with none.
 function pw_seed()
 {
   pw_boot();
   $f = pw_connect( 'fixture' );
   $f->query( 'SET FOREIGN_KEY_CHECKS = 0' );
   foreach ( array( 'protocolPerson', 'protocolAprofile', 'protocol', 'analysisprofile', 'autoflowReport', 'autoflowReportItem', 'autoflow',
-                   'autoflowHistory', 'operationRecord', 'permits', 'pw_obs', 'pw_fail' ) as $t )
+                   'autoflowHistory', 'autoflowAnalysis', 'autoflowAnalysisHistory', 'operationRecord', 'permits', 'pw_obs', 'pw_fail' ) as $t )
     $f->query( "TRUNCATE TABLE `$t`" );
   $f->query( 'SET FOREIGN_KEY_CHECKS = 1' );
 
@@ -101,8 +101,8 @@ function pw_seed()
     for ( $i = 0; $i < $r[1]; $i++ )
       $f->query( "INSERT INTO autoflowReportItem ( reportGUID, reportID, type, method, rangeLow, rangeHi ) VALUES ( 'rg-$rid', $rid, 's', '2DSA-IT', 1, 10 )" );
   }
-  $f->query( "INSERT INTO autoflow ( protName, aprofileGUID ) VALUES ( 'proto-2', '" . pw_guid( 2 ) . "' )" );
-  $f->query( "INSERT INTO autoflowHistory ( ID, protName, aprofileGUID ) VALUES ( 1, 'proto-4', '" . pw_guid( 9 ) . "' )" );
+  $f->query( "INSERT INTO autoflow ( protName, aprofileGUID ) VALUES ( 'proto-2', '" . pw_guid( 9 ) . "' )" );
+  $f->query( "INSERT INTO autoflowHistory ( ID, protName, aprofileGUID ) VALUES ( 1, 'proto-4', '" . pw_guid( 3 ) . "' )" );
   $f->query( 'INSERT INTO permits ( personID, instrumentID ) VALUES ( 6, 1 )' );
   $f->query( 'DELETE FROM pw_obs' );
   $f->query( 'DELETE FROM pw_fail' );
@@ -677,12 +677,12 @@ function test_pw_inside_a_callers_transaction_the_save_and_delete_join_it()
 
   $db->query( 'START TRANSACTION' );
   pw_arm( 'protocolPerson', 1 );
-  assert_eq( 'DELETED', pw_delete( $db, 'aprofile', 'admin', uuid(), pw_rev( 'aprofile', 4 ), 4 )['outcome'], 'first delete' );
+  assert_eq( 'DELETED', pw_delete( $db, 'aprofile', 'admin', uuid(), pw_rev( 'aprofile', 2 ), 2 )['outcome'], 'first delete' );
   assert_eq( 'WRITE_FAILED', pw_save( $db, 'alice', uuid(), pw_payload() )['outcome'], 'a failing save' );
   pw_disarm();
   assert_eq( 1, (int) q1( $db, 'SELECT @@in_transaction' ), 'the caller\'s transaction is still open' );
   $db->query( 'COMMIT' );
-  assert_eq( 0, pw_count( 'SELECT COUNT(*) FROM analysisprofile WHERE aprofileID = 4' ), 'the earlier delete is kept' );
+  assert_eq( 0, pw_count( 'SELECT COUNT(*) FROM analysisprofile WHERE aprofileID = 2' ), 'the earlier delete is kept' );
   assert_eq( 4, pw_count( 'SELECT COUNT(*) FROM protocol' ), 'the failed save is undone' );
 }
 
@@ -811,14 +811,31 @@ function test_pw_a_protocol_named_by_a_gmp_run_is_in_use_and_nothing_changes()
   assert_eq( 'DELETED', pw_delete( $db, 'protocol', 'alice', uuid(), pw_rev( 'protocol', 2 ), 2 )['outcome'], 'deletable once the run is gone' );
 }
 
-function test_pw_an_analysis_profile_named_by_a_run_is_deleted_as_the_legacy_procedure_does()
+function test_pw_an_analysis_profile_named_by_a_gmp_table_is_in_use_and_nothing_changes()
 {
-  pw_seed();
-  $legacy = pw_connect( 'legacy' );
-  assert_eq( 0, (int) pw_call( $legacy, 'delete_aprofile', 'alice', array( 2 ) )[0][0]['status'], 'legacy deletes a profile a run names' );
+  $cases = array(
+    'autoflow'                => array( 3, '' ),
+    'autoflowHistory'         => array( 4, '' ),
+    'autoflowAnalysis'        => array( 1, "INSERT INTO autoflowAnalysis ( tripleName, filename, aprofileGUID, invID, autoflowID ) VALUES ( '1A', 'f', '" . pw_guid( 1 ) . "', 1, 1 )" ),
+    'autoflowAnalysisHistory' => array( 1, "INSERT INTO autoflowAnalysisHistory ( requestID, tripleName, filename, aprofileGUID, invID, autoflowID ) VALUES ( 1, '1A', 'f', '" . pw_guid( 1 ) . "', 1, 1 )" ),
+  );
+  foreach ( $cases as $table => $c )
+  {
+    pw_seed();
+    $f = pw_connect( 'fixture' );
+    if ( $c[1] !== '' )
+      $f->query( $c[1] );
+    $f->close();
+    $db     = pw_connect();
+    $before = pw_state();
+    $row    = pw_delete( $db, 'aprofile', $c[0] === 3 ? 'admin' : ( $c[0] === 4 ? 'carol' : 'alice' ), uuid(), pw_rev( 'aprofile', $c[0] ), $c[0] );
+    assert_eq( 'IN_USE', $row['outcome'], "named in $table" );
+    assert_eq( $before, pw_state(), "$table: nothing changed, no operation record" );
+    assert_eq( 0, (int) q1( $db, 'SELECT @@in_transaction' ), "$table: no transaction left open" );
+  }
   pw_seed();
   $db = pw_connect();
-  assert_eq( 'DELETED', pw_delete( $db, 'aprofile', 'alice', uuid(), pw_rev( 'aprofile', 2 ), 2 )['outcome'], 'so does the atomic delete' );
+  assert_eq( 'DELETED', pw_delete( $db, 'aprofile', 'alice', uuid(), pw_rev( 'aprofile', 1 ), 1 )['outcome'], 'a profile no run names is deleted' );
 }
 
 function test_pw_a_repeated_delete_returns_the_original_result_and_keys_conflict()
@@ -882,6 +899,9 @@ function test_pw_delete_permissions_equal_the_legacy_procedures()
           $expect = 'NOT_PERMITTED';
         // The legacy procedure has no use check; the desktop refuses a protocol a GMP run names
         if ( $kind === 'protocol' && $expect === 'DELETED' && in_array( $id, array( 2, 4 ), true ) )
+          $expect = 'IN_USE';
+        // The profile delete refuses a profile a GMP run names, as the protocol delete does
+        if ( $kind === 'aprofile' && $expect === 'DELETED' && in_array( $id, array( 3, 4 ), true ) )
           $expect = 'IN_USE';
         assert_eq( $expect, $row['outcome'], "$kind $id as $person" );
         $classes[ $expect ] = true;
