@@ -404,9 +404,10 @@ main: BEGIN
       DECLARE CONTINUE HANDLER FOR SQLSTATE '45000'
       BEGIN
         GET DIAGNOSTICS CONDITION 1 l_msg = MESSAGE_TEXT;
-        IF ( l_msg LIKE 'us3 account authority:%' ) THEN
+        IF ( us3_is_authority_refusal( l_msg ) ) THEN
           SET l_refused = 1;
         ELSE
+          SET @US3_ACTOR_ID = NULL;
           RESIGNAL;
         END IF;
       END;

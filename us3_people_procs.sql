@@ -381,7 +381,7 @@ BEGIN
   DECLARE CONTINUE HANDLER FOR SQLSTATE '45000'
   BEGIN
     GET DIAGNOSTICS CONDITION 1 l_msg = MESSAGE_TEXT;
-    IF ( l_msg LIKE 'us3 account authority:%' ) THEN
+    IF ( us3_is_authority_refusal( l_msg ) ) THEN
       SET refused = 1;
     ELSE
       RESIGNAL;
@@ -445,7 +445,7 @@ BEGIN
   DECLARE CONTINUE HANDLER FOR SQLSTATE '45000'
   BEGIN
     GET DIAGNOSTICS CONDITION 1 l_msg = MESSAGE_TEXT;
-    IF ( l_msg LIKE 'us3 account authority:%' ) THEN
+    IF ( us3_is_authority_refusal( l_msg ) ) THEN
       SET refused = 1;
     ELSE
       RESIGNAL;
@@ -509,7 +509,7 @@ BEGIN
   DECLARE CONTINUE HANDLER FOR SQLSTATE '45000'
   BEGIN
     GET DIAGNOSTICS CONDITION 1 l_msg = MESSAGE_TEXT;
-    IF ( l_msg LIKE 'us3 account authority:%' ) THEN
+    IF ( us3_is_authority_refusal( l_msg ) ) THEN
       SET refused = 1;
     ELSE
       RESIGNAL;
@@ -573,7 +573,7 @@ BEGIN
   DECLARE CONTINUE HANDLER FOR SQLSTATE '45000'
   BEGIN
     GET DIAGNOSTICS CONDITION 1 l_msg = MESSAGE_TEXT;
-    IF ( l_msg LIKE 'us3 account authority:%' ) THEN
+    IF ( us3_is_authority_refusal( l_msg ) ) THEN
       SET refused = 1;
     ELSE
       RESIGNAL;
@@ -1189,6 +1189,17 @@ BEGIN
   RETURN l_id;
 END$$
 
+-- 1 when a trigger's message is one of the account authority refusals.
+DROP FUNCTION IF EXISTS us3_is_authority_refusal$$
+CREATE FUNCTION us3_is_authority_refusal( p_msg TEXT )
+  RETURNS TINYINT
+  DETERMINISTIC
+  NO SQL
+
+BEGIN
+  RETURN IF( p_msg LIKE 'us3 account authority:%', 1, 0 );
+END$$
+
 -- How long a web sign-in stays valid
 DROP FUNCTION IF EXISTS us3_session_expiry$$
 CREATE FUNCTION us3_session_expiry()
@@ -1198,6 +1209,26 @@ CREATE FUNCTION us3_session_expiry()
 
 BEGIN
   RETURN claim_clock_utc() + INTERVAL 12 HOUR;
+END$$
+
+-- Records a web sign-in for a person already authenticated. A token that is already in use is refused.
+DROP PROCEDURE IF EXISTS us3_web_session_start$$
+CREATE PROCEDURE us3_web_session_start( p_token  VARCHAR(128),
+                                        p_person INT,
+                                        p_method VARCHAR(16) )
+  MODIFIES SQL DATA
+
+BEGIN
+  DECLARE l_now DATETIME;
+  DECLARE l_end DATETIME;
+  DECLARE EXIT HANDLER FOR 1062 SELECT @NOTPERMITTED AS status, 0 AS personID;
+
+  SET l_now = claim_clock_utc();
+  SET l_end = us3_session_expiry();
+  DELETE FROM authSession WHERE hardExpires < l_now;
+  INSERT INTO authSession ( tokenHash, personID, method, created, expires, hardExpires, idleSeconds )
+  VALUES ( SHA2( p_token, 256 ), p_person, p_method, l_now, l_end, l_end, 43200 );
+  SELECT @OK AS status, p_person AS personID;
 END$$
 
 -- Opens a sign-in for an account with its own password. The database checks the password hash itself,
@@ -1212,7 +1243,6 @@ CREATE PROCEDURE account_session_open( p_token    VARCHAR(128),
 
 BEGIN
   DECLARE l_id  INT DEFAULT NULL;
-  DECLARE l_now DATETIME;
   DECLARE CONTINUE HANDLER FOR NOT FOUND SET l_id = NULL;
 
   CALL config();
@@ -1227,11 +1257,7 @@ BEGIN
     IF ( l_id IS NULL ) THEN
       SELECT @NOTPERMITTED AS status, 0 AS personID;
     ELSE
-      SET l_now = claim_clock_utc();
-      DELETE FROM authSession WHERE hardExpires <= l_now;
-      INSERT INTO authSession ( tokenHash, personID, method, created, expires, hardExpires, idleSeconds )
-      VALUES ( SHA2( p_token, 256 ), l_id, 'web', l_now, us3_session_expiry(), us3_session_expiry(), 43200 );
-      SELECT @OK AS status, l_id AS personID;
+      CALL us3_web_session_start( p_token, l_id, 'web' );
     END IF;
   END IF;
 END$$
@@ -1245,7 +1271,6 @@ CREATE PROCEDURE account_session_open_pam( p_token    VARCHAR(128),
 
 BEGIN
   DECLARE l_id  INT DEFAULT NULL;
-  DECLARE l_now DATETIME;
   DECLARE CONTINUE HANDLER FOR NOT FOUND SET l_id = NULL;
 
   CALL config();
@@ -1259,11 +1284,7 @@ BEGIN
     IF ( l_id IS NULL ) THEN
       SELECT @NOTPERMITTED AS status, 0 AS personID;
     ELSE
-      SET l_now = claim_clock_utc();
-      DELETE FROM authSession WHERE hardExpires <= l_now;
-      INSERT INTO authSession ( tokenHash, personID, method, created, expires, hardExpires, idleSeconds )
-      VALUES ( SHA2( p_token, 256 ), l_id, 'webpam', l_now, us3_session_expiry(), us3_session_expiry(), 43200 );
-      SELECT @OK AS status, l_id AS personID;
+      CALL us3_web_session_start( p_token, l_id, 'webpam' );
     END IF;
   END IF;
 END$$
@@ -1288,11 +1309,6 @@ BEGIN
   DECLARE l_actor INT DEFAULT NULL;
   DECLARE l_email VARCHAR(63) DEFAULT NULL;
   DECLARE l_name  VARCHAR(80) DEFAULT NULL;
-  DECLARE l_method  VARCHAR(16);
-  DECLARE l_created DATETIME;
-  DECLARE l_expires DATETIME;
-  DECLARE l_hard    DATETIME;
-  DECLARE l_idle    INT;
   DECLARE CONTINUE HANDLER FOR NOT FOUND SET l_email = NULL;
 
   CALL config();
@@ -1303,12 +1319,9 @@ BEGIN
     SELECT email, TRIM( CONCAT( COALESCE( fname, '' ), ' ', COALESCE( lname, '' ) ) ) INTO l_email, l_name
     FROM   people WHERE personID = l_actor;
     -- A password change ends the person's sessions; the one making the change keeps its own
-    SELECT method, created, expires, hardExpires, idleSeconds
-    INTO   l_method, l_created, l_expires, l_hard, l_idle
-    FROM   authSession WHERE tokenHash = SHA2( p_token, 256 );
+    SET @US3_KEEP_SESSION = SHA2( p_token, 256 );
     UPDATE people SET password = p_password WHERE personID = l_actor;
-    INSERT IGNORE INTO authSession ( tokenHash, personID, method, created, expires, hardExpires, idleSeconds )
-    VALUES ( SHA2( p_token, 256 ), l_actor, l_method, l_created, l_expires, l_hard, l_idle );
+    SET @US3_KEEP_SESSION = NULL;
     SET @US3_ACTOR_ID = l_actor;
     CALL us3_people_audit( l_actor, l_email, l_name, 'UPDATE', NULL, NULL );
     SET @US3_ACTOR_ID = NULL;

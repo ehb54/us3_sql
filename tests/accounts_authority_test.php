@@ -837,6 +837,7 @@ function test_signing_in_checks_the_credential_in_the_database()
   assert_eq( $ok, (int) $r[0][0]['status'] );
   assert_eq( 101, (int) $r[0][0]['personID'] );
   assert_eq( $ok, acct_update( $rt, $tok, 102, array( 'phone' => '9' ) ), 'the new session acts as person 101' );
+  assert_eq( $no, (int) multi( $rt, "CALL account_session_open( '$tok', 'one101@example.org', '$md5' )" )[0][0]['status'], 'a token already in use is refused, not an error' );
 
   // A PAM account cannot sign in with a stored password, and the PAM path refuses a non-PAM account
   assert_eq( $no, (int) multi( $rt, "CALL account_session_open( '" . bin2hex( random_bytes( 32 ) ) . "', 'pam103@example.org', '" . md5( 'x' ) . "' )" )[0][0]['status'], 'PAM account by password' );

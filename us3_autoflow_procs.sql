@@ -5943,28 +5943,28 @@ BEGIN
   SET @US3_LAST_ERROR = '';
   SET @LAST_INSERT_ID = 0;
 
-  IF ( us3_run_guard( p_personGUID, p_password, us3_esign_run_id( p_ID ), 'signer' ) = @OK
-       AND gmp_esign_may_archive( p_ID ) = 0 ) THEN
-    SET @US3_LAST_ERRNO = @NOTPERMITTED;
-    SET @US3_LAST_ERROR = 'MySQL: not permitted to copy this e-signature record to history';
+  IF ( us3_run_guard( p_personGUID, p_password, us3_esign_run_id( p_ID ), 'signer' ) = @OK ) THEN
+    IF ( gmp_esign_may_archive( p_ID ) = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NOTPERMITTED;
+      SET @US3_LAST_ERROR = 'MySQL: not permitted to copy this e-signature record to history';
 
-  ELSEIF ( @US3_LAST_ERRNO = @OK ) THEN
-    -- Explicit columns: the row-version columns are the history row's own
-    INSERT INTO autoflowGMPReportEsignHistory ( ID, autoflowID, autoflowName, operatorListJson,
-                                                reviewersListJson, approversListJson, smeListJson,
-                                                eSignStatusJson, eSignStatusAll, createUpdateLogJson, data )
-      SELECT ID, autoflowID, autoflowName, operatorListJson,
-             reviewersListJson, approversListJson, smeListJson,
-             eSignStatusJson, eSignStatusAll, createUpdateLogJson, data
-      FROM   autoflowGMPReportEsign WHERE ID = p_ID;
+    ELSE
+      -- Explicit columns: the row-version columns are the history row's own
+      INSERT INTO autoflowGMPReportEsignHistory ( ID, autoflowID, autoflowName, operatorListJson,
+                                                  reviewersListJson, approversListJson, smeListJson,
+                                                  eSignStatusJson, eSignStatusAll, createUpdateLogJson, data )
+        SELECT ID, autoflowID, autoflowName, operatorListJson,
+               reviewersListJson, approversListJson, smeListJson,
+               eSignStatusJson, eSignStatusAll, createUpdateLogJson, data
+        FROM   autoflowGMPReportEsign WHERE ID = p_ID;
 
-    IF ( ROW_COUNT() = 0 ) THEN
-      SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
-      SET @US3_LAST_ERROR = 'MySQL: no e-signature record was copied to history';
+      IF ( ROW_COUNT() = 0 ) THEN
+        SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
+        SET @US3_LAST_ERROR = 'MySQL: no e-signature record was copied to history';
+      END IF;
+
+      SET @LAST_INSERT_ID = LAST_INSERT_ID();
     END IF;
-    
-    SET @LAST_INSERT_ID = LAST_INSERT_ID();
-
   END IF;
 
   SELECT @US3_LAST_ERRNO AS status;
