@@ -19,7 +19,8 @@ function ps_logins()
 function ps_allowlist()
 {
   return array( 'validate_user', 'get_user_info', 'project_save_capabilities', 'save_project',
-                'save_project_in_import', 'delete_project', 'get_project_info', 'get_project_revision' );
+                'save_project_in_import', 'delete_project', 'get_project_info', 'get_project_revision',
+                'delete_project_atomic', 'delete_atomic_capabilities' );
 }
 
 function ps_connect( $who = 'app', $name = null )
