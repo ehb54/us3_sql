@@ -559,6 +559,7 @@ BEGIN
   CALL run_protocol_save_core( p_person_guid, p_credential, p_contract_version, p_request_key, p_payload );
 END$$
 
+-- Verifies the caller itself and refuses any kind other than protocol and aprofile.
 -- Returns outcome, target_id, revision (the revision the deleted row had).
 -- Lock order: operation record, protocol or profile root, its child rows, in-use reference rows (share).
 DROP PROCEDURE IF EXISTS run_protocol_delete_core$$
@@ -653,7 +654,7 @@ main: BEGIN
 
     SET @s1_stage = 'validate';
     SET l_outcome = 'INVALID_PAYLOAD';
-    IF ( p_kind NOT IN ( 'protocol', 'aprofile' ) ) THEN
+    IF ( p_kind IS NULL OR BINARY p_kind NOT IN ( 'protocol', 'aprofile' ) ) THEN
       SET @US3_LAST_ERROR = 'unknown record type';
       LEAVE body;
     END IF;

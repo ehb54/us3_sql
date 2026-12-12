@@ -3,7 +3,7 @@
 
 DELIMITER $$
 
--- Shared body of both save entries (p_mode is 'standalone' or 'import'); it verifies the caller itself.
+-- Shared body of both save entries (p_mode is 'standalone' or 'import'); it verifies the caller itself and refuses any other mode.
 -- Returns outcome, solution_id, solution_guid, revision; also CONSTITUENT_NOT_FOUND and CONSTITUENT_NOT_PERMITTED.
 DROP PROCEDURE IF EXISTS solution_save_core$$
 CREATE PROCEDURE solution_save_core( p_mode             VARCHAR(10),
@@ -111,19 +111,19 @@ main: BEGIN
 
   -- Transaction mode comes first, before any statement that could write or commit
   SELECT @@in_transaction INTO l_in_txn;
-  IF ( p_mode = 'standalone' AND l_in_txn = 1 ) THEN
+  IF ( BINARY p_mode = 'standalone' AND l_in_txn = 1 ) THEN
     SET @US3_LAST_ERROR = 'save_solution cannot run inside a transaction; use save_solution_in_import';
     SET @s1_stage = NULL;
     SELECT 'TRANSACTION_ACTIVE' AS outcome, NULL AS solution_id, NULL AS solution_guid,
            NULL AS revision;
     LEAVE main;
-  ELSEIF ( p_mode = 'import' AND l_in_txn = 0 ) THEN
+  ELSEIF ( BINARY p_mode = 'import' AND l_in_txn = 0 ) THEN
     SET @US3_LAST_ERROR = 'save_solution_in_import needs the caller''s open transaction';
     SET @s1_stage = NULL;
     SELECT 'TRANSACTION_REQUIRED' AS outcome, NULL AS solution_id, NULL AS solution_guid,
            NULL AS revision;
     LEAVE main;
-  ELSEIF ( p_mode NOT IN ( 'standalone', 'import' ) ) THEN
+  ELSEIF ( p_mode IS NULL OR BINARY p_mode NOT IN ( 'standalone', 'import' ) ) THEN
     SET @s1_stage = NULL;
     SELECT 'INVALID_PAYLOAD' AS outcome, NULL AS solution_id, NULL AS solution_guid,
            NULL AS revision;

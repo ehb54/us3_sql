@@ -4,7 +4,7 @@
 
 DELIMITER $$
 
--- Shared body of save_model and save_noise (p_kind is 'model' or 'noise'); it verifies the caller itself.
+-- Shared body of save_model and save_noise (p_kind is 'model' or 'noise'); it verifies the caller itself and refuses any other kind.
 -- Joins an open transaction through a savepoint and never commits it.
 -- Returns outcome, model_id or noise_id, the GUID, revision (the model's, after the write).
 -- Lock order: model row, then the noise row.
@@ -127,7 +127,7 @@ main: BEGIN
     SET l_outcome = 'INVALID_PAYLOAD';
     SET l_kind = CONCAT( p_kind, '.save' );
 
-    IF ( p_kind NOT IN ( 'model', 'noise' ) ) THEN
+    IF ( p_kind IS NULL OR BINARY p_kind NOT IN ( 'model', 'noise' ) ) THEN
       SET @US3_LAST_ERROR = 'unknown record type';
       LEAVE body;
     END IF;
