@@ -1561,7 +1561,7 @@ BEGIN
   IF ( p_level >= 3 ) THEN
     RETURN 1;
   END IF;
-  IF ( p_level = 2 AND p_ownerID = p_actor ) THEN
+  IF ( p_ownerID = p_actor ) THEN
     RETURN 1;
   END IF;
   RETURN EXISTS ( SELECT 1 FROM permits WHERE personID = p_ownerID AND collaboratorID = p_actor );

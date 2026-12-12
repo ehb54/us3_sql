@@ -73,6 +73,19 @@ function test_report_documents_are_read_only_through_an_authorized_parent()
   // Report 9702 (owner 110): only the owner and levels 3 to 5. Level 1 without a grant is refused.
   assert_eq( array( 104, 105, 106, 110 ), s5_readers( 9702, 9713, 9713, 9723 ), 'readers of the second report' );
   assert_true( ! s5_ok( 'report_read_authorize', null, 9701 ), 'a bad token is refused' );
+
+  // A level 1 person reads their own report, and nobody else's without a grant
+  $root = s5_root();
+  make_person( $root, 111, 1 );
+  $root->query( "INSERT INTO report ( reportID, reportGUID, experimentID, runID, title ) VALUES ( 9703, '" . uuid() . "', 9401, 'run9403', 't3' )" );
+  $root->query( 'INSERT INTO reportPerson ( reportID, personID ) VALUES ( 9703, 111 )' );
+  assert_true( s5_ok( 'report_read_authorize', 111, 9703 ), 'a level 1 owner reads their own report' );
+  assert_true( ! s5_ok( 'report_read_authorize', 111, 9701 ), 'a level 1 person does not read another owner\'s report' );
+  assert_true( ! s5_ok( 'report_read_authorize', 102, 9703 ), 'nor does a level 1 person without a grant read the level 1 owner\'s' );
+  $root->query( 'DELETE FROM reportPerson WHERE reportID = 9703' );
+  $root->query( 'DELETE FROM report WHERE reportID = 9703' );
+  $root->query( 'DELETE FROM people WHERE personID = 111' );
+  $root->close();
   assert_eq( 103, (int) acall( 'report_read_authorize', 104, array( 9701 ) )[0][0]['ownerID'], 'the owner comes back' );
 
   // A document with no link has no parent: refused for everyone, administrators too. So is an ID that does not exist
@@ -124,7 +137,7 @@ function test_the_report_picker_and_list_follow_the_same_scope()
   assert_eq( array( 0, array( 9701 ) ), $list( 109, 103 ), 'and those of an investigator that granted them' );
   assert_true( $list( 109, 110 )[0] !== 0, 'but not those of another investigator' );
   assert_eq( array( 0, array( 9701 ) ), $list( 102, 103 ), 'level 1 lists a grantor' );
-  assert_true( $list( 102, 102 )[0] !== 0, 'level 1 has no reports of their own to list' );
+  assert_eq( array( 0, array() ), $list( 102, 102 ), 'level 1 may list their own reports, of which there are none here' );
   assert_true( $list( 101, 103 )[0] !== 0, 'level 0 lists nothing' );
   assert_eq( array( 0, array( 9702 ) ), $list( 104, 110 ), 'level 3 lists any investigator, as in 4.2' );
   assert_true( $list( 108, 103 )[0] !== 0, 'level 0 with a grant lists nothing' );
