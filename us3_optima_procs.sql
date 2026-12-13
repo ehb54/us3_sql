@@ -196,7 +196,8 @@ END$$
 -- Records an operation the operator requested, with the reviewed input of a submission.
 -- p_payload members, all required: kind, instrument_id, autoflow_id, expected_run_id, expected_stage, reason,
 -- confirm_method, reviewed.
---   submit:  autoflow_id, expected_run_id and expected_stage null, reviewed {protocol_id, protocol_revision, input, input_sha256}
+--   submit:  autoflow_id, expected_run_id and expected_stage null, reviewed {protocol_id, protocol_revision, input, input_sha256}.
+--            Refused (UNSETTLED) while another submission to the instrument is PENDING, DISPATCHED or UNCERTAIN.
 --   stop, skip: autoflow_id, expected_run_id and expected_stage integers, a reason, confirm_method (password, pam or
 --               none: how the operator's identity was confirmed), reviewed null. Refused (IN_USE) while another
 --               command holds the instrument's slot.
@@ -428,9 +429,10 @@ main: BEGIN
       LEAVE body;
     END IF;
 
-    -- Commands for one instrument are serialized on its row, taken before this transaction's first plain read
-    -- so the slot check below sees every command committed before the lock was granted
-    IF ( l_kind IN ( 'stop', 'skip' ) ) THEN
+    -- Commands and submissions for one instrument are serialized on its row, taken before this transaction's first
+    -- plain read so the checks below see every operation committed before the lock was granted
+    -- Lock order: operationRecord, instrument, protocol; never an existing operation row, which other writers lock first
+    IF ( l_kind IN ( 'stop', 'skip', 'submit' ) ) THEN
       SELECT instrumentID INTO l_dummy FROM instrument WHERE instrumentID = l_instr FOR UPDATE;
     END IF;
 
@@ -456,6 +458,17 @@ main: BEGIN
       IF ( l_busy IS NOT NULL ) THEN
         SET l_outcome = 'IN_USE';
         SET @US3_LAST_ERROR = CONCAT( 'another command is in progress for this instrument: ', l_busy );
+        LEAVE body;
+      END IF;
+    END IF;
+
+    -- One submission per instrument until it is settled
+    IF ( l_kind = 'submit' ) THEN
+      SELECT MIN( operationID ) INTO l_busy FROM optimaOperation
+      WHERE  instrumentID = l_instr AND kind = 'submit' AND state IN ( 'PENDING', 'DISPATCHED', 'UNCERTAIN' );
+      IF ( l_busy IS NOT NULL ) THEN
+        SET l_outcome = 'UNSETTLED';
+        SET @US3_LAST_ERROR = CONCAT( 'another submission to this instrument is not settled: ', l_busy );
         LEAVE body;
       END IF;
     END IF;

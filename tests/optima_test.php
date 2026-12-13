@@ -238,9 +238,9 @@ function test_optima_same_operation_id_replays_and_changed_input_conflicts()
 
 function test_optima_concurrent_identical_records_commit_once()
 {
-  $f = op_fixture();
   for ( $round = 0; $round < 3; $round++ )
   {
+    $f   = op_fixture();
     $id  = uuid();
     $a   = connect();
     $b   = connect();
@@ -1274,6 +1274,31 @@ function test_optima_a_blocked_handoff_is_acknowledged_once()
 // worker. Returns [operation ID, worker, generation].
 function op_submit_dispatched( $f, $template = true, $review = false, $zone = null )
 {
+  return op_alongside( $f, function () use ( $f, $template, $review, $zone ) { return op_submit_dispatched_now( $f, $template, $review, $zone ); } );
+}
+
+// Test setup only: runs $fn with the instrument's unsettled submissions parked, so several can be held at once
+function op_alongside( $f, $fn )
+{
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  $held = q( $root, "SELECT operationID, state FROM optimaOperation WHERE instrumentID = {$f['instr']} AND kind = 'submit'
+                     AND state IN ( 'PENDING', 'DISPATCHED', 'UNCERTAIN' )" );
+  foreach ( $held as $h )
+    $root->query( "UPDATE optimaOperation SET state = 'REFUSED' WHERE operationID = '{$h['operationID']}'" );
+  try
+  {
+    return $fn();
+  }
+  finally
+  {
+    foreach ( $held as $h )
+      $root->query( "UPDATE optimaOperation SET state = '{$h['state']}' WHERE operationID = '{$h['operationID']}'" );
+  }
+}
+
+function op_submit_dispatched_now( $f, $template, $review, $zone )
+{
   $payload = json_decode( op_gmp_payload( $f, array(), $review ), true );
   $input = json_encode( array( 'contract' => 1, 'marker' => 'lims:m1', 'protocol_xml' => '<p/>',
                                'instrument' => array( 'id' => (int) $f['instr'], 'name' => $f['name'] ), 'run' => array( 'name' => 'run-gr' ),
@@ -1369,6 +1394,7 @@ function test_optima_connector_queue_reviewed_input_take_back_and_checkpoint()
   assert_eq( (int) $f['exp'], (int) json_decode( op_call( 'optima_reviewed_input_get', null, array( $s['id'] ) )['native_ids'], true )['experiment_id'], 'read back' );
 
   // A dispatched command is never taken again, and is not queued
+  $f = op_fixture();
   op_bound( $f );
   list( $cid, $cg ) = op_dispatched( $f, 'stop' );
   op_expire( $cid );
@@ -1520,4 +1546,96 @@ function test_optima_run_bind_select_picks_one_recorded_run()
   assert_eq( array( 1, 901, 'the first start', array( 'seen' => array( 501, 502 ) ) ),
              array( (int) $rows[501]['selected'], (int) $rows[501]['selected_by'], $rows[501]['reason'], json_decode( $rows[501]['evidence'], true ) ), 'recorded' );
   assert_eq( 0, (int) $rows[502]['selected'], 'the other stays recorded' );
+}
+
+// Nothing of the operation is stored
+function op_nothing_stored( $id, $label )
+{
+  $db = connect();
+  foreach ( array( 'operationRecord', 'optimaOperation', 'optimaReviewedInput' ) as $t )
+    assert_eq( 0, q1( $db, "SELECT COUNT(*) FROM $t WHERE operationID = '$id'" ), "$label: nothing in $t" );
+}
+
+function test_optima_a_submit_is_refused_while_another_submit_to_the_instrument_is_unsettled()
+{
+  $f = op_fixture();
+  $other = op_fixture();
+  $first = op_record( $f, 'submit' );
+  assert_eq( 'SAVED', $first['outcome'], 'first submit' );
+  $id = $first['id'];
+
+  $u = op_record( $f, 'submit' );
+  assert_eq( 'UNSETTLED', $u['outcome'], 'refused while the first is PENDING' );
+  assert_true( strpos( $u['error'], $id ) !== false, 'names the unsettled submission' );
+  assert_eq( null, $u['operation_id'], 'no operation shown' );
+  op_nothing_stored( $u['id'], 'pending' );
+
+  $again = op_record( $f, 'submit', array(), 901, $id );
+  assert_eq( 'REPLAYED', $again['outcome'], 'the first operation replays' );
+  assert_eq( $first['input_id'], $again['input_id'], 'its recorded input' );
+  assert_eq( 'SAVED', op_record( $other, 'submit' )['outcome'], 'another instrument is not blocked' );
+
+  // DISPATCHED
+  $w = uuid();
+  $g = (int) op_claim( $w, $id )['generation'];
+  assert_eq( 'SAVED', op_call( 'optima_operation_dispatch', null, array( $w, $id, $g, null, null ) )['outcome'], 'dispatched' );
+  $u = op_record( $f, 'submit' );
+  assert_eq( 'UNSETTLED', $u['outcome'], 'refused while the first is DISPATCHED' );
+  op_nothing_stored( $u['id'], 'dispatched' );
+  assert_eq( 'REPLAYED', op_record( $f, 'submit', array(), 901, $id )['outcome'], 'replay after dispatch' );
+
+  // UNCERTAIN
+  op_expire( $id );
+  op_call( 'optima_operation_recover', null );
+  assert_eq( 'UNCERTAIN', op_state( $id )['state'], 'uncertain' );
+  $u = op_record( $f, 'submit' );
+  assert_eq( 'UNSETTLED', $u['outcome'], 'refused while the first is UNCERTAIN' );
+  op_nothing_stored( $u['id'], 'uncertain' );
+
+  // Settled DONE, then FAILED
+  assert_eq( 'SAVED', op_call( 'optima_operation_reconcile', 901, array( $id, 'DONE', '{"seen":"experiment"}' ) )['outcome'], 'reconciled' );
+  $second = op_record( $f, 'submit' );
+  assert_eq( 'SAVED', $second['outcome'], 'allowed once the first is DONE' );
+  $w = uuid();
+  $g = (int) op_claim( $w, $second['id'] )['generation'];
+  assert_eq( 'SAVED', op_call( 'optima_operation_finish', null, array( $w, $second['id'], $g, 'FAILED', null ) )['outcome'], 'second failed' );
+  assert_eq( 'SAVED', op_record( $f, 'submit' )['outcome'], 'allowed once the second FAILED' );
+  assert_eq( 'REPLAYED', op_record( $f, 'submit', array(), 901, $id )['outcome'], 'the first still replays' );
+}
+
+function test_optima_concurrent_submits_to_one_instrument_record_one()
+{
+  // The second request waits on the instrument lock and refuses once the holder commits its submission
+  $f = op_fixture();
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  $root->query( 'START TRANSACTION' );
+  $root->query( "SELECT instrumentID FROM instrument WHERE instrumentID = {$f['instr']} FOR UPDATE" );
+  $held = uuid();
+  $root->query( "INSERT INTO optimaOperation ( operationID, kind, instrumentID, actorID, state, createdAt, updatedAt )
+                 VALUES ( '$held', 'submit', {$f['instr']}, 901, 'PENDING', UTC_TIMESTAMP(), UTC_TIMESTAMP() )" );
+  $b = connect();
+  $bid = uuid();
+  $b->query( op_sql( $b, 'optima_operation_record', 901, array( $bid, op_payload( $f, 'submit' ) ) ), MYSQLI_ASYNC );
+  $read = array( $b );
+  $err = $rej = array();
+  assert_eq( 0, mysqli_poll( $read, $err, $rej, 0, 500000 ), 'the second request waits on the instrument' );
+  $root->query( 'COMMIT' );
+  $r = tl_reap( $b )[0];
+  assert_eq( 'UNSETTLED', $r['outcome'], 'and then refuses' );
+  op_nothing_stored( $bid, 'blocked request' );
+
+  // Two requests at once: one is recorded
+  for ( $round = 0; $round < 3; $round++ )
+  {
+    $f = op_fixture();
+    $a = connect();
+    $b = connect();
+    $a->query( op_sql( $a, 'optima_operation_record', 901, array( uuid(), op_payload( $f, 'submit' ) ) ), MYSQLI_ASYNC );
+    $b->query( op_sql( $b, 'optima_operation_record', 901, array( uuid(), op_payload( $f, 'submit' ) ) ), MYSQLI_ASYNC );
+    $o = array( tl_reap( $a )[0]['outcome'], tl_reap( $b )[0]['outcome'] );
+    sort( $o );
+    assert_eq( array( 'SAVED', 'UNSETTLED' ), $o, "round $round one submit recorded" );
+    assert_eq( 1, q1( connect(), "SELECT COUNT(*) FROM optimaOperation WHERE kind = 'submit' AND instrumentID = {$f['instr']}" ), "round $round one operation" );
+  }
 }
