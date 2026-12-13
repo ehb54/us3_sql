@@ -12,6 +12,28 @@ CREATE PROCEDURE save_gmp_run( p_person_guid      CHAR(36),
                                p_request_key      CHAR(36),
                                p_payload          LONGTEXT CHARACTER SET utf8mb4 )
   MODIFIES SQL DATA
+BEGIN
+  CALL save_gmp_run_core( p_person_guid, p_credential, NULL, p_contract_version, p_request_key, p_payload,
+                          @gr_outcome, @gr_run_id, @gr_review_id, @gr_status_id );
+  SELECT @gr_outcome AS outcome, @gr_run_id AS autoflow_id, @gr_review_id AS gmp_review_id, @gr_status_id AS status_id;
+END$$
+
+-- save_gmp_run's one implementation. With p_operation_id null the signed-in person acts. Otherwise the caller
+-- must be the Optima plugin's service account and the run is created for the stored operator of that dispatched
+-- submission (optima_submit_actor), for the native experiment it saved, as optima_run_create does.
+-- The result goes to the OUT parameters, for the caller to return.
+DROP PROCEDURE IF EXISTS save_gmp_run_core$$
+CREATE PROCEDURE save_gmp_run_core( p_person_guid      CHAR(36),
+                                    p_credential       VARCHAR(80),
+                                    p_operation_id     CHAR(36),
+                                    p_contract_version INT UNSIGNED,
+                                    p_request_key      CHAR(36),
+                                    p_payload          LONGTEXT CHARACTER SET utf8mb4,
+                                    OUT p_outcome      VARCHAR(32),
+                                    OUT p_run_id       INT,
+                                    OUT p_review_id    INT,
+                                    OUT p_status_id    INT )
+  MODIFIES SQL DATA
 
 main: BEGIN
   DECLARE l_outcome     VARCHAR(32) DEFAULT 'WRITE_FAILED';
@@ -47,6 +69,8 @@ main: BEGIN
   DECLARE l_rec_receipt TEXT;
   DECLARE l_auto        BIGINT;
   DECLARE l_next        BIGINT;
+  DECLARE l_signed      INT;
+  DECLARE l_prev_act    INT;
 
   DECLARE f_protname    VARCHAR(80) CHARACTER SET utf8mb4;
   DECLARE f_cellchnum   VARCHAR(80) CHARACTER SET utf8mb4;
@@ -72,22 +96,24 @@ main: BEGIN
     GET DIAGNOSTICS CONDITION 1 l_errno = MYSQL_ERRNO, @US3_LAST_ERROR = MESSAGE_TEXT;
     SET @US3_LAST_ERRNO = l_errno;
     SET @gr_stage = NULL;
+    SET @US3_ACTING_ID = l_prev_act;
     IF l_own = 1 THEN
       ROLLBACK;
     END IF;
-    SELECT 'WRITE_FAILED' AS outcome, NULL AS autoflow_id, NULL AS gmp_review_id, NULL AS status_id;
+    SET p_outcome = 'WRITE_FAILED', p_run_id = NULL, p_review_id = NULL, p_status_id = NULL;
   END;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
   SET @gr_stage = 'entry';
+  SET l_prev_act = @US3_ACTING_ID;
 
   SELECT @@in_transaction INTO l_in_txn;
   IF ( l_in_txn = 1 ) THEN
     SET @US3_LAST_ERROR = 'save_gmp_run cannot run inside a transaction';
     SET @gr_stage = NULL;
-    SELECT 'TRANSACTION_ACTIVE' AS outcome, NULL AS autoflow_id, NULL AS gmp_review_id, NULL AS status_id;
+    SET p_outcome = 'TRANSACTION_ACTIVE', p_run_id = NULL, p_review_id = NULL, p_status_id = NULL;
     LEAVE main;
   END IF;
 
@@ -95,9 +121,17 @@ main: BEGIN
     SET @gr_stage = 'auth';
     SET l_status = verify_user( p_person_guid, p_credential );
     SET l_actor  = @US3_ID;
+    SET l_signed = @US3_ID;
     IF ( l_status <> @OK OR l_actor IS NULL ) THEN
       SET l_outcome = 'NOT_PERMITTED';
       LEAVE body;
+    END IF;
+    IF ( p_operation_id IS NOT NULL ) THEN
+      SET l_actor = optima_submit_actor( l_signed, p_operation_id );
+      IF ( l_actor IS NULL ) THEN
+        SET l_outcome = 'NOT_PERMITTED';
+        LEAVE body;
+      END IF;
     END IF;
 
     IF ( p_contract_version IS NULL OR p_contract_version <> 1 ) THEN
@@ -277,6 +311,13 @@ main: BEGIN
     SET l_canon = CONCAT( l_canon, '|', COALESCE( l_etype, '~' ) );
     SET l_sha = SHA2( l_canon, 256 );
 
+    -- For a submission: the instrument variant, for the native experiment it saved
+    IF ( p_operation_id IS NOT NULL
+         AND ( l_variant <> 'instrument' OR NOT ( f_expid <=> optima_submit_experiment( p_operation_id ) ) ) ) THEN
+      SET @US3_LAST_ERROR = 'a submission''s run is an instrument run for the native experiment it saved';
+      LEAVE body;
+    END IF;
+
     -- The counter is raised outside the unit of work (ALTER TABLE commits)
     SET @gr_stage = 'counter';
     SELECT `AUTO_INCREMENT` INTO l_auto FROM information_schema.TABLES
@@ -293,6 +334,9 @@ main: BEGIN
     SET @gr_stage = 'begin';
     START TRANSACTION;
     SET l_own = 1;
+    IF ( p_operation_id IS NOT NULL ) THEN
+      SET @US3_ACTING_ID = l_actor;    -- the rows are the operator's
+    END IF;
 
     -- Claim the request key. A concurrent identical request waits here for this one to end.
     SET @gr_stage = 'claim';
@@ -300,7 +344,7 @@ main: BEGIN
       DECLARE CONTINUE HANDLER FOR 1062 SET l_dup = 1;
       INSERT INTO operationRecord ( operationID, kind, roots, actingPersonID, authPersonID,
                                     client, requestSHA256 )
-      VALUES ( l_key, 'gmprun.create', '[]', l_actor, l_actor,
+      VALUES ( l_key, 'gmprun.create', '[]', l_actor, l_signed,
                LEFT( COALESCE( @US3_CLIENT, SUBSTRING_INDEX( USER(), '@', 1 ) ), 64 ), l_sha );
     END;
 
@@ -326,8 +370,17 @@ main: BEGIN
     END IF;
 
     -- Whose run it may be, as add_autoflow_record requires
-    IF ( verify_owner_permission( p_person_guid, p_credential, f_invid, NULL ) <> @OK ) THEN
+    IF ( p_operation_id IS NULL AND verify_owner_permission( p_person_guid, p_credential, f_invid, NULL ) <> @OK ) THEN
       SET l_outcome = 'NOT_PERMITTED';
+      LEAVE body;
+    END IF;
+    -- The same rule for the stored operator: the investigator, an instrument permit holder or an administrator
+    IF ( p_operation_id IS NOT NULL
+         AND NOT ( f_invid <=> l_actor
+                   OR EXISTS ( SELECT 1 FROM permits WHERE personID = l_actor AND instrumentID IS NOT NULL )
+                   OR COALESCE( ( SELECT userlevel FROM people WHERE personID = l_actor ), 0 ) >= @US3_ADMIN ) ) THEN
+      SET l_outcome = 'NOT_PERMITTED';
+      SET @US3_LAST_ERROR = 'MySQL: you may not save a record for another investigator';
       LEAVE body;
     END IF;
 
@@ -431,6 +484,7 @@ main: BEGIN
   END body;
 
   SET @gr_stage = 'finish';
+  SET @US3_ACTING_ID = l_prev_act;
   IF ( l_outcome = 'SAVED' ) THEN
     COMMIT;
   ELSEIF ( l_own = 1 ) THEN
@@ -443,7 +497,7 @@ main: BEGIN
     SET l_review_id = NULL;
     SET l_status_id = NULL;
   END IF;
-  SELECT l_outcome AS outcome, l_run_id AS autoflow_id, l_review_id AS gmp_review_id, l_status_id AS status_id;
+  SET p_outcome = l_outcome, p_run_id = l_run_id, p_review_id = l_review_id, p_status_id = l_status_id;
 END$$
 
 -- Resets a failed run to LIVE_UPDATE in one transaction; returns outcome, autoflow_id, current_status. STATUS_CHANGED: not at expected_status.

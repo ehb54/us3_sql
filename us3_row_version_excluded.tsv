@@ -40,3 +40,14 @@ access_accepted_run	access administration state, written only by the access proc
 access_run_import	access administration state, written only by the access procedures and audited in access_audit
 authSession	sign-in sessions, made and ended by the session procedures and deleted when they expire
 authSessionIssuer	registered issuer database accounts, set when the instance is provisioned
+optimaOperation	Optima plugin operation state, written only by the Optima procedures under the operation row lock and its lease generation
+optimaReviewedInput	Optima plugin reviewed submission input, written once and never changed
+optimaRunBinding	Optima plugin run bindings, written only by optima_run_bind under the run lock
+optimaObservation	Optima plugin connection observations, overwritten by each observation
+optimaCommandOutcome	Optima plugin command outcomes, written only by the Optima procedures under the operation row lock
+optimaArtifact	Optima plugin published artifacts, written once with the workflow advance and never changed
+optimaServiceAccount	Optima plugin service accounts, set when the plugin is provisioned
+optimaArtifactFile	Optima plugin published files, written once with the artifact
+optimaArtifactChunk	Optima plugin published file content, written once with the artifact
+optimaArtifactUpload	Optima plugin staged uploads, discarded at publication
+optimaSetting	Optima plugin settings, set when the plugin is provisioned

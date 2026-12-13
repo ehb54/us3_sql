@@ -2715,6 +2715,9 @@ CREATE TABLE IF NOT EXISTS access_run_import (
   UNIQUE KEY uq_access_run_import_experiment (experimentID) )
 ENGINE = InnoDB;
 
+-- Optima acquisition plugin tables (their one definition)
+SOURCE us3_optima.sql
+
 -- Row-version sequence, operation records and columns, after the data above
 SOURCE us3_row_versions.sql
 
