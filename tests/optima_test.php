@@ -1063,6 +1063,40 @@ function test_optima_handoff_worker_reads_the_queue_and_the_context_as_the_servi
   assert_eq( array( 'NOT_FOUND', null ), array( $miss['outcome'], $miss['chromatic_aberration'] ), 'unknown, with the column' );
 }
 
+function test_optima_an_exhausted_handoff_keeps_its_last_attempts_problems()
+{
+  $f = op_fixture();
+  op_bound( $f );
+  root_exec( "REPLACE INTO optimaSetting ( name, value ) VALUES ( 'handoff_max_attempts', '2' )" );
+  try
+  {
+    $h = op_record( $f, 'handoff' );
+    $w = uuid();
+    $note = function ( $g, $problem ) use ( $w, $h )
+    {
+      $ev = json_encode( array( 'status' => 'partial', 'message' => 'The converted set is incomplete.', 'problems' => array( $problem ) ) );
+      return op_call( 'optima_handoff_note', null, array( $w, $h['id'], $g, $ev ) )['outcome'];
+    };
+    $g = (int) op_claim( $w, $h['id'] )['generation'];
+    assert_eq( 'SAVED', $note( $g, 'missing file a' ), 'first attempt noted' );
+    assert_eq( 'LEASE_NOT_HELD', $note( $g + 1, 'x' ), 'another generation is refused' );
+    assert_eq( 'NOT_PERMITTED', op_call( 'optima_handoff_note', null, array( $w, $h['id'], $g, '{}' ), 901 )['outcome'], 'only the service account' );
+    op_call( 'optima_operation_lease', null, array( 'release', $w, $h['id'], $g, null ) );
+    $g = (int) op_claim( $w, $h['id'] )['generation'];
+    assert_eq( 'SAVED', $note( $g, 'unexpected file b' ), 'last attempt noted' );
+    op_call( 'optima_operation_lease', null, array( 'release', $w, $h['id'], $g, null ) );
+    $st = op_state( $h['id'] );
+    assert_eq( 'ATTEMPTS_EXHAUSTED', $st['outcome'], 'outcome' );
+    $ev = json_decode( $st['evidence'], true );
+    assert_eq( array( 'unexpected file b' ), $ev['before']['last_attempt']['problems'] ?? null, 'the last attempt\'s problems are kept' );
+    assert_eq( 'STATUS_CHANGED', $note( $g, 'late' ), 'a finished handoff is not noted' );
+  }
+  finally
+  {
+    root_exec( "DELETE FROM optimaSetting WHERE name = 'handoff_max_attempts'" );
+  }
+}
+
 function test_optima_a_handoff_stops_after_its_attempts()
 {
   $f = op_fixture();

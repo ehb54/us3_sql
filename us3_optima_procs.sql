@@ -1429,6 +1429,103 @@ main: BEGIN
   CALL optima_result( l_outcome, IF( l_show = 1, l_key, NULL ), NULL );
 END$$
 
+-- Records the evidence of a handoff attempt that the worker is about to release (an incomplete set, for example), as
+-- evidence.last_attempt of the PENDING operation it holds, so that optima_handoff_exhaust keeps it. Service account only.
+-- outcome: SAVED, NOT_PERMITTED, NOT_FOUND, INVALID_PAYLOAD, LEASE_NOT_HELD, STATUS_CHANGED (not a PENDING handoff).
+DROP PROCEDURE IF EXISTS optima_handoff_note$$
+CREATE PROCEDURE optima_handoff_note( p_person_guid  CHAR(36),
+                                      p_credential   VARCHAR(80),
+                                      p_worker       CHAR(36),
+                                      p_operation_id CHAR(36),
+                                      p_generation   INT,
+                                      p_evidence     LONGTEXT CHARACTER SET utf8mb4 )
+  MODIFIES SQL DATA
+
+main: BEGIN
+  DECLARE l_auth    INT DEFAULT NULL;
+  DECLARE l_outcome VARCHAR(32) DEFAULT 'WRITE_FAILED';
+  DECLARE l_own     TINYINT DEFAULT 0;
+  DECLARE l_show    TINYINT DEFAULT 0;
+  DECLARE l_key     CHAR(36) DEFAULT NULL;
+  DECLARE l_worker  CHAR(36) DEFAULT NULL;
+  DECLARE l_found   TINYINT DEFAULT 0;
+  DECLARE l_state   VARCHAR(16);
+  DECLARE l_kind    VARCHAR(16);
+  DECLARE l_owner   CHAR(36);
+  DECLARE l_gen     INT;
+
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    DECLARE l_errno INT;
+    GET DIAGNOSTICS CONDITION 1 l_errno = MYSQL_ERRNO, @US3_LAST_ERROR = MESSAGE_TEXT;
+    SET @US3_LAST_ERRNO = l_errno;
+    IF l_own = 1 THEN
+      ROLLBACK;
+    END IF;
+    CALL optima_result( 'WRITE_FAILED', NULL, NULL );
+  END;
+
+  CALL config();
+  SET @US3_LAST_ERRNO = @OK;
+  SET @US3_LAST_ERROR = '';
+
+  IF ( @@in_transaction = 1 ) THEN
+    SET @US3_LAST_ERROR = 'optima_handoff_note cannot run inside a transaction';
+    CALL optima_result( 'TRANSACTION_ACTIVE', NULL, NULL );
+    LEAVE main;
+  END IF;
+
+  body: BEGIN
+    SET @US3_ID = NULL;
+    SET l_auth = verify_user( p_person_guid, p_credential );
+    IF ( l_auth <> @OK OR @US3_ID IS NULL OR optima_is_service( @US3_ID ) = 0 ) THEN
+      SET l_outcome = 'NOT_PERMITTED';
+      SET @US3_LAST_ERROR = 'MySQL: only the plugin''s service account notes a handoff attempt';
+      LEAVE body;
+    END IF;
+    SET l_outcome = 'INVALID_PAYLOAD';
+    IF ( NOT optima_uuid_ok( p_worker ) OR NOT optima_uuid_ok( p_operation_id ) OR p_generation IS NULL
+         OR p_evidence IS NULL OR JSON_VALID( p_evidence ) = 0 OR JSON_TYPE( p_evidence ) <> 'OBJECT' ) THEN
+      SET @US3_LAST_ERROR = 'a note needs the worker and operation GUIDs, the lease generation and a JSON object';
+      LEAVE body;
+    END IF;
+    SET l_key    = LOWER( p_operation_id );
+    SET l_worker = LOWER( p_worker );
+
+    START TRANSACTION;
+    SET l_own = 1;
+    SELECT state, kind, leaseOwner, leaseGeneration, 1 INTO l_state, l_kind, l_owner, l_gen, l_found
+    FROM   optimaOperation WHERE operationID = l_key FOR UPDATE;
+    IF ( l_found = 0 ) THEN
+      SET l_outcome = 'NOT_FOUND';
+      SET @US3_LAST_ERROR = 'no such operation';
+      LEAVE body;
+    END IF;
+    SET l_show = 1;
+    IF ( l_kind <> 'handoff' OR l_state <> 'PENDING' ) THEN
+      SET l_outcome = 'STATUS_CHANGED';
+      SET @US3_LAST_ERROR = CONCAT( 'a ', l_state, ' ', l_kind, ' operation is not noted' );
+      LEAVE body;
+    END IF;
+    IF ( NOT ( l_owner <=> l_worker AND l_gen <=> p_generation ) ) THEN
+      SET l_outcome = 'LEASE_NOT_HELD';
+      SET @US3_LAST_ERROR = 'the worker does not hold the operation';
+      LEAVE body;
+    END IF;
+    UPDATE optimaOperation
+    SET    evidence = JSON_OBJECT( 'last_attempt', JSON_EXTRACT( p_evidence, '$' ) ), updatedAt = claim_clock_utc()
+    WHERE  operationID = l_key;
+    SET l_outcome = 'SAVED';
+  END body;
+
+  IF ( l_outcome = 'SAVED' ) THEN
+    COMMIT;
+  ELSEIF ( l_own = 1 ) THEN
+    ROLLBACK;
+  END IF;
+  CALL optima_result( l_outcome, IF( l_show = 1, l_key, NULL ), l_worker );
+END$$
+
 -- Records that a person reviewed a handoff that ended FAILED as blocked (BLOCKED) or after its attempts
 -- (ATTEMPTS_EXHAUSTED). The operation stays FAILED. p_evidence is a JSON object with a reason and optionally a
 -- deviation reference. evidence.acknowledged gets by, at, reason, deviation and the evidence given, once: a repeat
