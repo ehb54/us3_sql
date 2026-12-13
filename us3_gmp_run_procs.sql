@@ -20,8 +20,9 @@ END$$
 
 -- save_gmp_run's one implementation. With p_operation_id null the signed-in person acts. Otherwise the caller
 -- must be the Optima plugin's service account and the run is created for the stored operator of that dispatched
--- submission (optima_submit_actor), for the native experiment it saved, as optima_run_create does.
--- The result goes to the OUT parameters, for the caller to return.
+-- submission (optima_submit_actor), for the native experiment it saved, as optima_run_create does: only the
+-- canonical operation ID, contract 1, the request key derived from it and the reviewed payload with the saved
+-- experiment and log time are accepted. The result goes to the OUT parameters, for the caller to return.
 DROP PROCEDURE IF EXISTS save_gmp_run_core$$
 CREATE PROCEDURE save_gmp_run_core( p_person_guid      CHAR(36),
                                     p_credential       VARCHAR(80),
@@ -71,6 +72,12 @@ main: BEGIN
   DECLARE l_next        BIGINT;
   DECLARE l_signed      INT;
   DECLARE l_prev_act    INT;
+  DECLARE l_op_input    LONGTEXT CHARACTER SET utf8mb4;
+  DECLARE l_op_native   LONGTEXT CHARACTER SET utf8mb4;
+  DECLARE l_op_payload  LONGTEXT CHARACTER SET utf8mb4;
+  DECLARE l_op_time     VARCHAR(19);
+  DECLARE l_op_key      CHAR(36);
+  DECLARE l_op_h        CHAR(64);
 
   DECLARE f_protname    VARCHAR(80) CHARACTER SET utf8mb4;
   DECLARE f_cellchnum   VARCHAR(80) CHARACTER SET utf8mb4;
@@ -127,9 +134,37 @@ main: BEGIN
       LEAVE body;
     END IF;
     IF ( p_operation_id IS NOT NULL ) THEN
+      IF ( NOT ( p_operation_id REGEXP '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                 AND BINARY p_operation_id = LOWER( p_operation_id ) ) ) THEN
+        SET l_outcome = 'NOT_PERMITTED';
+        SET @US3_LAST_ERROR = 'MySQL: the operation ID must be a lowercase GUID';
+        LEAVE body;
+      END IF;
       SET l_actor = optima_submit_actor( l_signed, p_operation_id );
       IF ( l_actor IS NULL ) THEN
         SET l_outcome = 'NOT_PERMITTED';
+        LEAVE body;
+      END IF;
+      -- The request optima_run_create builds for this operation, and nothing else
+      SELECT r.input, o.nativeIDs INTO l_op_input, l_op_native
+      FROM   optimaOperation o JOIN optimaReviewedInput r ON r.operationID = o.operationID
+      WHERE  o.operationID = p_operation_id;
+      SET l_op_time = JSON_VALUE( l_op_native, '$.gmp_log_time' );
+      SET l_op_payload = JSON_SET( JSON_EXTRACT( l_op_input, '$.gmp_run' ), '$.run.expid',
+                                   CAST( JSON_VALUE( l_op_native, '$.experiment_id' ) AS SIGNED ) );
+      IF ( COALESCE( JSON_TYPE( JSON_EXTRACT( l_op_payload, '$.review.log' ) ), '' ) = 'STRING' ) THEN
+        SET l_op_payload = JSON_SET( l_op_payload, '$.review.log',
+                                     REPLACE( JSON_VALUE( l_op_payload, '$.review.log' ), '"timeDate":"{timeDate}"',
+                                              CONCAT( '"timeDate":"', l_op_time, '"' ) ) );
+      END IF;
+      SET l_op_h   = SHA2( CONCAT( 'optima_run_create', CHAR(10), p_operation_id ), 256 );
+      SET l_op_key = CONCAT( SUBSTRING( l_op_h, 1, 8 ), '-', SUBSTRING( l_op_h, 9, 4 ), '-4', SUBSTRING( l_op_h, 14, 3 ), '-8',
+                             SUBSTRING( l_op_h, 18, 3 ), '-', SUBSTRING( l_op_h, 21, 12 ) );
+      IF ( l_op_time IS NULL OR l_op_payload IS NULL OR NOT ( p_contract_version <=> 1 )
+           OR p_request_key IS NULL OR BINARY p_request_key <> l_op_key
+           OR p_payload IS NULL OR BINARY p_payload <> l_op_payload ) THEN
+        SET l_outcome = 'NOT_PERMITTED';
+        SET @US3_LAST_ERROR = 'MySQL: not the run request of this submission';
         LEAVE body;
       END IF;
     END IF;

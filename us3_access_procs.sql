@@ -990,7 +990,8 @@ END$$
 
 -- access_run_accept's one implementation. With p_operation_id null the signed-in person accepts. Otherwise the
 -- caller must be the Optima plugin's service account and the stored operator of that dispatched submission
--- accepts its reviewed protocol (optima_submit_actor), as optima_submit_accept_run does.
+-- accepts its reviewed protocol (optima_submit_actor), as optima_submit_accept_run does: the canonical operation ID
+-- and that submission's protocol only.
 DROP PROCEDURE IF EXISTS access_run_accept_core$$
 CREATE PROCEDURE access_run_accept_core( p_personGUID CHAR(36), p_password VARCHAR(80), p_operation_id CHAR(36),
                                          p_protocolID INT, p_investigatorID INT, p_submissionID VARCHAR(64),
@@ -1015,6 +1016,11 @@ access_run_accept: BEGIN
   END IF;
   SET l_actor = @US3_ID;
   IF ( p_operation_id IS NOT NULL ) THEN
+    IF ( NOT ( p_operation_id REGEXP '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+               AND BINARY p_operation_id = LOWER( p_operation_id ) ) ) THEN
+      SELECT @NOTPERMITTED AS status, 0 AS acceptID;
+      LEAVE access_run_accept;
+    END IF;
     SET l_actor = optima_submit_actor( @US3_ID, p_operation_id );
     IF ( l_actor IS NULL OR NOT ( optima_submit_protocol( p_operation_id ) <=> p_protocolID ) ) THEN
       SELECT @NOTPERMITTED AS status, 0 AS acceptID;
