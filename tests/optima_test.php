@@ -1277,6 +1277,10 @@ function test_optima_connector_queue_reviewed_input_take_back_and_checkpoint()
   };
   assert_eq( 'PENDING', $queue( $f['instr'] )[ $s['id'] ] ?? null, 'pending listed' );
   assert_true( !isset( $queue( $f['instr'] + 100000 )[ $s['id'] ] ), 'per instrument' );
+  $empty = op_call_rows( 'optima_operation_queue', array( $f['instr'] + 100000 ) );
+  assert_eq( 1, count( $empty ), 'an empty queue is one row' );
+  assert_eq( 'OK', $empty[0]['outcome'], 'an empty queue answers OK' );
+  assert_eq( null, $empty[0]['operation_id'], 'with no operation' );
   assert_eq( 'NOT_PERMITTED', op_call_rows( 'optima_operation_queue', array( null ), 901 )[0]['outcome'], 'service only' );
 
   // Dispatched, then its worker dies: recovered as UNCERTAIN, listed, and taken back by another worker
@@ -1378,6 +1382,10 @@ function test_optima_run_create_makes_the_lims_run_for_the_stored_operator()
   assert_eq( 1, (int) $mine[0]['waiting'], 'waiting for a native run' );
   assert_eq( 901, (int) $mine[0]['actor_id'], 'operator' );
   assert_eq( 'NOT_PERMITTED', op_call_rows( 'optima_run_bindings', array( null ), 901 )[0]['outcome'], 'service only' );
+  $none = op_call_rows( 'optima_run_bindings', array( $f['instr'] + 100000 ) );
+  assert_eq( 1, count( $none ), 'no bindings is one row' );
+  assert_eq( 'OK', $none[0]['outcome'], 'no bindings answers OK' );
+  assert_eq( null, $none[0]['binding_id'], 'with no binding' );
   root_exec( "DELETE FROM permits WHERE personID = 901 AND instrumentID = {$f['instr']}" );
   assert_eq( 'NOT_PERMITTED', op_call( 'optima_run_bind', null, array( $id, $run, $f['exp'], 1, 1 ) )['outcome'], 'the operator lost the permit' );
   root_exec( "INSERT INTO permits ( personID, instrumentID ) VALUES ( 901, {$f['instr']} )" );

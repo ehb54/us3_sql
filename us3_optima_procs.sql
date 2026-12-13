@@ -2898,7 +2898,8 @@ END$$
 -- The operations the connector may take for an instrument (p_instrument_id, or every instrument when null),
 -- oldest first: PENDING submit, stop and skip with no live lease, and a submission to take back (DISPATCHED with
 -- no live lease, or UNCERTAIN after its worker's lease expired). optima_operation_claim takes each.
--- Service account only. Rows: outcome, error, operation_id, kind, state, instrument_id.
+-- Service account only. Rows: outcome, error, operation_id, kind, state, instrument_id. With nothing to take, one OK
+-- row with a null operation_id, so a caller always reads an outcome.
 DROP PROCEDURE IF EXISTS optima_operation_queue$$
 CREATE PROCEDURE optima_operation_queue( p_person_guid   CHAR(36),
                                          p_credential    VARCHAR(80),
@@ -2916,14 +2917,15 @@ BEGIN
     SELECT 'NOT_PERMITTED' AS outcome, 'MySQL: only the plugin''s service account reads the queue' AS error,
            NULL AS operation_id, NULL AS kind, NULL AS state, NULL AS instrument_id;
   ELSE
-    SELECT 'OK' AS outcome, '' AS error, operationID AS operation_id, kind, state, instrumentID AS instrument_id
-    FROM   optimaOperation
-    WHERE  ( p_instrument_id IS NULL OR instrumentID = p_instrument_id )
-      AND  ( ( kind IN ( 'submit', 'stop', 'skip' ) AND state = 'PENDING'
-               AND ( leaseOwner IS NULL OR leaseExpiresAt <= l_now ) )
-             OR ( kind = 'submit' AND state = 'DISPATCHED' AND ( leaseOwner IS NULL OR leaseExpiresAt <= l_now ) )
-             OR ( kind = 'submit' AND state = 'UNCERTAIN' AND outcome = 'LEASE_EXPIRED' ) )
-    ORDER BY createdAt, operationID;
+    SELECT 'OK' AS outcome, '' AS error, o.operationID AS operation_id, o.kind, o.state, o.instrumentID AS instrument_id
+    FROM   ( SELECT 1 AS one ) x
+    LEFT JOIN optimaOperation o
+      ON   ( p_instrument_id IS NULL OR o.instrumentID = p_instrument_id )
+      AND  ( ( o.kind IN ( 'submit', 'stop', 'skip' ) AND o.state = 'PENDING'
+               AND ( o.leaseOwner IS NULL OR o.leaseExpiresAt <= l_now ) )
+             OR ( o.kind = 'submit' AND o.state = 'DISPATCHED' AND ( o.leaseOwner IS NULL OR o.leaseExpiresAt <= l_now ) )
+             OR ( o.kind = 'submit' AND o.state = 'UNCERTAIN' AND o.outcome = 'LEASE_EXPIRED' ) )
+    ORDER BY o.createdAt, o.operationID;
   END IF;
 END$$
 
@@ -3034,7 +3036,8 @@ END$$
 -- for the connector's binder and live feed. A run with no selected binding (waiting 1) still waits for a native
 -- run. Service account only. Columns 0 to 17: outcome, error, binding_id, autoflow_id, operation_id,
 -- instrument_id, native_experiment_id, native_run_id, selected, actor_id, autoflow_status, run_name,
--- protocol_name, duration_s, run_started, gmp, cellchannels, triples, then waiting.
+-- protocol_name, duration_s, run_started, gmp, cellchannels, triples, then waiting. With no binding, one OK row with
+-- a null binding_id, so a caller always reads an outcome.
 DROP PROCEDURE IF EXISTS optima_run_bindings$$
 CREATE PROCEDURE optima_run_bindings( p_person_guid   CHAR(36),
                                       p_credential    VARCHAR(80),
@@ -3058,11 +3061,13 @@ BEGIN
            b.nativeRunID AS native_run_id, COALESCE( b.selected, 0 ) AS selected, o.actorID AS actor_id,
            a.status AS autoflow_status, a.runName AS run_name, a.protName AS protocol_name, a.duration AS duration_s,
            a.runStarted AS run_started, a.gmpRun AS gmp, a.cellChNum AS cellchannels, a.tripleNum AS triples,
-           NOT EXISTS ( SELECT 1 FROM optimaRunBinding s WHERE s.autoflowID = b.autoflowID AND s.selected = 1 ) AS waiting
-    FROM   optimaRunBinding b
-    JOIN   autoflow a ON a.ID = b.autoflowID
-    JOIN   optimaOperation o ON o.operationID = b.operationID
-    WHERE  a.status = 'LIVE_UPDATE' AND ( p_instrument_id IS NULL OR b.instrumentID = p_instrument_id )
+           IF( b.bindingID IS NULL, NULL,
+               NOT EXISTS ( SELECT 1 FROM optimaRunBinding s WHERE s.autoflowID = b.autoflowID AND s.selected = 1 ) ) AS waiting
+    FROM   ( SELECT 1 AS one ) x
+    LEFT JOIN ( optimaRunBinding b
+                JOIN autoflow a ON a.ID = b.autoflowID
+                JOIN optimaOperation o ON o.operationID = b.operationID )
+      ON   a.status = 'LIVE_UPDATE' AND ( p_instrument_id IS NULL OR b.instrumentID = p_instrument_id )
     ORDER BY b.autoflowID, b.bindingID;
   END IF;
 END$$
