@@ -1063,6 +1063,30 @@ function test_optima_handoff_worker_reads_the_queue_and_the_context_as_the_servi
   assert_eq( array( 'NOT_FOUND', null ), array( $miss['outcome'], $miss['chromatic_aberration'] ), 'unknown, with the column' );
 }
 
+function test_optima_the_service_account_reads_the_optima_password_from_the_instrument_record()
+{
+  $f = op_fixture();
+  op_bound( $f );
+  root_exec( "UPDATE instrument SET optimaHost = 'optima.example', optimaPort = 5433, optimaDBname = 'AUC_DATA_DB',
+    optimaDBusername = 'aucuser', optimaDBpassw = ENCODE( 'pw-from-record', 'secretOptimaDB' ), optimaPortMsg = 8001
+    WHERE instrumentID = {$f['instr']}" );
+  $h = op_record( $f, 'handoff' );
+  op_claim( uuid(), $h['id'] );
+  $c = op_call( 'optima_handoff_context', null, array( $h['id'] ) );
+  assert_eq( 'pw-from-record', $c['optima_password'], 'the handoff context carries the decoded password' );
+  $miss = op_call( 'optima_handoff_context', null, array( uuid() ) );
+  assert_true( array_key_exists( 'optima_password', $miss ) && $miss['optima_password'] === null, 'a refused context has the column, null' );
+
+  $r = op_call( 'optima_instrument_record', null, array( (int) $f['instr'] ) );
+  assert_eq( 'OK', $r['outcome'], 'record: ' . $r['error'] );
+  assert_eq( array( $f['name'], 'optima.example', '5433', 'AUC_DATA_DB', 'aucuser', 'pw-from-record', '8001' ),
+    array( $r['name'], $r['optima_host'], (string) $r['optima_port'], $r['optima_database'], $r['optima_user'], $r['optima_password'], (string) $r['optima_port_msg'] ),
+    'the instrument record with the decoded password' );
+  $op = op_call( 'optima_instrument_record', null, array( (int) $f['instr'] ), 901 );
+  assert_eq( array( 'NOT_PERMITTED', null ), array( $op['outcome'], $op['optima_password'] ), 'only the service account' );
+  assert_eq( 'NOT_FOUND', op_call( 'optima_instrument_record', null, array( 999999 ) )['outcome'], 'unknown instrument' );
+}
+
 function test_optima_an_exhausted_handoff_keeps_its_last_attempts_problems()
 {
   $f = op_fixture();

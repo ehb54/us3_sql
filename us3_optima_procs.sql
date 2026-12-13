@@ -2885,7 +2885,8 @@ BEGIN
            b.nativeExperimentID AS native_experiment_id, b.nativeRunID AS native_run_id,
            r.protocolGUID AS protocol_guid, b.protocolRevision AS protocol_revision, b.inputSHA256 AS input_sha256,
            p.xml AS protocol_xml, p.rowVersion AS protocol_current_revision, o.state, o.attempts,
-           optima_handoff_max_attempts() AS max_attempts, i.chromaticAB AS chromatic_aberration
+           optima_handoff_max_attempts() AS max_attempts, i.chromaticAB AS chromatic_aberration,
+           DECODE( i.optimaDBpassw, 'secretOptimaDB' ) AS optima_password
     FROM   optimaOperation o
     JOIN   optimaRunBinding b ON b.autoflowID = o.autoflowID AND b.selected = 1
     JOIN   optimaReviewedInput r ON r.inputID = b.inputID
@@ -2897,7 +2898,42 @@ BEGIN
            NULL AS instrument_id, NULL AS instrument_name, NULL AS expected_run_id, NULL AS native_experiment_id,
            NULL AS native_run_id, NULL AS protocol_guid, NULL AS protocol_revision, NULL AS input_sha256,
            NULL AS protocol_xml, NULL AS protocol_current_revision, NULL AS state, NULL AS attempts, NULL AS max_attempts,
-           NULL AS chromatic_aberration;
+           NULL AS chromatic_aberration, NULL AS optima_password;
+  END IF;
+END$$
+
+-- The instrument record the connector reaches the Optima with, the password decoded as get_instrument_info_new
+-- returns it to the desktop. Only the plugin's service account.
+DROP PROCEDURE IF EXISTS optima_instrument_record$$
+CREATE PROCEDURE optima_instrument_record( p_person_guid   CHAR(36),
+                                           p_credential    VARCHAR(80),
+                                           p_instrument_id INT )
+  READS SQL DATA
+BEGIN
+  DECLARE l_auth    INT DEFAULT NULL;
+  DECLARE l_outcome VARCHAR(32) DEFAULT 'OK';
+
+  CALL config();
+  SET @US3_LAST_ERROR = '';
+  SET @US3_ID = NULL;
+  SET l_auth = verify_user( p_person_guid, p_credential );
+  IF ( l_auth <> @OK OR @US3_ID IS NULL OR optima_is_service( @US3_ID ) = 0 ) THEN
+    SET l_outcome = 'NOT_PERMITTED';
+    SET @US3_LAST_ERROR = 'MySQL: only the plugin''s service account reads the instrument record';
+  ELSEIF ( NOT EXISTS ( SELECT 1 FROM instrument WHERE instrumentID = p_instrument_id ) ) THEN
+    SET l_outcome = 'NOT_FOUND';
+    SET @US3_LAST_ERROR = 'no instrument with that ID';
+  END IF;
+
+  IF ( l_outcome = 'OK' ) THEN
+    SELECT 'OK' AS outcome, '' AS error, instrumentID AS instrument_id, name, optimaHost AS optima_host, optimaPort AS optima_port,
+           optimaDBname AS optima_database, optimaDBusername AS optima_user,
+           DECODE( optimaDBpassw, 'secretOptimaDB' ) AS optima_password, optimaPortMsg AS optima_port_msg
+    FROM   instrument
+    WHERE  instrumentID = p_instrument_id;
+  ELSE
+    SELECT l_outcome AS outcome, @US3_LAST_ERROR AS error, NULL AS instrument_id, NULL AS name, NULL AS optima_host,
+           NULL AS optima_port, NULL AS optima_database, NULL AS optima_user, NULL AS optima_password, NULL AS optima_port_msg;
   END IF;
 END$$
 
