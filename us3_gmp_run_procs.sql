@@ -75,7 +75,7 @@ main: BEGIN
   DECLARE l_op_input    LONGTEXT CHARACTER SET utf8mb4;
   DECLARE l_op_native   LONGTEXT CHARACTER SET utf8mb4;
   DECLARE l_op_payload  LONGTEXT CHARACTER SET utf8mb4;
-  DECLARE l_op_time     VARCHAR(19);
+  DECLARE l_op_time     VARCHAR(19) CHARACTER SET utf8mb4;
   DECLARE l_op_key      CHAR(36);
   DECLARE l_op_h        CHAR(64);
 

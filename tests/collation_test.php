@@ -88,3 +88,35 @@ function test_cl_an_analyte_edit_compares_its_profile_text_in_a_unicode_ci_datab
   $row2 = cl_save( $db, 'save_analyte', $row['revision'], an_edit_body( $g, array(), $ext ) );
   assert_eq( 'SAVED', $row2['outcome'], 'edit with the same profile: ' . q1( $db, 'SELECT @US3_LAST_ERROR' ) );
 }
+
+// The Optima run creation and the run-creation cores work in a unicode_ci instance, as the installer creates it.
+function test_cl_the_optima_run_creation_works_in_a_unicode_ci_database()
+{
+  $main = cfg( 'db' );
+  $tests = preg_grep( '/^test_(optima_run_|ocd_)/', get_defined_functions()['user'] );
+  assert_true( count( $tests ) >= 10, 'the run-creation tests are loaded' );
+  putenv( 'US3_TEST_DB_COLLATION=utf8mb4_unicode_ci' );
+  cfg( 'db', $main . '_ci' );
+  try
+  {
+    setup_database();
+    putenv( 'US3_TEST_DB_COLLATION' );
+    foreach ( $tests as $t )
+    {
+      try
+      {
+        $t();
+      }
+      catch ( Throwable $e )
+      {
+        throw new TestFailure( "$t: " . $e->getMessage() );
+      }
+    }
+  }
+  finally
+  {
+    putenv( 'US3_TEST_DB_COLLATION' );
+    teardown_database();
+    cfg( 'db', $main );
+  }
+}

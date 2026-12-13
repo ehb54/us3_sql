@@ -20,7 +20,8 @@ function env( $name, $default )
   return ( $v === false || $v === '' ) ? $default : $v;
 }
 
-function cfg( $key )
+// A second argument replaces the value, for a test that runs against another instance.
+function cfg( $key, $value = null )
 {
   static $cfg = null;
   if ( $cfg === null )
@@ -32,6 +33,8 @@ function cfg( $key )
       'mysql'  => env( 'US3_TEST_MYSQL', 'mysql' ),
       'db'     => 'us3_test_' . getmypid(),
     );
+  if ( func_num_args() > 1 )
+    $cfg[ $key ] = $value;
   return $cfg[ $key ];
 }
 
