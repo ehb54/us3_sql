@@ -1,3 +1,7 @@
+-- Text in these routines takes the standard whatever client loads them
+DELIMITER ;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 --
 -- us3_people_procs.sql
 --
@@ -588,7 +592,7 @@ BEGIN
            email        = p_new_email,
            personGUID   = p_new_guid,
            organization = p_organization,
-           password     = MD5(p_new_password),
+           password     = MD5( CONVERT( p_new_password USING utf8mb4 ) ),
            activated    = true,
            signup       = NOW(),
            lastLogin    = NOW(),
@@ -677,7 +681,7 @@ BEGIN
            -- it stays unusable ('__invalid__') or what it was before PAM.
            -- An admin editing someone else's record is not that person
            -- choosing a password or logging in, so those are kept too.
-           password     = IF( authenticatePAM = 1 OR l_self = 0, password, MD5(p_new_password) ),
+           password     = IF( authenticatePAM = 1 OR l_self = 0, password, MD5( CONVERT( p_new_password USING utf8mb4 ) ) ),
            activated    = IF( l_self = 1, true, activated ),
            lastLogin    = IF( l_self = 1, NOW(), lastLogin )
     WHERE  personID     = p_ID;
