@@ -4,13 +4,16 @@
 -- CREATE TABLE IF NOT EXISTS and DROP TRIGGER IF EXISTS only, so it is safe to run against a live database.
 -- Times are UTC from claim_clock_utc(). An operation's ID, kind, actor and request digest are its operationRecord row.
 -- Rows are written only by us3_optima_procs.sql. No procedure deletes a row, so operation history is kept.
+-- These tables and their trigger takes the standard whatever client loads them
+DELIMITER ;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- The people who are the plugin's service accounts (the connector's sign-in). Written by provisioning only.
 CREATE TABLE IF NOT EXISTS optimaServiceAccount (
   personID INT(11)  NOT NULL,
   addedAt  DATETIME NOT NULL,
   PRIMARY KEY (personID) )
-ENGINE = InnoDB;
+ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
 -- Plugin settings by name, written by provisioning: handoff_max_attempts (claims of one handoff before it is
 -- finished FAILED, default 5).
@@ -18,7 +21,7 @@ CREATE TABLE IF NOT EXISTS optimaSetting (
   name  VARCHAR(64)  NOT NULL,
   value VARCHAR(255) NOT NULL,
   PRIMARY KEY (name) )
-ENGINE = InnoDB;
+ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
 -- One requested operation and its durable work state. A worker holds an operation through an expiring lease.
 -- leaseGeneration rises with every claim and fences out a worker whose lease was taken over. confirmMethod is how
@@ -32,13 +35,13 @@ CREATE TABLE IF NOT EXISTS optimaOperation (
   expectedRunID   INT(11)     NULL,
   expectedStage   INT(11)     NULL,
   actorID         INT(11)     NOT NULL,
-  reason          TEXT CHARACTER SET utf8mb4 NULL,
+  reason          TEXT NULL,
   confirmMethod   ENUM('password','pam','none') NULL,
   state           ENUM('PENDING','DISPATCHED','DONE','FAILED','UNCERTAIN','REFUSED') NOT NULL DEFAULT 'PENDING',
   outcome         VARCHAR(32) NULL,
-  evidence        LONGTEXT CHARACTER SET utf8mb4 NULL,
+  evidence        LONGTEXT NULL,
   auditStatusID   INT(11)     NULL,
-  nativeIDs       LONGTEXT CHARACTER SET utf8mb4 NULL,
+  nativeIDs       LONGTEXT NULL,
   leaseOwner      CHAR(36)    NULL,
   leaseGeneration INT(11)     NOT NULL DEFAULT 0,
   leaseExpiresAt  DATETIME    NULL,
@@ -51,7 +54,7 @@ CREATE TABLE IF NOT EXISTS optimaOperation (
   KEY optimaOperation_state (state, leaseExpiresAt),
   KEY optimaOperation_instrument (instrumentID, kind, state),
   KEY optimaOperation_autoflow (autoflowID) )
-ENGINE = InnoDB;
+ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
 -- The submission input as the operator reviewed it. Written once with its submit operation, never changed.
 CREATE TABLE IF NOT EXISTS optimaReviewedInput (
@@ -65,7 +68,7 @@ CREATE TABLE IF NOT EXISTS optimaReviewedInput (
   createdAt        DATETIME        NOT NULL,
   PRIMARY KEY (inputID),
   UNIQUE KEY optimaReviewedInput_operation (operationID) )
-ENGINE = InnoDB;
+ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
 -- The native experiment and runs a workflow (autoflow row) is bound to. An experiment may have several runs,
 -- each bound once. A row with no run waits for the instrument to start. selected is 1 on the one run the
@@ -85,13 +88,13 @@ CREATE TABLE IF NOT EXISTS optimaRunBinding (
   boundAt            DATETIME        NOT NULL,
   selectedAt         DATETIME        NULL,
   selectedBy         INT(11)         NULL,
-  selectReason       VARCHAR(500)    CHARACTER SET utf8mb4 NULL,
-  selectEvidence     LONGTEXT        CHARACTER SET utf8mb4 NULL,
+  selectReason       VARCHAR(500)    NULL,
+  selectEvidence     LONGTEXT        NULL,
   PRIMARY KEY (bindingID),
   UNIQUE KEY optimaRunBinding_native (instrumentID, nativeExperimentID, nativeRunID),
   UNIQUE KEY optimaRunBinding_selected (autoflowID, selected),
   KEY optimaRunBinding_operation (operationID) )
-ENGINE = InnoDB;
+ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
 -- The last attempt and last success of each connection, per instrument (nativeRunID 0) or run.
 -- degradedReason is set while the last attempt failed. snapshot is the last successful observation.
@@ -102,10 +105,10 @@ CREATE TABLE IF NOT EXISTS optimaObservation (
   lastAttemptAt  DATETIME NOT NULL,
   lastSuccessAt  DATETIME NULL,
   degradedSince  DATETIME NULL,
-  degradedReason VARCHAR(500) CHARACTER SET utf8mb4 NULL,
-  snapshot       LONGTEXT CHARACTER SET utf8mb4 NULL,
+  degradedReason VARCHAR(500) NULL,
+  snapshot       LONGTEXT NULL,
   PRIMARY KEY (instrumentID, nativeRunID, channel) )
-ENGINE = InnoDB;
+ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
 -- What is known of a stop or skip command, kept apart: requested (marked before sending), what the transport
 -- reported, and what was independently observed afterwards. uncertain is 1 when it cannot be established.
@@ -120,14 +123,14 @@ CREATE TABLE IF NOT EXISTS optimaCommandOutcome (
   requestedAt      DATETIME    NOT NULL,
   transport        ENUM('DELIVERED','NOT_DELIVERED','UNCERTAIN') NULL,
   transportAt      DATETIME    NULL,
-  transportNote    VARCHAR(500) CHARACTER SET utf8mb4 NULL,
+  transportNote    VARCHAR(500) NULL,
   observed         ENUM('APPLIED','NOT_APPLIED','INDETERMINATE') NULL,
   observedAt       DATETIME    NULL,
-  observedEvidence LONGTEXT CHARACTER SET utf8mb4 NULL,
+  observedEvidence LONGTEXT NULL,
   uncertain        TINYINT(1)  NOT NULL DEFAULT 0,
   PRIMARY KEY (operationID),
   KEY optimaCommandOutcome_run (autoflowID) )
-ENGINE = InnoDB;
+ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
 -- A published acquisition: the manifest of the complete data set and its provenance. importIdentity names the
 -- native acquisition, so it is published once. Written with the workflow advance, never changed.
@@ -152,7 +155,7 @@ CREATE TABLE IF NOT EXISTS optimaArtifact (
   UNIQUE KEY optimaArtifact_identity (importIdentity),
   UNIQUE KEY optimaArtifact_operation (operationID),
   KEY optimaArtifact_run (autoflowID) )
-ENGINE = InnoDB;
+ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
 -- The files of a published artifact, in the manifest's order. The desktop importer reads them through the
 -- database. Content is kept in chunks of at most 4 MiB (optimaArtifactChunk), so no value or row exceeds the
@@ -166,7 +169,7 @@ CREATE TABLE IF NOT EXISTS optimaArtifactFile (
   chunks     INT(11)      NOT NULL,
   PRIMARY KEY (artifactID, ord),
   UNIQUE KEY optimaArtifactFile_name (artifactID, fileName) )
-ENGINE = InnoDB;
+ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS optimaArtifactChunk (
   artifactID INT(11)    NOT NULL,
@@ -174,7 +177,7 @@ CREATE TABLE IF NOT EXISTS optimaArtifactChunk (
   seq        INT(11)    NOT NULL,
   chunk      MEDIUMBLOB NOT NULL,
   PRIMARY KEY (artifactID, ord, seq) )
-ENGINE = InnoDB;
+ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
 -- File chunks a handoff worker has uploaded and not yet published, per lease generation. Publication moves
 -- them into optimaArtifactChunk. Rows of another generation or an ended operation are discarded.
@@ -186,7 +189,7 @@ CREATE TABLE IF NOT EXISTS optimaArtifactUpload (
   chunk       MEDIUMBLOB   NOT NULL,
   uploadedAt  DATETIME     NOT NULL,
   PRIMARY KEY (operationID, generation, fileName, seq) )
-ENGINE = InnoDB;
+ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
 DELIMITER $$
 

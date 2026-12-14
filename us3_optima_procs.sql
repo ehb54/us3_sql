@@ -25,6 +25,9 @@
 -- to unknown, as the desktop's autoflow_liveupdate_status_revert does after its completion.
 -- The handoff procedures take the acting person as an argument: it must be the operation's stored operator, and
 -- the caller that person or a registered service account. Their autoflow writes are attributed to the operator.
+-- Text in these routines takes the standard whatever client loads them
+DELIMITER ;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 DELIMITER $$
 
