@@ -3210,7 +3210,7 @@ BEGIN
       SET     channelDecisions   = JSON_SET( COALESCE( channelDecisions, JSON_OBJECT() ),
                                               json_path,
                                               JSON_OBJECT( 'decision',       p_decision,
-                                                            'decisionByID',   p_decisionByID,
+                                                            'decisionByID',   CAST( p_decisionByID AS SIGNED ),
                                                             'decisionByName', p_decisionByName,
                                                             'decisionTs',     NOW(),
                                                             'filename',       p_filename,
