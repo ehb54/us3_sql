@@ -1,3 +1,7 @@
+-- Text in these routines takes the standard whatever client loads them
+DELIMITER ;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 --
 -- us3_analyte_procs.sql
 --
@@ -31,11 +35,14 @@ BEGIN
   FROM   analyte
   WHERE  analyteID = p_analyteID;
 
+  -- Take the caller from p_personGUID, which verify_user checks below.
+  --  @US3_ID is not set yet, and the session could have set it to anything
   SELECT COUNT(*)
   INTO   count_permissions
   FROM   analytePerson
   WHERE  analyteID = p_analyteID
-  AND    personID = @US3_ID;
+  AND    personID = ( SELECT personID FROM people
+                      WHERE  personGUID = p_personGUID );
  
   IF ( count_analytes = 0 ) THEN
     SET @US3_LAST_ERRNO = @NO_ANALYTE;
