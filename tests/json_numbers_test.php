@@ -41,7 +41,7 @@ function json_numbers_bare_variables( $file )
 {
   $num = '(?:TINYINT|SMALLINT|MEDIUMINT|INT|INTEGER|BIGINT|DECIMAL|NUMERIC|DOUBLE|FLOAT|REAL|BOOL|BOOLEAN|BIT|YEAR)\b';
   $sql = preg_replace( array( '#/\*.*?\*/#s', '/(--|#)[^\n]*/' ), ' ', file_get_contents( $file ) );
-  preg_match_all( '/CREATE\s+(?:DEFINER\s*=\s*\S+\s+)?(?:PROCEDURE|FUNCTION)\s+`?(\w+)`?\s*\((.*?)\)(.*?)\n\s*END\s*(?:\$\$|\/\/)/si',
+  preg_match_all( '/CREATE\s+(?:DEFINER\s*=\s*\S+\s+)?(?:PROCEDURE|FUNCTION)\s+`?(\w+)`?\s*\(((?:[^()]|\([^()]*\))*)\)(.*?)\n\s*END\s*(?:\$\$|\/\/)/si',
                   $sql, $routines, PREG_SET_ORDER );
   $found = array();
   foreach ( $routines as $r )
@@ -70,7 +70,7 @@ function json_numbers_bare_variables( $file )
 function test_json_numbers_rule_finds_a_bare_variable()
 {
   $f = tempnam( sys_get_temp_dir(), 'json' );
-  file_put_contents( $f, "DELIMITER \$\$\nCREATE PROCEDURE p( IN p_id INT )\nBEGIN\n  DECLARE l_n, l_m INT;\n"
+  file_put_contents( $f, "DELIMITER \$\$\nCREATE PROCEDURE p( IN p_name VARCHAR(16), IN p_id INT )\nBEGIN\n  DECLARE l_n, l_m INT;\n"
                        . "  SELECT JSON_OBJECT( 'id', p_id, 'n', CAST( l_n AS SIGNED ) ), JSON_ARRAY( l_m );\nEND\$\$\n" );
   $found = json_numbers_bare_variables( $f );
   unlink( $f );
