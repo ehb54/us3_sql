@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS dispatch_request (
   KEY ready (state, retryAt),
   KEY batch (parentBatchKey),
   KEY request (HPCAnalysisRequestID)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Dispatch requests (one per HPC request or batch child)';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Dispatch requests (one per HPC request or batch child)';
 
 CREATE TABLE IF NOT EXISTS dispatch_attempt (
   attemptID int(11) NOT NULL AUTO_INCREMENT,
@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS dispatch_attempt (
   UNIQUE KEY attemptToken (attemptToken),
   UNIQUE KEY schedulerJob (cluster, schedulerJobID, dispatchRequestID),
   KEY request (dispatchRequestID)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Submission attempts: intent before sbatch, then outcome';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Submission attempts: intent before sbatch, then outcome';
 
 CREATE TABLE IF NOT EXISTS dispatch_event (
   eventID int(11) NOT NULL AUTO_INCREMENT,
@@ -74,4 +74,4 @@ CREATE TABLE IF NOT EXISTS dispatch_event (
   PRIMARY KEY (eventID),
   KEY request (dispatchRequestID),
   KEY code (reasonCode, createdAt)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Append-only dispatch state history';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Append-only dispatch state history';

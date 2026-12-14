@@ -5,6 +5,9 @@
 -- Run as us3admin
 --
 
+-- Text in the routines takes the standard whatever client loads them
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 DELIMITER $$
 
 -- Called by other procedures to set up environment
@@ -71,13 +74,14 @@ BEGIN
   SET @INSTRUMENT_IN_USE = 553;
   SET @PROTOCOL_IN_USE   = 554;
   SET @NO_AUTOFLOW_RECORD = 555;  
-  SET @CLAIM_BUSY        = 556;  -- the stage is held by another owner's unexpired claim
-  SET @CLAIM_EXPIRED     = 557;  -- the stage is held by an expired claim
-  SET @CLAIM_LEGACY      = 558;  -- the stage holds a value with no owner, such as STARTED
-  SET @CLAIM_NOT_HELD    = 559;  -- the caller does not hold the claim
-  SET @CLAIM_BAD_STAGE   = 560;  -- unknown claim stage or action
+  SET @PROJECT_IN_USE    = 556;  -- the project has experiments linked to it
   SET @STATUS_CHANGED    = 561;  -- the run is not at the status the caller expected
   SET @REPORT_LINKED_ELSEWHERE = 562;  -- a report the profile names is linked to another profile
+  SET @CLAIM_BUSY        = 567;  -- the stage is held by another owner's unexpired claim
+  SET @CLAIM_EXPIRED     = 568;  -- the stage is held by an expired claim
+  SET @CLAIM_LEGACY      = 569;  -- the stage holds a value with no owner, such as STARTED
+  SET @CLAIM_NOT_HELD    = 570;  -- the caller does not hold the claim
+  SET @CLAIM_BAD_STAGE   = 571;  -- unknown claim stage or action
  
   -- Some user levels
   SET @US3_USER       = 0;
@@ -195,7 +199,8 @@ BEGIN
   SET @personGUID     = NULL;
   SET @USERLEVEL      = NULL;
 
-  SET md5_pw          = MD5( p_password );
+  -- The hash is of the UTF-8 bytes, as the web pages store it
+  SET md5_pw          = MD5( CONVERT( p_password USING utf8mb4 ) );
 
   SELECT COUNT(*)
   INTO   count_user
@@ -358,7 +363,8 @@ BEGIN
   SET @personGUID     = NULL;
   SET @USERLEVEL      = NULL;
 
-  SET md5_pw          = MD5( p_password );
+  -- The hash is of the UTF-8 bytes, as the web pages store it
+  SET md5_pw          = MD5( CONVERT( p_password USING utf8mb4 ) );
 
   SELECT COUNT(*)
   INTO   count_user
