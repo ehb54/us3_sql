@@ -777,7 +777,7 @@ function test_ps_the_standalone_entry_refuses_an_active_transaction()
   ps_seed();
   $db = ps_connect();
   $db->query( 'START TRANSACTION' );
-  assert_eq( 556, (int) ps_call( $db, 'delete_project', 'alice', array( 2 ) )[0][0]['status'], 'a statement in the caller\'s transaction' );
+  assert_eq( -1, (int) ps_call( $db, 'delete_project', 'alice', array( 2 ) )[0][0]['status'], 'a delete inside the caller\'s transaction is refused' );
   $row = ps_save( $db, 'alice', uuid(), null, ps_create_body( uuid() ) );
   assert_eq( 'TRANSACTION_ACTIVE', $row['outcome'], 'standalone refused before any write' );
   assert_eq( 1, (int) q1( $db, 'SELECT @@in_transaction' ), 'the caller\'s transaction was not ended' );
