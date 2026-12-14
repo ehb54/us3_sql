@@ -148,3 +148,14 @@ function test_velmwl_channel_decision_first_writer_wins()
   $sets = call_proc( $db, 'update_autoflowAnalysisVelMwl_channel_decision_in_txn', 'analyst2', array( $run, '2B', 'Rejected', 3, 'B', 'fb' ) );
   assert_eq( 1, (int) $sets[1][0]['newly_recorded'], 'an incomplete Accepted channel is reset and decided again' );
 }
+
+function test_velmwl_channel_decision_stores_the_person_as_a_number()
+{
+  $db = connect();
+  list( $run ) = new_run();
+  call_proc( $db, 'update_autoflowAnalysisVelMwl_channel_decision', 'analyst', array( $run, '1A', 'Rejected', 2, 'A', 'fa' ) );
+  call_proc( $db, 'update_autoflowAnalysisVelMwl_channel_decision_in_txn', 'analyst', array( $run, '2B', 'Rejected', 2, 'A', 'fb' ) );
+  $d = json_decode( q1( connect( 'app' ), "SELECT channelDecisions FROM autoflowAnalysisVelMwl WHERE autoflowID = $run" ), true );
+  foreach ( array( '1A', '2B' ) as $ch )
+    assert_true( 2 === $d[ $ch ]['decisionByID'], "$ch decisionByID is a JSON number: " . json_encode( $d ) );
+}
