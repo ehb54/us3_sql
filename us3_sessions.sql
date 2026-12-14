@@ -1,3 +1,7 @@
+-- Text in these routines takes the standard whatever client loads them
+DELIMITER ;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 -- Sign-in session tables in each LIMS instance database.
 -- The one definition: us3.sql, the upgrade migrations and new instances all load this file.
 -- Safe to run against a live database: CREATE TABLE IF NOT EXISTS, trigger re-creation, and dropping the retired account_session table.
@@ -30,11 +34,12 @@ CREATE TABLE IF NOT EXISTS authSessionIssuer (
 
 -- A changed password or a closed account ends the person's sessions, however
 -- the change is made, except the one token account_set_password names in @US3_KEEP_SESSION.
+-- BINARY: the token match is exact whatever the database collation.
 DROP TRIGGER IF EXISTS people_ends_sessions_on_update;
 CREATE TRIGGER people_ends_sessions_on_update AFTER UPDATE ON people FOR EACH ROW
   DELETE FROM authSession
   WHERE personID = OLD.personID
-  AND tokenHash <> COALESCE( @US3_KEEP_SESSION, '' )
+  AND BINARY tokenHash <> COALESCE( @US3_KEEP_SESSION, '' )
   AND ( NOT ( OLD.password <=> NEW.password )
         OR COALESCE( NEW.activated, 0 ) = 0
         OR COALESCE( NEW.account_enabled, 0 ) = 0 );

@@ -1,3 +1,7 @@
+-- Text in these routines takes the standard whatever client loads them
+DELIMITER ;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 -- us3_protocol_write_procs.sql: atomic save of a run protocol with its analysis profile and reports, and atomic deletes of a protocol and of an analysis profile.
 -- Run as us3admin after us3_protocol_procs.sql, us3_aprofile_procs.sql and us3_autoflow_procs.sql. Outcome names are listed in us3_procedures.sql.
 

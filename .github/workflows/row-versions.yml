@@ -18,6 +18,8 @@ jobs:
       matrix:
         # 10.3: the development images; 10.11: the distribution server on OL10 hosts
         mariadb: [ '10.3', '10.11' ]
+        # The default of existing instance databases, and the one the provisioning roles create
+        collation: [ 'latin1_swedish_ci', 'utf8mb4_unicode_ci' ]
     services:
       mariadb:
         image: mariadb:${{ matrix.mariadb }}
@@ -49,4 +51,5 @@ jobs:
           # The service container has no TLS; the runner's client requires it unless told not to
           US3_TEST_MYSQL: mysql --skip-ssl
           US3_TEST_MYSQLDUMP: mysqldump --skip-ssl
+          US3_TEST_DB_COLLATION: ${{ matrix.collation }}
         run: US3_TEST_BASE_SQL_DIR="$RUNNER_TEMP/base-sql" php tests/run.php

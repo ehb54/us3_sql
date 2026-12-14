@@ -1,3 +1,7 @@
+-- Text in these routines takes the standard whatever client loads them
+DELIMITER ;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 -- us3_import_run_procs.sql: replace a run's data inside the importer's transaction, and read the run's revision.
 -- Run as us3admin after us3_exp_procs.sql, us3_expdata_procs.sql and us3_report_procs.sql.
 
