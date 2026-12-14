@@ -1,3 +1,7 @@
+-- Text in these routines takes the standard whatever client loads them
+DELIMITER ;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 --
 -- us3_eprofile_procs.sql
 --

@@ -60,3 +60,11 @@ function test_the_desktop_status_numbers_agree_with_the_procedures()
       assert_true( !isset( $byNumber[ (int) $row[2] ] ), "US_DataDelete::$row[1] = $row[2] collides with " . ( $byNumber[ (int) $row[2] ] ?? '' ) );
   }
 }
+
+function test_the_project_and_claim_statuses_keep_their_published_numbers()
+{
+  $codes = sql_status_codes();
+  $expected = array( 'PROJECT_IN_USE' => 556, 'CLAIM_BUSY' => 567, 'CLAIM_EXPIRED' => 568, 'CLAIM_LEGACY' => 569, 'CLAIM_NOT_HELD' => 570, 'CLAIM_BAD_STAGE' => 571 );
+  foreach ( $expected as $name => $n )
+    assert_eq( $n, $codes[$name] ?? null, "$name" );
+}

@@ -5,8 +5,8 @@
 //   US3_TEST_SQL_DIR    directory to load the SQL from (default: this checkout)
 //   US3_TEST_MYSQL      the mysql client command (default: mysql), for example "mysql --skip-ssl"
 //   US3_TEST_MYSQLDUMP  the mysqldump command (default: mysqldump)
-//   US3_TEST_DB_COLLATION  a utf8mb4 collation for the disposable database, such as utf8mb4_unicode_ci as the
-//                          provisioning roles create instance databases (default: the server's)
+//   US3_TEST_DB_COLLATION  a utf8mb4 or latin1 collation for the disposable database, such as utf8mb4_unicode_ci as
+//                          the provisioning roles create instance databases (default: the server's)
 //   US3_TEST_BASE_SQL_DIR  the SQL this branch started from; when set, routines not on the
 //                          changed list must be identical to it
 
@@ -107,12 +107,27 @@ function load_instance( $name, $data = null, $dir = null )
   $root = connect( 'root' );
   $root->query( "DROP DATABASE IF EXISTS `$name`" );
   $collation = env( 'US3_TEST_DB_COLLATION', '' );
-  if ( $collation !== '' && !preg_match( '/^utf8mb4_[a-z0-9_]+$/D', $collation ) )
-    throw new Exception( 'US3_TEST_DB_COLLATION must be a utf8mb4 collation' );
-  $root->query( "CREATE DATABASE `$name`" . ( $collation !== '' ? " DEFAULT CHARACTER SET utf8mb4 COLLATE $collation" : '' ) );
+  if ( $collation !== '' && !preg_match( '/^(utf8mb4|latin1)_[a-z0-9_]+$/D', $collation, $m ) )
+    throw new Exception( 'US3_TEST_DB_COLLATION must be a utf8mb4 or latin1 collation' );
+  $root->query( "CREATE DATABASE `$name`" . ( $collation !== '' ? " DEFAULT CHARACTER SET $m[1] COLLATE $collation" : '' ) );
   $root->close();
 
-  mysql_cli( "--init-command='SET FOREIGN_KEY_CHECKS=0' $name", "$dir/us3.sql" );
+  $schema = "$dir/us3.sql";
+  if ( $collation !== '' && $m[1] === 'latin1' )
+  {
+    // A site not yet converted: keep the latin1 database us3.sql would otherwise move to the standard
+    $schema = "$dir/.us3_latin1_" . getmypid() . '.sql';
+    file_put_contents( $schema, preg_replace( '/^ALTER DATABASE CHARACTER SET .*$/m', '', file_get_contents( "$dir/us3.sql" ) ) );
+  }
+  try
+  {
+    mysql_cli( "--init-command='SET FOREIGN_KEY_CHECKS=0' $name", $schema );
+  }
+  finally
+  {
+    if ( $schema !== "$dir/us3.sql" )
+      unlink( $schema );
+  }
   mysql_cli( $name, "$dir/us3_procedures.sql" );
   if ( $data )
     $data( $name );

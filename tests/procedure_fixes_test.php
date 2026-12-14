@@ -626,3 +626,33 @@ function test_a_solution_is_created_without_any_experiment()
     assert_eq( 1, (int) q1( $app, "SELECT COUNT(*) FROM solution WHERE solutionGUID = '$guid'" ), 'solution row created' );
   }
 }
+
+// A password outside ASCII is hashed from its UTF-8 bytes, as the web pages store it, so it signs in
+// from the desktop and a new one set there signs in on the web.
+function test_a_password_outside_ascii_is_hashed_as_the_web_hashes_it()
+{
+  $db = connect();
+  $db->set_charset( 'utf8mb4' );
+  $app = connect( 'app' );
+  list( $guid ) = person( 'analyst2' );
+  $stored = q1( $app, 'SELECT password FROM people WHERE personID = 3' );
+  $pw  = "p\u{00E4}ss caf\u{00E9}";
+  $new = "n\u{00EB}w \u{00FC}";
+  $app->query( "UPDATE people SET password = '" . md5( $pw ) . "' WHERE personID = 3" );
+  try
+  {
+    $r = multi( $db, "CALL validate_user( '$guid', '', " . sql_literal( $db, $pw ) . ' )' );
+    assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'by GUID' );
+    $r = multi( $db, "CALL validate_user( '', 'analyst2@example.org', " . sql_literal( $db, $pw ) . ' )' );
+    assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'by email' );
+
+    $args = array( $guid, $pw, 3, 'analyst2', 'Test', '', '', '', '', '', 'analyst2@example.org', '', $new );
+    $r = multi( $db, 'CALL update_person( ' . implode( ', ', array_map( function ( $v ) use ( $db ) { return sql_literal( $db, $v ); }, $args ) ) . ' )' );
+    assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'update_person' );
+    assert_eq( md5( $new ), q1( $app, 'SELECT password FROM people WHERE personID = 3' ), 'new password hashed as the web hashes it' );
+  }
+  finally
+  {
+    $app->query( "UPDATE people SET password = '$stored' WHERE personID = 3" );
+  }
+}
