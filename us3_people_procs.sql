@@ -1,3 +1,7 @@
+-- Text in these routines takes the standard whatever client loads them
+DELIMITER ;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 --
 -- us3_people_procs.sql
 --
@@ -584,7 +588,7 @@ BEGIN
            email        = p_new_email,
            personGUID   = p_new_guid,
            organization = p_organization,
-           password     = MD5(p_new_password),
+           password     = MD5( CONVERT( p_new_password USING utf8mb4 ) ),
            activated    = true,
            signup       = NOW(),
            lastLogin    = NOW(),
@@ -665,7 +669,7 @@ BEGIN
            -- it stays unusable ('__invalid__') or what it was before PAM.
            -- An admin editing someone else's record is not that person
            -- choosing a password or logging in, so those are kept too.
-           password     = IF( authenticatePAM = 1 OR p_ID <> @US3_ID, password, MD5(p_new_password) ),
+           password     = IF( authenticatePAM = 1 OR p_ID <> @US3_ID, password, MD5( CONVERT( p_new_password USING utf8mb4 ) ) ),
            activated    = IF( p_ID = @US3_ID, true, activated ),
            lastLogin    = IF( p_ID = @US3_ID, NOW(), lastLogin )
     WHERE  personID     = p_ID;
@@ -701,6 +705,7 @@ CREATE PROCEDURE delete_person ( p_personGUID     CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
+  CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
