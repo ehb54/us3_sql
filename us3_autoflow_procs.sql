@@ -1,3 +1,7 @@
+-- Text in these routines takes the standard whatever client loads them
+DELIMITER ;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 --
 -- us3_autoflow_procs.sql
 --
@@ -6307,7 +6311,8 @@ update_gmp_review_record_by_esigner: BEGIN
         SET l_why = 'the earlier signatures must stay and exactly one is added';
       ELSEIF ( NOT ( us3_gmp_signed_key( p_eSignJson, l_old_n ) <=> l_head ) ) THEN
         SET l_why = 'the new signature is not the person at the head of the queue';
-      ELSEIF ( COALESCE( us3_gmp_signed_field( p_eSignJson, l_old_n, 'Decision' ), '' ) NOT IN ( 'Approve', 'Reject' ) ) THEN
+      -- BINARY: an exact match whatever collation the routines were loaded with
+      ELSEIF ( BINARY COALESCE( us3_gmp_signed_field( p_eSignJson, l_old_n, 'Decision' ), '' ) NOT IN ( 'Approve', 'Reject' ) ) THEN
         SET l_why = 'the decision is Approve or Reject';
       ELSEIF ( UPPER( COALESCE( p_eSignAll, '' ) ) <> IF( l_new_to = 0, 'YES', 'NO' ) ) THEN
         SET l_why = 'the all-signed flag does not match the queue';
@@ -6978,11 +6983,12 @@ BEGIN
   IF ( us3_gmp_signed_count( p_new ) < n ) THEN
     RETURN 0;
   END IF;
+  -- BINARY: a signature differing only by case, accent or spacing is a changed signature
   WHILE ( i < n ) DO
-    IF ( NOT ( us3_gmp_signed_key( p_old, i ) <=> us3_gmp_signed_key( p_new, i ) )
-         OR NOT ( us3_gmp_signed_field( p_old, i, 'Comment' )  <=> us3_gmp_signed_field( p_new, i, 'Comment' ) )
-         OR NOT ( us3_gmp_signed_field( p_old, i, 'Decision' ) <=> us3_gmp_signed_field( p_new, i, 'Decision' ) )
-         OR NOT ( us3_gmp_signed_field( p_old, i, 'timeDate' ) <=> us3_gmp_signed_field( p_new, i, 'timeDate' ) ) ) THEN
+    IF ( NOT ( BINARY us3_gmp_signed_key( p_old, i ) <=> us3_gmp_signed_key( p_new, i ) )
+         OR NOT ( BINARY us3_gmp_signed_field( p_old, i, 'Comment' )  <=> us3_gmp_signed_field( p_new, i, 'Comment' ) )
+         OR NOT ( BINARY us3_gmp_signed_field( p_old, i, 'Decision' ) <=> us3_gmp_signed_field( p_new, i, 'Decision' ) )
+         OR NOT ( BINARY us3_gmp_signed_field( p_old, i, 'timeDate' ) <=> us3_gmp_signed_field( p_new, i, 'timeDate' ) ) ) THEN
       RETURN 0;
     END IF;
     SET i = i + 1;
@@ -7245,7 +7251,8 @@ BEGIN
     IF ( EXISTS ( SELECT 1 FROM autoflowGMPReport WHERE autoflowHistoryID = p_autoflowID ) ) THEN
       RETURN us3_gmp_refuse( 'a run with a GMP report does not move back to an earlier stage' );
     END IF;
-    IF ( COALESCE( us3_run_authority( us3_gmp_actor(), p_autoflowID ), '' ) <> 'admin' ) THEN
+    -- BINARY: an exact match whatever the database collation
+    IF ( BINARY COALESCE( us3_run_authority( us3_gmp_actor(), p_autoflowID ), '' ) <> 'admin' ) THEN
       RETURN us3_gmp_refuse( 'only an administrator moves a run back to an earlier stage' );
     END IF;
   END IF;
@@ -7273,7 +7280,8 @@ BEGIN
     RETURN us3_gmp_refuse( 'a run with a GMP report is not started over' );
   END IF;
   SELECT COALESCE( failedID, 0 ) INTO l_failed FROM autoflow WHERE ID = p_autoflowID;
-  IF ( COALESCE( us3_run_authority( us3_gmp_actor(), p_autoflowID ), '' ) <> 'admin' AND l_failed = 0 ) THEN
+  -- BINARY: an exact match whatever the database collation
+  IF ( BINARY COALESCE( us3_run_authority( us3_gmp_actor(), p_autoflowID ), '' ) <> 'admin' AND l_failed = 0 ) THEN
     RETURN us3_gmp_refuse( 'only an administrator starts a run that has not failed over' );
   END IF;
   RETURN @OK;

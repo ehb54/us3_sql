@@ -1,3 +1,7 @@
+-- Text in these routines takes the standard whatever client loads them
+DELIMITER ;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 -- us3_project_save_procs.sql: atomic project save (project row and owner link) and its capabilities entry.
 -- Run as us3admin after us3_proj_procs.sql. Outcome names are listed in us3_procedures.sql.
 

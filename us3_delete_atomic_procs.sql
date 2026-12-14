@@ -1,3 +1,7 @@
+-- Text in these routines takes the standard whatever client loads them
+DELIMITER ;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 -- us3_delete_atomic_procs.sql: atomic delete of a solution, buffer, analyte, model, noise file or project, with a request key and the revision the caller read.
 -- Run as us3admin after us3_solution_procs.sql and the save procedures. Outcome names are listed in us3_procedures.sql.
 

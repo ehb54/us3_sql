@@ -8,14 +8,14 @@ CREATE TABLE IF NOT EXISTS dispatch_controller_claim (
   claimGeneration int(11) NOT NULL DEFAULT 0,
   claimExpiresAt datetime DEFAULT NULL,
   PRIMARY KEY (controller)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='One availability-decision lane per shared scheduler';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='One availability-decision lane per shared scheduler';
 
 CREATE TABLE IF NOT EXISTS dispatch_rotation (
   scopeKey varchar(191) NOT NULL,
   stateJson text NOT NULL,
   updatedAt datetime NOT NULL,
   PRIMARY KEY (scopeKey)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Rotation state per instance, pool, group and policy version';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Rotation state per instance, pool, group and policy version';
 
 CREATE TABLE IF NOT EXISTS dispatch_decision (
   decisionID int(11) NOT NULL AUTO_INCREMENT,
@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS dispatch_decision (
   PRIMARY KEY (decisionID),
   KEY request (instanceDb, dispatchRequestID),
   KEY created (createdAt)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Request-linked dispatch decision history';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Request-linked dispatch decision history';
 
 CREATE TABLE IF NOT EXISTS dispatch_alert (
   alertID int(11) NOT NULL AUTO_INCREMENT,
@@ -51,17 +51,17 @@ CREATE TABLE IF NOT EXISTS dispatch_alert (
   PRIMARY KEY (alertID),
   UNIQUE KEY openItem (dedupKey, openFlag),
   KEY instance (instanceDb, resolvedAt)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Operator alert items; one open item per condition';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Operator alert items; one open item per condition';
 
 CREATE TABLE IF NOT EXISTS dispatch_alert_request (
   alertID int(11) NOT NULL,
   instanceDb varchar(64) NOT NULL,
   dispatchRequestID int(11) NOT NULL,
   PRIMARY KEY (alertID, instanceDb, dispatchRequestID)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Requests affected by an alert item, per instance';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Requests affected by an alert item, per instance';
 
 CREATE TABLE IF NOT EXISTS dispatch_heartbeat (
   worker varchar(128) NOT NULL,
   beatAt datetime NOT NULL,
   PRIMARY KEY (worker)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Dispatch worker liveness, checked independently';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Dispatch worker liveness, checked independently';
