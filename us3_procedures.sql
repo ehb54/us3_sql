@@ -5,6 +5,9 @@
 -- Run as us3admin
 --
 
+-- Text in the routines takes the standard whatever client loads them
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 DELIMITER $$
 
 -- Called by other procedures to set up environment
@@ -71,6 +74,7 @@ BEGIN
   SET @INSTRUMENT_IN_USE = 553;
   SET @PROTOCOL_IN_USE   = 554;
   SET @NO_AUTOFLOW_RECORD = 555;  
+  SET @PROJECT_IN_USE    = 556;
  
   -- Some user levels
   SET @US3_USER       = 0;
@@ -188,7 +192,8 @@ BEGIN
   SET @personGUID     = NULL;
   SET @USERLEVEL      = NULL;
 
-  SET md5_pw          = MD5( p_password );
+  -- The hash is of the UTF-8 bytes, as the web pages store it
+  SET md5_pw          = MD5( CONVERT( p_password USING utf8mb4 ) );
 
   SELECT COUNT(*)
   INTO   count_user
@@ -348,7 +353,8 @@ BEGIN
   SET @personGUID     = NULL;
   SET @USERLEVEL      = NULL;
 
-  SET md5_pw          = MD5( p_password );
+  -- The hash is of the UTF-8 bytes, as the web pages store it
+  SET md5_pw          = MD5( CONVERT( p_password USING utf8mb4 ) );
 
   SELECT COUNT(*)
   INTO   count_user
