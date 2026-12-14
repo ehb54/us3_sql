@@ -505,10 +505,10 @@ main: BEGIN
 
     SET @s1_stage = 'record';
     UPDATE operationRecord SET
-      roots   = JSON_ARRAY( JSON_OBJECT( 'aggregate', 'protocol', 'id', l_protocol_id ),
-                            JSON_OBJECT( 'aggregate', 'analysisprofile', 'id', l_aprofile_id ) ),
-      receipt = JSON_OBJECT( 'protocol_id', l_protocol_id, 'aprofile_id', l_aprofile_id,
-                             'protocol_revision', l_prot_rev, 'aprofile_revision', l_prof_rev,
+      roots   = JSON_ARRAY( JSON_OBJECT( 'aggregate', 'protocol', 'id', CAST( l_protocol_id AS SIGNED ) ),
+                            JSON_OBJECT( 'aggregate', 'analysisprofile', 'id', CAST( l_aprofile_id AS SIGNED ) ) ),
+      receipt = JSON_OBJECT( 'protocol_id', CAST( l_protocol_id AS SIGNED ), 'aprofile_id', CAST( l_aprofile_id AS SIGNED ),
+                             'protocol_revision', CAST( l_prot_rev AS UNSIGNED ), 'aprofile_revision', CAST( l_prof_rev AS UNSIGNED ),
                              'report_ids', JSON_COMPACT( l_ids ) )
     WHERE operationID = l_key;
 
@@ -827,8 +827,8 @@ main: BEGIN
 
     SET @s1_stage = 'record';
     UPDATE operationRecord SET
-      roots   = JSON_ARRAY( JSON_OBJECT( 'aggregate', IF( p_kind = 'protocol', 'protocol', 'analysisprofile' ), 'id', p_id ) ),
-      receipt = JSON_OBJECT( 'id', p_id, 'revision', l_cur_rev )
+      roots   = JSON_ARRAY( JSON_OBJECT( 'aggregate', IF( p_kind = 'protocol', 'protocol', 'analysisprofile' ), 'id', CAST( p_id AS SIGNED ) ) ),
+      receipt = JSON_OBJECT( 'id', CAST( p_id AS SIGNED ), 'revision', CAST( l_cur_rev AS UNSIGNED ) )
     WHERE operationID = l_key;
 
     SET l_target   = p_id;

@@ -234,7 +234,8 @@ function test_iv_a_self_edit_changes_only_the_supplied_fields()
   iv_seed();
   $db     = iv_connect();
   $before = iv_person( 'alice' );
-  $row    = iv_save( $db, 'alice', uuid(), iv_rev( 'alice' ), iv_body( 'alice', array( 'phone' => '555-0199', 'organization' => 'New Org' ) ) );
+  $op_id  = uuid();
+  $row    = iv_save( $db, 'alice', $op_id, iv_rev( 'alice' ), iv_body( 'alice', array( 'phone' => '555-0199', 'organization' => 'New Org' ) ) );
   assert_eq( 'SAVED', $row['outcome'], 'outcome' );
   assert_eq( 2, (int) $row['person_id'], 'person id' );
   assert_eq( iv_people()['alice'][0], $row['person_guid'], 'person guid' );
@@ -246,6 +247,10 @@ function test_iv_a_self_edit_changes_only_the_supplied_fields()
   assert_eq( iv_protected( $before ), iv_protected( $after ), 'credentials, level and flags are not touched' );
   assert_eq( (int) $after['rowVersion'], (int) $row['revision'], 'the receipt carries the stored revision' );
   assert_true( (int) $after['rowVersion'] > (int) $before['rowVersion'], 'the revision advanced' );
+  $op = q( iv_connect( 'reader' ), "SELECT roots, receipt FROM operationRecord WHERE operationID = '$op_id'" )[0];
+  $receipt = json_decode( $op['receipt'], true );
+  assert_true( is_int( $receipt['person_id'] ) && is_int( $receipt['revision'] ) && is_int( json_decode( $op['roots'], true )[0]['id'] ),
+               'the receipt and roots hold JSON numbers: ' . $op['receipt'] . ' ' . $op['roots'] );
   assert_eq( $before['lastLogin'], $after['lastLogin'], 'lastLogin is not written' );
 }
 

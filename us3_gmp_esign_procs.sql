@@ -388,8 +388,8 @@ main: BEGIN
     SELECT rowVersion INTO l_revision FROM autoflowGMPReportEsign WHERE ID = l_esign_id;
 
     UPDATE operationRecord SET
-      roots   = JSON_ARRAY( JSON_OBJECT( 'aggregate', 'gmpReport', 'id', l_autoflow_id ) ),
-      receipt = JSON_OBJECT( 'esign_id', l_esign_id, 'revision', l_revision, 'complete', l_complete )
+      roots   = JSON_ARRAY( JSON_OBJECT( 'aggregate', 'gmpReport', 'id', CAST( l_autoflow_id AS SIGNED ) ) ),
+      receipt = JSON_OBJECT( 'esign_id', CAST( l_esign_id AS SIGNED ), 'revision', CAST( l_revision AS UNSIGNED ), 'complete', CAST( l_complete AS SIGNED ) )
     WHERE operationID = l_key;
 
     SET l_outcome = 'SAVED';
@@ -610,8 +610,8 @@ main: BEGIN
     SELECT rowVersion INTO l_revision FROM autoflowGMPReportEsignHistory WHERE ID = l_esign_id;
 
     UPDATE operationRecord SET
-      roots   = JSON_ARRAY( JSON_OBJECT( 'aggregate', 'gmpReport', 'id', l_autoflow_id ) ),
-      receipt = JSON_OBJECT( 'esign_id', l_esign_id, 'revision', l_revision )
+      roots   = JSON_ARRAY( JSON_OBJECT( 'aggregate', 'gmpReport', 'id', CAST( l_autoflow_id AS SIGNED ) ) ),
+      receipt = JSON_OBJECT( 'esign_id', CAST( l_esign_id AS SIGNED ), 'revision', CAST( l_revision AS UNSIGNED ) )
     WHERE operationID = l_key;
 
     SET l_outcome = 'SAVED';
