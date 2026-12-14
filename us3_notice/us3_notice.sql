@@ -9,6 +9,9 @@ CREATE DATABASE IF NOT EXISTS `us3_notice`
   CHARACTER SET utf8mb4
   COLLATE utf8mb4_unicode_ci;
 
+-- A database created beforehand takes the standard too
+ALTER DATABASE `us3_notice` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 USE `us3_notice`;
 
 -- =====================================================================
