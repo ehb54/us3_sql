@@ -5,6 +5,9 @@
 -- Run as us3admin
 --
 
+-- Text in the routines takes the standard whatever client loads them
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 -- check_user needs these, so loading the procedures alone is a whole upgrade
 SOURCE us3_sessions.sql
 
@@ -237,7 +240,8 @@ BEGIN
   SET @personGUID     = NULL;
   SET @USERLEVEL      = NULL;
 
-  SET md5_pw          = MD5( p_password );
+  -- The hash is of the UTF-8 bytes, as the web pages store it
+  SET md5_pw          = MD5( CONVERT( p_password USING utf8mb4 ) );
 
   SELECT COUNT(*)
   INTO   count_user
@@ -400,7 +404,8 @@ BEGIN
   SET @personGUID     = NULL;
   SET @USERLEVEL      = NULL;
 
-  SET md5_pw          = MD5( p_password );
+  -- The hash is of the UTF-8 bytes, as the web pages store it
+  SET md5_pw          = MD5( CONVERT( p_password USING utf8mb4 ) );
 
   SELECT COUNT(*)
   INTO   count_user

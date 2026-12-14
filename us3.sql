@@ -2,6 +2,11 @@ SET @OLD_UNIQUE_CHECKS=@@UNIQUE_CHECKS;
 SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS;
 SET @OLD_SQL_MODE=@@SQL_MODE;
 
+-- The instance database takes the standard whatever it was created with
+ALTER DATABASE CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+-- Text in the triggers it loads takes the standard whatever client loads them
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 SET UNIQUE_CHECKS = 0;
 SET FOREIGN_KEY_CHECKS=0;
 SET SQL_MODE='STRICT_TRANS_TABLES,STRICT_ALL_TABLES,NO_ZERO_IN_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER';
@@ -76,7 +81,7 @@ CREATE TABLE IF NOT EXISTS people_audit (
   INDEX idx_people_audit_changedby_time (changed_by_personID, created_at),
   INDEX idx_people_audit_action_time    (action, created_at),
   INDEX idx_people_audit_created_at     (created_at)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
 
 -- -----------------------------------------------------
