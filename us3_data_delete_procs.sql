@@ -1,3 +1,7 @@
+-- Text in these routines takes the standard whatever client loads them
+DELIMITER ;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 -- us3_data_delete_procs.sql: expdel_core, the one body behind the experiment, raw data and edit deletes, and its entries.
 -- Run as us3admin after us3_autoflow_procs.sql.
 

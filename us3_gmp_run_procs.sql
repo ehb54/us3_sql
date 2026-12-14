@@ -1,3 +1,7 @@
+-- Text in these routines takes the standard whatever client loads them
+DELIMITER ;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 -- us3_gmp_run_procs.sql: atomic creation of a GMP run and atomic reset of a failed run, each with a request key.
 -- Run as us3admin after us3_autoflow_procs.sql and us3_autoflow_txn_procs.sql. Outcome names are listed in us3_procedures.sql.
 

@@ -1,3 +1,7 @@
+-- Text in these routines takes the standard whatever client loads them
+DELIMITER ;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 -- us3_investigator_save_procs.sql: atomic save of a person's contact fields; passwords, levels and roles stay on the existing procedures.
 -- Run as us3admin after us3_people_procs.sql. Outcome names are listed in us3_procedures.sql.
 
