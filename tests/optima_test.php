@@ -1603,6 +1603,80 @@ function test_optima_a_submit_is_refused_while_another_submit_to_the_instrument_
   assert_eq( 'REPLAYED', op_record( $f, 'submit', array(), 901, $id )['outcome'], 'the first still replays' );
 }
 
+function test_optima_a_pending_submission_nobody_holds_is_withdrawn_by_its_requester_or_an_administrator()
+{
+  $f = op_fixture();
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  if ( ! q1( $root, 'SELECT COUNT(*) FROM people WHERE personID = 905' ) )
+    make_person( $root, 905, 3 );
+  $why = '{"reason":"the connector never took it"}';
+
+  // Never claimed: it holds the instrument until withdrawn
+  $a = op_record( $f, 'submit' );
+  $id = $a['id'];
+  assert_eq( 'UNSETTLED', op_record( $f, 'submit' )['outcome'], 'held by the pending submission' );
+  assert_eq( 'NOT_PERMITTED', op_call( 'optima_operation_reconcile', 902, array( $id, 'WITHDRAWN', $why ) )['outcome'], 'not the requester' );
+  assert_eq( 'PENDING', op_state( $id )['state'], 'untouched' );
+
+  // A worker holding a live lease may be sending it
+  $w = uuid();
+  $g = (int) op_claim( $w, $id )['generation'];
+  assert_eq( 'IN_USE', op_call( 'optima_operation_reconcile', 901, array( $id, 'WITHDRAWN', $why ) )['outcome'], 'live lease' );
+  assert_eq( 'PENDING', op_state( $id )['state'], 'still pending' );
+
+  op_expire( $id );
+  $r = op_call( 'optima_operation_reconcile', 901, array( $id, 'WITHDRAWN', $why ) );
+  assert_eq( 'SAVED', $r['outcome'], 'withdrawn: ' . $r['error'] );
+  $s = op_state( $id );
+  assert_eq( 'REFUSED', $s['state'], 'never sent' );
+  assert_eq( 'WITHDRAWN', $s['outcome'], 'outcome' );
+  assert_eq( null, $s['leaseOwner'], 'lease cleared' );
+  assert_true( $s['completedAt'] !== null, 'completed' );
+  $ev = json_decode( $s['evidence'], true );
+  assert_eq( 901, $ev['withdrawn_by'], 'who withdrew it' );
+  assert_eq( 'the connector never took it', $ev['evidence']['reason'], 'the reason' );
+
+  // The worker that held it cannot send it, and no worker takes it again
+  assert_eq( 'LEASE_NOT_HELD', op_call( 'optima_operation_dispatch', null, array( $w, $id, $g, null, null ) )['outcome'], 'old worker' );
+  assert_eq( 'STATUS_CHANGED', op_claim( uuid(), $id )['outcome'], 'not claimed again' );
+  assert_eq( 'STATUS_CHANGED', op_call( 'optima_operation_reconcile', 901, array( $id, 'WITHDRAWN', $why ) )['outcome'], 'withdrawn once' );
+  assert_eq( 'REFUSED', op_state( $id )['state'], 'still refused' );
+
+  // The instrument takes submissions again; an administrator withdraws another person's
+  $b = op_record( $f, 'submit' );
+  assert_eq( 'SAVED', $b['outcome'], 'submit after the withdrawal' );
+  assert_eq( 'SAVED', op_call( 'optima_operation_reconcile', 905, array( $b['id'], 'WITHDRAWN', $why ) )['outcome'], 'administrator' );
+  assert_eq( 905, json_decode( op_state( $b['id'] )['evidence'], true )['withdrawn_by'], 'administrator recorded' );
+
+  // Only a pending submission
+  $c = op_record( $f, 'submit' );
+  $w = uuid();
+  $g = (int) op_claim( $w, $c['id'] )['generation'];
+  op_call( 'optima_operation_dispatch', null, array( $w, $c['id'], $g, null, null ) );
+  op_expire( $c['id'] );
+  assert_eq( 'STATUS_CHANGED', op_call( 'optima_operation_reconcile', 901, array( $c['id'], 'WITHDRAWN', $why ) )['outcome'], 'dispatched' );
+  $h = op_record( $f, 'handoff' );
+  assert_eq( 'STATUS_CHANGED', op_call( 'optima_operation_reconcile', 901, array( $h['id'], 'WITHDRAWN', $why ) )['outcome'], 'a handoff' );
+
+  // A claim in progress holds the row: the withdrawal waits for it and then sees its lease
+  $f2 = op_fixture();
+  $d = op_record( $f2, 'submit' );
+  $root->query( 'START TRANSACTION' );
+  $root->query( "SELECT state FROM optimaOperation WHERE operationID = '{$d['id']}' FOR UPDATE" );
+  $root->query( "UPDATE optimaOperation SET leaseOwner = '" . uuid() . "', leaseGeneration = leaseGeneration + 1,
+                 leaseExpiresAt = UTC_TIMESTAMP() + INTERVAL 300 SECOND WHERE operationID = '{$d['id']}'" );
+  $x = connect();
+  $x->query( op_sql( $x, 'optima_operation_reconcile', 901, array( $d['id'], 'WITHDRAWN', $why ) ), MYSQLI_ASYNC );
+  $read = array( $x );
+  $err = $rej = array();
+  assert_eq( 0, mysqli_poll( $read, $err, $rej, 0, 500000 ), 'the withdrawal waits on the operation row' );
+  $root->query( 'COMMIT' );
+  assert_eq( 'IN_USE', tl_reap( $x )[0]['outcome'], 'and then sees the claim' );
+  assert_eq( 'PENDING', op_state( $d['id'] )['state'], 'the claimed submission stays pending' );
+  $root->close();
+}
+
 function test_optima_concurrent_submits_to_one_instrument_record_one()
 {
   // The second request waits on the instrument lock and refuses once the holder commits its submission

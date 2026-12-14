@@ -1338,6 +1338,8 @@ main: BEGIN
 END$$
 
 -- Resolves an UNCERTAIN operation as DONE or FAILED, with the evidence (JSON, required) that settles it.
+-- p_state WITHDRAWN instead ends a PENDING submission that no worker holds a live lease on as REFUSED (outcome
+-- WITHDRAWN): it was never sent, and the instrument takes submissions again. IN_USE while a worker holds it.
 -- The acting person must be the run's owner, operator or an administrator, or for a submission with no run
 -- yet, the operator who requested it or an administrator.
 DROP PROCEDURE IF EXISTS optima_operation_reconcile$$
@@ -1361,6 +1363,9 @@ main: BEGIN
   DECLARE l_actor   INT;
   DECLARE l_me      INT;
   DECLARE l_old     LONGTEXT CHARACTER SET utf8mb4;
+  DECLARE l_kind    VARCHAR(16);
+  DECLARE l_owner   CHAR(36);
+  DECLARE l_expires DATETIME;
 
   DECLARE EXIT HANDLER FOR SQLEXCEPTION
   BEGIN
@@ -1392,9 +1397,9 @@ main: BEGIN
     END IF;
     SET l_me = us3_gmp_actor();
     SET l_outcome = 'INVALID_PAYLOAD';
-    IF ( NOT optima_uuid_ok( p_operation_id ) OR COALESCE( p_state, '' ) NOT IN ( 'DONE', 'FAILED' )
+    IF ( NOT optima_uuid_ok( p_operation_id ) OR COALESCE( p_state, '' ) NOT IN ( 'DONE', 'FAILED', 'WITHDRAWN' )
          OR p_evidence IS NULL OR JSON_VALID( p_evidence ) = 0 ) THEN
-      SET @US3_LAST_ERROR = 'reconciliation needs the operation GUID, DONE or FAILED and JSON evidence';
+      SET @US3_LAST_ERROR = 'reconciliation needs the operation GUID, DONE, FAILED or WITHDRAWN and JSON evidence';
       LEAVE body;
     END IF;
     SET l_key = LOWER( p_operation_id );
@@ -1402,7 +1407,8 @@ main: BEGIN
     START TRANSACTION;
     SET l_own = 1;
 
-    SELECT state, autoflowID, actorID, evidence, 1 INTO l_state, l_run, l_actor, l_old, l_found
+    SELECT kind, state, autoflowID, actorID, evidence, leaseOwner, leaseExpiresAt, 1
+    INTO   l_kind, l_state, l_run, l_actor, l_old, l_owner, l_expires, l_found
     FROM   optimaOperation WHERE operationID = l_key FOR UPDATE;
     IF ( l_found = 0 ) THEN
       SET l_outcome = 'NOT_FOUND';
@@ -1418,13 +1424,36 @@ main: BEGIN
       LEAVE body;
     END IF;
     SET l_show = 1;
+    SET l_now = claim_clock_utc();
+
+    IF ( p_state = 'WITHDRAWN' ) THEN
+      IF ( l_kind <> 'submit' OR l_state <> 'PENDING' ) THEN
+        SET l_outcome = 'STATUS_CHANGED';
+        SET @US3_LAST_ERROR = CONCAT( 'the operation is a ', l_state, ' ', l_kind, ', not a PENDING submission' );
+        LEAVE body;
+      END IF;
+      IF ( l_owner IS NOT NULL AND l_expires > l_now ) THEN
+        SET l_outcome = 'IN_USE';
+        SET @US3_LAST_ERROR = 'a worker holds the submission and may be sending it';
+        LEAVE body;
+      END IF;
+      UPDATE optimaOperation
+      SET    state = 'REFUSED', outcome = 'WITHDRAWN', leaseOwner = NULL, leaseExpiresAt = NULL,
+             completedAt = l_now, updatedAt = l_now,
+             evidence = JSON_OBJECT( 'withdrawn_by', l_me, 'at', DATE_FORMAT( l_now, '%Y-%m-%d %H:%i:%s' ),
+                                     'evidence', JSON_EXTRACT( p_evidence, '$' ),
+                                     'before', JSON_EXTRACT( COALESCE( l_old, 'null' ), '$' ) )
+      WHERE  operationID = l_key;
+      SET l_outcome = 'SAVED';
+      LEAVE body;
+    END IF;
+
     IF ( l_state <> 'UNCERTAIN' ) THEN
       SET l_outcome = 'STATUS_CHANGED';
       SET @US3_LAST_ERROR = CONCAT( 'the operation is ', l_state, ', not UNCERTAIN' );
       LEAVE body;
     END IF;
 
-    SET l_now = claim_clock_utc();
     UPDATE optimaOperation
     SET    state = p_state, outcome = 'RECONCILED', completedAt = l_now, updatedAt = l_now,
            evidence = JSON_OBJECT( 'reconciled_by', l_me, 'at', DATE_FORMAT( l_now, '%Y-%m-%d %H:%i:%s' ),
