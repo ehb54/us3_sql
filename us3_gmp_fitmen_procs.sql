@@ -1,3 +1,7 @@
+-- Text in these routines takes the standard whatever client loads them
+DELIMITER ;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 -- us3_gmp_fitmen_procs.sql: the writes of a manual GMP FITMEN decision, for one coordinated unit of work.
 -- Run as us3admin after us3_gmp_run_procs.sql.
 --
