@@ -219,7 +219,7 @@ BEGIN
         ELSEIF ( claim_is_free( l_value )
                  OR ( p_action = 'takeover' AND claim_is_owned( l_value ) AND claim_is_expired( l_value ) ) ) THEN
           SET l_holder = IF( claim_is_free( l_value ), NULL, l_value );
-          SET l_value  = JSON_OBJECT( 'owner', p_owner, 'kind', p_kind, 'person', l_person,
+          SET l_value  = JSON_OBJECT( 'owner', p_owner, 'kind', p_kind, 'person', CAST( l_person AS SIGNED ),
                                       'host', p_host, 'program', p_program,
                                       'since', l_now, 'renewed', l_now, 'expires', l_exp );
           CALL claim_write( p_stage, p_key, l_value );
