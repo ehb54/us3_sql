@@ -1,3 +1,7 @@
+-- Text in these routines takes the standard whatever client loads them
+DELIMITER ;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 --
 -- us3_people_procs.sql
 --
@@ -584,7 +588,7 @@ BEGIN
            email        = p_new_email,
            personGUID   = p_new_guid,
            organization = p_organization,
-           password     = MD5(p_new_password),
+           password     = MD5( CONVERT( p_new_password USING utf8mb4 ) ),
            activated    = true,
            signup       = NOW(),
            lastLogin    = NOW(),
@@ -661,7 +665,7 @@ BEGIN
            phone        = p_phone,
            email        = p_new_email,
            organization = p_organization,
-           password     = MD5(p_new_password),
+           password     = MD5( CONVERT( p_new_password USING utf8mb4 ) ),
            activated    = true,
            lastLogin    = NOW()
     WHERE  personID     = p_ID;
