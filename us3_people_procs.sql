@@ -1,3 +1,7 @@
+-- Text in these routines takes the standard whatever client loads them
+DELIMITER ;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 --
 -- us3_people_procs.sql
 --
@@ -954,7 +958,8 @@ account_update: BEGIN
       WHILE ( l_rest <> '' ) DO
         SET l_id   = SUBSTRING_INDEX( l_rest, ':', 1 );
         SET l_rest = IF( LOCATE( ':', l_rest ) > 0, SUBSTRING( l_rest, LOCATE( ':', l_rest ) + 1 ), '' );
-        IF ( l_id REGEXP '^[0-9]+$' AND FIND_IN_SET( CAST( CAST( l_id AS UNSIGNED ) AS CHAR ), REPLACE( l_new_inst, ':', ',' ) ) = 0 ) THEN
+        -- BINARY: an exact match whatever the database collation
+        IF ( l_id REGEXP '^[0-9]+$' AND FIND_IN_SET( BINARY CAST( CAST( l_id AS UNSIGNED ) AS CHAR ), REPLACE( l_new_inst, ':', ',' ) ) = 0 ) THEN
           SET l_new_inst = CONCAT_WS( ':', NULLIF( l_new_inst, '' ), CAST( CAST( l_id AS UNSIGNED ) AS CHAR ) );
         END IF;
       END WHILE;
@@ -1473,7 +1478,7 @@ BEGIN
            userNamePAM  = p_new_email,
            personGUID   = p_new_guid,
            organization = p_organization,
-           password     = MD5(p_new_password),
+           password     = MD5( CONVERT( p_new_password USING utf8mb4 ) ),
            activated    = true,
            signup       = NOW(),
            lastLogin    = NOW(),
@@ -1577,7 +1582,7 @@ BEGIN
            --  and a PAM account's password is not used to sign in so it is kept
            password     = IF( l_self = 1 AND authenticatePAM = 0
                               AND p_new_password IS NOT NULL AND p_new_password <> '',
-                              MD5(p_new_password), password ),
+                              MD5( CONVERT( p_new_password USING utf8mb4 ) ), password ),
            activated    = IF( l_self = 1, true, activated ),
            lastLogin    = IF( l_self = 1, NOW(), lastLogin )
     WHERE  personID     = p_ID;

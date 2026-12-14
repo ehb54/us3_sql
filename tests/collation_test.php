@@ -14,6 +14,7 @@ function cl_boot()
     return;
   $booted = true;
   $name = cl_name();
+  $prev = getenv( 'US3_TEST_DB_COLLATION' );
   putenv( 'US3_TEST_DB_COLLATION=utf8mb4_unicode_ci' );
   try
   {
@@ -21,7 +22,8 @@ function cl_boot()
   }
   finally
   {
-    putenv( 'US3_TEST_DB_COLLATION' );
+    // Put back the suite's own setting, which the later instance loads use
+    putenv( $prev === false ? 'US3_TEST_DB_COLLATION' : "US3_TEST_DB_COLLATION=$prev" );
   }
   $root = connect( 'root' );
   $root->select_db( $name );
@@ -87,4 +89,87 @@ function test_cl_an_analyte_edit_compares_its_profile_text_in_a_unicode_ci_datab
   assert_eq( 'SAVED', $row['outcome'], 'create: ' . q1( $db, 'SELECT @US3_LAST_ERROR' ) );
   $row2 = cl_save( $db, 'save_analyte', $row['revision'], an_edit_body( $g, array(), $ext ) );
   assert_eq( 'SAVED', $row2['outcome'], 'edit with the same profile: ' . q1( $db, 'SELECT @US3_LAST_ERROR' ) );
+}
+
+// Text columns whose collation is not the database's, ignoring JSON (utf8mb4_bin LONGTEXT by type).
+function cl_foreign_collations( $db, $schema, $collation )
+{
+  return q( $db, "SELECT CONCAT( TABLE_NAME, '.', COLUMN_NAME, ' ', COLLATION_NAME ) AS col
+                    FROM information_schema.COLUMNS
+                   WHERE TABLE_SCHEMA = '$schema' AND COLLATION_NAME IS NOT NULL
+                     AND COLLATION_NAME <> '$collation'
+                     AND NOT ( COLLATION_NAME = 'utf8mb4_bin' AND DATA_TYPE = 'longtext' )
+                   ORDER BY col" );
+}
+
+// Every text column of an instance created with the standard takes the standard.
+function test_cl_an_instance_created_with_the_standard_has_one_collation()
+{
+  cl_boot();
+  $db = connect( 'root' );
+  assert_eq( array(), cl_foreign_collations( $db, cl_name(), 'utf8mb4_unicode_ci' ), 'columns off the standard' );
+}
+
+// The registry and job databases are created with the standard.
+function test_cl_the_registry_and_job_databases_are_created_with_the_standard_collation()
+{
+  $db = connect( 'root' );
+  foreach ( array( 'gfac', 'newus3' ) as $schema )
+  {
+    $name = cfg( 'db' ) . "_$schema";
+    $sql  = str_replace( "`$schema`", "`$name`", file_get_contents( cfg( 'sqldir' ) . "/$schema/$schema.sql" ) );
+    $file = tempnam( sys_get_temp_dir(), 'cl' );
+    file_put_contents( $file, $sql );
+    try
+    {
+      $db->query( "DROP DATABASE IF EXISTS `$name`" );
+      mysql_cli( '', $file );
+      if ( $schema === 'gfac' )
+        mysql_cli( $name, cfg( 'sqldir' ) . '/gfac/gfac_dispatch.sql' );
+      assert_eq( 'utf8mb4_unicode_ci', q1( $db, "SELECT DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA
+                                                  WHERE SCHEMA_NAME = '$name'" ), "$schema database collation" );
+      assert_eq( array(), cl_foreign_collations( $db, $name, 'utf8mb4_unicode_ci' ), "$schema columns off the standard" );
+    }
+    finally
+    {
+      unlink( $file );
+      $db->query( "DROP DATABASE IF EXISTS `$name`" );
+    }
+  }
+}
+
+// us3.sql gives a database created with the server's latin1 default the standard, and the routines and
+// triggers take it whatever client charset loads them.
+function test_cl_a_latin1_created_instance_loaded_by_a_latin1_client_takes_the_standard_collation()
+{
+  $name = cfg( 'db' ) . '_cl1';
+  $dir  = cfg( 'sqldir' );
+  $db   = connect( 'root' );
+  $db->query( "DROP DATABASE IF EXISTS `$name`" );
+  $db->query( "CREATE DATABASE `$name` DEFAULT CHARACTER SET latin1 COLLATE latin1_swedish_ci" );
+  try
+  {
+    $latin1 = "--default-character-set=latin1 $name";
+    mysql_cli( "--init-command='SET FOREIGN_KEY_CHECKS=0' $latin1", "$dir/us3.sql" );
+    mysql_cli( $latin1, "$dir/us3_procedures.sql" );
+    mysql_cli( $latin1, "$dir/us3_counter_reset.sql" );
+    mysql_cli( $latin1, "$dir/us3_row_version_triggers.sql" );
+    // Each routine file reloaded on its own, as some tools load them
+    preg_match_all( '/^SOURCE\s+(\S+)/m', file_get_contents( "$dir/us3_procedures.sql" ), $files );
+    foreach ( $files[1] as $file )
+      mysql_cli( $latin1, "$dir/$file" );
+    assert_eq( 'utf8mb4_unicode_ci', q1( $db, "SELECT DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA
+                                                WHERE SCHEMA_NAME = '$name'" ), 'database collation' );
+    assert_eq( array(), cl_foreign_collations( $db, $name, 'utf8mb4_unicode_ci' ), 'columns off the standard' );
+    assert_eq( array(), q( $db, "SELECT CONCAT( ROUTINE_NAME, ' ', COLLATION_CONNECTION ) AS r FROM information_schema.ROUTINES
+                                  WHERE ROUTINE_SCHEMA = '$name' AND COLLATION_CONNECTION <> 'utf8mb4_unicode_ci'
+                                  ORDER BY r" ), 'routines off the standard' );
+    assert_eq( array(), q( $db, "SELECT CONCAT( TRIGGER_NAME, ' ', COLLATION_CONNECTION ) AS t FROM information_schema.TRIGGERS
+                                  WHERE TRIGGER_SCHEMA = '$name' AND COLLATION_CONNECTION <> 'utf8mb4_unicode_ci'
+                                  ORDER BY t" ), 'triggers off the standard' );
+  }
+  finally
+  {
+    $db->query( "DROP DATABASE IF EXISTS `$name`" );
+  }
 }

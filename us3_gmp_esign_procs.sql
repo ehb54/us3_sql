@@ -1,3 +1,7 @@
+-- Text in these routines takes the standard whatever client loads them
+DELIMITER ;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 -- us3_gmp_esign_procs.sql: e-signature authority helpers and the atomic sign and archive operations.
 -- Run as us3admin after us3_autoflow_procs.sql. Outcome names are listed in us3_procedures.sql.
 

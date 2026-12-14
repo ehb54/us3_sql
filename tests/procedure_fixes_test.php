@@ -260,6 +260,49 @@ function test_update_person_keeps_the_password_when_the_new_one_is_null_or_empty
   $app->query( "UPDATE people SET password = '$stored' WHERE personID = 3" );
 }
 
+// A password outside ASCII is hashed from its UTF-8 bytes, as the web pages store it, so it signs in
+// from the desktop and a new one set there signs in on the web.
+function test_a_password_outside_ascii_is_hashed_as_the_web_hashes_it()
+{
+  $db = connect();
+  $db->set_charset( 'utf8mb4' );
+  $app = connect( 'app' );
+  list( $guid ) = person( 'analyst2' );
+  $stored = q1( $app, 'SELECT password FROM people WHERE personID = 3' );
+  $pw  = "p\u{00E4}ss caf\u{00E9}";
+  $new = "n\u{00EB}w \u{00FC}";
+  $app->query( "UPDATE people SET password = '" . md5( $pw ) . "' WHERE personID = 3" );
+  try
+  {
+    $r = multi( $db, "CALL validate_user( '$guid', '', " . sql_literal( $db, $pw ) . ' )' );
+    assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'by GUID' );
+    $r = multi( $db, "CALL validate_user( '', 'analyst2@example.org', " . sql_literal( $db, $pw ) . ' )' );
+    assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'by email' );
+
+    $args = array( $guid, $pw, 3, 'analyst2', 'Test', '', '', '', '', '', 'analyst2@example.org', '', $new );
+    $r = multi( $db, 'CALL update_person( ' . implode( ', ', array_map( function ( $v ) use ( $db ) { return sql_literal( $db, $v ); }, $args ) ) . ' )' );
+    assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'update_person' );
+    assert_eq( md5( $new ), q1( $app, 'SELECT password FROM people WHERE personID = 3' ), 'new password hashed as the web hashes it' );
+
+    $email = 'pf-wide-' . getmypid() . '@example.org';
+    // Creating an account needs the highest level
+    $level = q1( $app, 'SELECT userlevel FROM people WHERE personID = 4' );
+    $app->query( 'UPDATE people SET userlevel = 4 WHERE personID = 4' );
+    $r = multi( $db, 'CALL new_person( ' . implode( ', ', array_map( function ( $v ) use ( $db ) { return sql_literal( $db, $v ); },
+                array_merge( array_slice( person( 'admin' ), 0, 2 ), array( 'Wide', 'Password', '', '', '', '', '', $email, uuid(), '', $pw ) ) ) ) . ' )' );
+    assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'new_person: ' . q1( $db, 'SELECT @US3_LAST_ERROR' ) );
+    assert_eq( md5( $pw ), q1( $app, "SELECT password FROM people WHERE email = '$email'" ), 'new account hashed as the web hashes it' );
+  }
+  finally
+  {
+    if ( isset( $email ) )
+      $app->query( "DELETE FROM people WHERE email = '$email'" );
+    if ( isset( $level ) )
+      $app->query( 'UPDATE people SET userlevel = ' . (int) $level . ' WHERE personID = 4' );
+    $app->query( "UPDATE people SET password = '$stored' WHERE personID = 3" );
+  }
+}
+
 function test_procedures_that_returned_nothing_return_a_status()
 {
   $db = connect();
@@ -531,24 +574,78 @@ function test_records_for_another_investigator_need_an_administrator_or_an_opera
 
 function test_esign_json_keeps_characters_outside_latin1()
 {
+  pf_esign_round_trip( 525252 );
+}
+
+// Routines take their literals' collation from the connection that loads them; a load over a unicode_ci
+// connection still checks a signer's decision.
+function test_esign_decision_check_works_when_the_routines_were_loaded_over_a_unicode_ci_connection()
+{
+  $file = cfg( 'sqldir' ) . '/us3_autoflow_procs.sql';
+  $tmp  = tempnam( sys_get_temp_dir(), 'us3cl' );
+  file_put_contents( $tmp, "SET collation_connection = utf8mb4_unicode_ci;\n" . file_get_contents( $file ) );
+  try
+  {
+    mysql_cli( '--default-character-set=utf8mb4 ' . cfg( 'db' ), $tmp );
+    pf_esign_round_trip( 525253 );
+  }
+  finally
+  {
+    unlink( $tmp );
+    // As load_instance loads them
+    mysql_cli( cfg( 'db' ), $file );
+  }
+}
+
+// A review record with characters outside latin1, through the administrator and signer updates.
+function pf_esign_round_trip( $autoflow )
+{
   $db = connect();
   $db->set_charset( 'utf8mb4' );
   $text  = "{\"comment\":\"\u{65E5}\u{672C} \u{1F600} \u{00E4}\"}";
   $ops   = '["3. Analyst, Two"]';
   $queue = json_encode( array( 'to_sign' => array( '3. Analyst, Two' ), 'signed' => array() ) );
   // The role lists are label lists; the free-text columns carry the characters
-  $r = call_proc( $db, 'new_gmp_review_record', 'admin', array( 525252, 'pf-utf8', $ops, '[]', '[]', $text, $text ) );
+  $r = call_proc( $db, 'new_gmp_review_record', 'admin', array( $autoflow, 'pf-utf8', $ops, '[]', '[]', $text, $text ) );
   assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'new record' );
-  $id = (int) q1( $db, "SELECT ID FROM autoflowGMPReportEsign WHERE autoflowID = 525252" );
-  $r = call_proc( $db, 'update_gmp_review_record_by_admin', 'admin', array( $id, 525252, $ops, '[]', '[]', $text, $queue, $text ) );
+  $id = (int) q1( $db, "SELECT ID FROM autoflowGMPReportEsign WHERE autoflowID = $autoflow" );
+  $r = call_proc( $db, 'update_gmp_review_record_by_admin', 'admin', array( $id, $autoflow, $ops, '[]', '[]', $text, $queue, $text ) );
   assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'admin update' );
   assert_eq( array( $text, $text ), array_values( q( $db, "SELECT smeListJson, createUpdateLogJson FROM autoflowGMPReportEsign WHERE ID = $id" )[0] ), 'admin update' );
   $signed = json_encode( array( 'to_sign' => array(),
                                 'signed' => array( array( '3. Analyst, Two' => array( 'Comment' => "\u{65E5}\u{672C} \u{1F600} \u{00E4}", 'Decision' => 'Approve', 'timeDate' => '2026-01-01 00:00:00' ) ) ) ),
                          JSON_UNESCAPED_UNICODE );
-  $r = call_proc( $db, 'update_gmp_review_record_by_esigner', 'analyst2', array( $id, 525252, $signed, 'YES' ) );
+  $r = call_proc( $db, 'update_gmp_review_record_by_esigner', 'analyst2', array( $id, $autoflow, $signed, 'YES' ) );
   assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'signer update' );
   assert_eq( json_decode( $signed, true ), json_decode( q1( $db, "SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = $id" ), true ), 'signer update' );
+  return $id;
+}
+
+// A signed comment changed only by case, an accent or a trailing space is still a changed signature.
+function test_esign_evidence_refuses_a_signed_comment_changed_only_by_case_accent_or_spacing()
+{
+  $id   = pf_esign_round_trip( 525254 );
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  $root->set_charset( 'utf8mb4' );
+  $orig = q1( $root, "SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = $id" );
+  foreach ( array( "\u{65E5}\u{672C} \u{1F600} \u{00C4}", "\u{65E5}\u{672C} \u{1F600} a", "\u{65E5}\u{672C} \u{1F600} \u{00E4} " ) as $comment )
+  {
+    $j = json_decode( $orig, true );
+    $j['signed'][0]['3. Analyst, Two']['Comment'] = $comment;
+    $refused = false;
+    try
+    {
+      $root->query( 'UPDATE autoflowGMPReportEsign SET eSignStatusJson = '
+                    . sql_literal( $root, json_encode( $j, JSON_UNESCAPED_UNICODE ) ) . " WHERE ID = $id" );
+    }
+    catch ( mysqli_sql_exception $e )
+    {
+      $refused = strpos( $e->getMessage(), 'a signature cannot be changed' ) !== false;
+    }
+    assert_true( $refused, "comment changed to '$comment'" );
+  }
+  assert_eq( json_decode( $orig, true ), json_decode( q1( $root, "SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = $id" ), true ), 'record unchanged' );
 }
 
 // Makes real experiments 1 and 2 owned by the first analyst, replacing any rows an earlier test left there.
