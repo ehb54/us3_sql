@@ -1,3 +1,7 @@
+-- Text in these routines takes the standard whatever client loads them
+DELIMITER ;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 -- Access administration: the institution entitlement, flat groups, policy revisions, and the owner's
 -- shares (protocol runs, delegation, component reuse). Every change is made by a definer procedure that
 -- takes a sign-in token the database verifies (us3_session_actor) and is audited in access_audit.

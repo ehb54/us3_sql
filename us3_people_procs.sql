@@ -958,7 +958,8 @@ account_update: BEGIN
       WHILE ( l_rest <> '' ) DO
         SET l_id   = SUBSTRING_INDEX( l_rest, ':', 1 );
         SET l_rest = IF( LOCATE( ':', l_rest ) > 0, SUBSTRING( l_rest, LOCATE( ':', l_rest ) + 1 ), '' );
-        IF ( l_id REGEXP '^[0-9]+$' AND FIND_IN_SET( CAST( CAST( l_id AS UNSIGNED ) AS CHAR ), REPLACE( l_new_inst, ':', ',' ) ) = 0 ) THEN
+        -- BINARY: an exact match whatever the database collation
+        IF ( l_id REGEXP '^[0-9]+$' AND FIND_IN_SET( BINARY CAST( CAST( l_id AS UNSIGNED ) AS CHAR ), REPLACE( l_new_inst, ':', ',' ) ) = 0 ) THEN
           SET l_new_inst = CONCAT_WS( ':', NULLIF( l_new_inst, '' ), CAST( CAST( l_id AS UNSIGNED ) AS CHAR ) );
         END IF;
       END WHILE;
