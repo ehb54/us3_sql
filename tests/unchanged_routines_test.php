@@ -17,6 +17,9 @@ function changed_routines()
     'velmwl_row_for_update', 'update_autoflowAnalysisVelMwl_channel_decision_in_txn',
     'update_autoflowAnalysisVelMwl_channel_filename_in_txn', 'update_autoflowAnalysisVelMwl_channel_2dsaModel_in_txn',
     'update_autoflowAnalysisVelMwl_channel_prepDone_in_txn', 'reset_autoflowAnalysisVelMwl_channel_incomplete_in_txn',
+    // Sign-in session tokens and the person edit that verifies before comparing
+    'update_person', 'check_user_password', 'confirm_password', 'create_session', 'create_session_for',
+    'end_session', 'renew_session',
     // Schema fixes
     'release_run_reservations', 'new_experiment', 'update_experiment', 'delete_experiment', 'clear_data_for_experiment',
     'new_aprofile', 'create_buffer_component', 'update_autoflow_report_at_import_for_run', 'get_report_info_by_id_for_run',
