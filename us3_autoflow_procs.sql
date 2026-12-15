@@ -6235,9 +6235,6 @@ update_gmp_review_record_by_esigner: BEGIN
   DECLARE i         INT DEFAULT 0;
   DECLARE j         INT DEFAULT 0;
   DECLARE l_signing TINYINT DEFAULT 0;
-  DECLARE l_ops     LONGTEXT CHARACTER SET utf8mb4;
-  DECLARE l_revs    LONGTEXT CHARACTER SET utf8mb4;
-  DECLARE l_apps    LONGTEXT CHARACTER SET utf8mb4;
 
   DECLARE CONTINUE HANDLER FOR NOT FOUND SET l_found = 0;
   DECLARE CONTINUE HANDLER FOR SQLSTATE '45000'
@@ -6271,8 +6268,7 @@ update_gmp_review_record_by_esigner: BEGIN
     SET l_own = 1;
   END IF;
 
-  SELECT eSignStatusJson, eSignStatusAll, operatorListJson, reviewersListJson, approversListJson, 1
-  INTO   l_status, l_all, l_ops, l_revs, l_apps, l_found
+  SELECT eSignStatusJson, eSignStatusAll, 1 INTO l_status, l_all, l_found
   FROM   autoflowGMPReportEsign
   WHERE  ID = p_eSignID AND autoflowID = p_autoflowID
   FOR UPDATE;
@@ -6288,24 +6284,9 @@ update_gmp_review_record_by_esigner: BEGIN
     SET l_old_to = us3_gmp_to_sign_count( l_status );
     SET l_new_to = us3_gmp_to_sign_count( p_eSignJson );
 
-    IF ( p_eSignJson IS NULL OR NOT JSON_VALID( p_eSignJson ) OR JSON_TYPE( p_eSignJson ) <> 'OBJECT'
-         OR ( l_status IS NOT NULL AND NOT JSON_VALID( l_status ) ) ) THEN
+    IF ( l_status IS NULL OR p_eSignJson IS NULL OR NOT JSON_VALID( l_status ) OR NOT JSON_VALID( p_eSignJson )
+         OR JSON_TYPE( p_eSignJson ) <> 'OBJECT' ) THEN
       SET l_why = 'the signing status is not a JSON object';
-
-    ELSEIF ( l_status IS NULL ) THEN
-      -- A record is created without a signing status; publishing the report starts the queue with nothing signed,
-      -- as the assigned operators, reviewers and approvers in that order.
-      IF ( COALESCE( JSON_VALID( COALESCE( l_ops, '[]' ) ) AND JSON_VALID( COALESCE( l_revs, '[]' ) )
-                     AND JSON_VALID( COALESCE( l_apps, '[]' ) ), 0 ) = 0 ) THEN
-        SET l_why = 'the assigned signers cannot be read';
-      ELSEIF ( l_new_n <> 0 ) THEN
-        SET l_why = 'a signature cannot be added before the signing starts';
-      ELSEIF ( l_new_to = 0 OR us3_gmp_lists_equal( JSON_EXTRACT( p_eSignJson, '$.to_sign' ),
-                 JSON_MERGE_PRESERVE( COALESCE( l_ops, '[]' ), COALESCE( l_revs, '[]' ), COALESCE( l_apps, '[]' ) ) ) = 0 ) THEN
-        SET l_why = 'the signing starts with the assigned signers in order';
-      ELSEIF ( UPPER( COALESCE( p_eSignAll, '' ) ) <> 'NO' ) THEN
-        SET l_why = 'the all-signed flag does not match the queue';
-      END IF;
 
     ELSEIF ( l_new_n = l_old_n AND l_new_to = l_old_to ) THEN
       -- Nothing is signed by this write. Only the notifier's stamp may differ.
