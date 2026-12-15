@@ -54,7 +54,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_stage_guard( p_personGUID, p_password, p_autoflowID, 'EDITING' ) = @OK ) THEN
     CALL autoflow_status_expect( p_autoflowID, p_fromStatus, l_current );
     IF ( @US3_LAST_ERRNO = @OK ) THEN
       UPDATE autoflow SET dataPath = p_curDir, status = 'EDITING' WHERE ID = p_autoflowID;
@@ -79,7 +79,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_stage_guard( p_personGUID, p_password, p_autoflowID, 'EDIT_DATA' ) = @OK ) THEN
     CALL autoflow_status_expect( p_autoflowID, p_fromStatus, l_current );
     IF ( @US3_LAST_ERRNO = @OK ) THEN
       UPDATE autoflow
@@ -106,7 +106,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_stage_guard( p_personGUID, p_password, p_autoflowID, 'EDIT_DATA' ) = @OK ) THEN
     CALL autoflow_status_expect( p_autoflowID, p_fromStatus, l_current );
     IF ( @US3_LAST_ERRNO = @OK ) THEN
       UPDATE autoflow
@@ -133,7 +133,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_stage_guard( p_personGUID, p_password, p_autoflowID, 'ANALYSIS' ) = @OK ) THEN
     CALL autoflow_status_expect( p_autoflowID, p_fromStatus, l_current );
     IF ( @US3_LAST_ERRNO = @OK ) THEN
       UPDATE autoflow SET status = 'ANALYSIS', analysisIDs = p_analysisIDs WHERE ID = p_autoflowID;
@@ -156,7 +156,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_stage_guard( p_personGUID, p_password, p_autoflowID, 'REPORT' ) = @OK ) THEN
     CALL autoflow_status_expect( p_autoflowID, p_fromStatus, l_current );
     IF ( @US3_LAST_ERRNO = @OK ) THEN
       UPDATE autoflow SET status = 'REPORT' WHERE ID = p_autoflowID;
@@ -179,7 +179,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_stage_guard( p_personGUID, p_password, p_autoflowID, 'E-SIGNATURES' ) = @OK ) THEN
     CALL autoflow_status_expect( p_autoflowID, p_fromStatus, l_current );
     IF ( @US3_LAST_ERRNO = @OK ) THEN
       UPDATE autoflow SET status = 'E-SIGNATURES' WHERE ID = p_autoflowID;
@@ -202,9 +202,10 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+  IF ( us3_stage_reset_guard( p_personGUID, p_password, p_ID ) = @OK ) THEN
     CALL autoflow_status_expect( p_ID, p_fromStatus, l_current );
     IF ( @US3_LAST_ERRNO = @OK ) THEN
+      CALL us3_stage_recover_audit( p_ID, 'status', l_current, 1 );
       UPDATE autoflow
       SET    dataPath = DEFAULT, filename = DEFAULT, analysisIDs = DEFAULT, intensityID = DEFAULT,
              statusID = DEFAULT, failedID = DEFAULT, status = 'LIVE_UPDATE'

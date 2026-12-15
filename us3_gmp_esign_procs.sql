@@ -99,7 +99,7 @@ BEGIN
 END$$
 
 -- 1 when the verified caller may copy the record to history or delete it: a run manager, or a person
--- who signed it once it is fully signed. 1 for a missing record, so the caller reports it as missing.
+-- who signed it (the declared acting person when a program signs for them) once it is fully signed. 1 for a missing record, so the caller reports it as missing.
 DROP FUNCTION IF EXISTS gmp_esign_may_archive$$
 CREATE FUNCTION gmp_esign_may_archive( p_eSignID INT )
   RETURNS TINYINT
@@ -120,7 +120,7 @@ BEGIN
   IF ( gmp_esign_is_run_manager( l_autoflow ) = 1 ) THEN
     RETURN 1;
   END IF;
-  RETURN IF( l_all = 'YES' AND gmp_esign_has_signed( l_json, @US3_ID ) = 1, 1, 0 );
+  RETURN IF( l_all = 'YES' AND gmp_esign_has_signed( l_json, us3_gmp_actor() ) = 1, 1, 0 );
 END$$
 
 -- Capabilities: the operation and contract version pairs this database supports for the caller
@@ -318,7 +318,7 @@ main: BEGIN
       DECLARE CONTINUE HANDLER FOR 1062 SET l_dup = 1;
       INSERT INTO operationRecord ( operationID, kind, roots, actingPersonID, authPersonID,
                                     client, requestSHA256 )
-      VALUES ( l_key, 'gmp.esign.sign', '[]', l_actor, l_actor,
+      VALUES ( l_key, 'gmp.esign.sign', JSON_ARRAY( JSON_OBJECT( 'aggregate', 'gmpReport', 'id', CAST( l_autoflow_id AS SIGNED ) ) ), l_actor, l_actor,
                LEFT( COALESCE( @US3_CLIENT, SUBSTRING_INDEX( USER(), '@', 1 ) ), 64 ), l_sha );
     END;
 
@@ -388,7 +388,6 @@ main: BEGIN
     SELECT rowVersion INTO l_revision FROM autoflowGMPReportEsign WHERE ID = l_esign_id;
 
     UPDATE operationRecord SET
-      roots   = JSON_ARRAY( JSON_OBJECT( 'aggregate', 'gmpReport', 'id', CAST( l_autoflow_id AS SIGNED ) ) ),
       receipt = JSON_OBJECT( 'esign_id', CAST( l_esign_id AS SIGNED ), 'revision', CAST( l_revision AS UNSIGNED ), 'complete', CAST( l_complete AS SIGNED ) )
     WHERE operationID = l_key;
 
@@ -528,7 +527,7 @@ main: BEGIN
       DECLARE CONTINUE HANDLER FOR 1062 SET l_dup = 1;
       INSERT INTO operationRecord ( operationID, kind, roots, actingPersonID, authPersonID,
                                     client, requestSHA256 )
-      VALUES ( l_key, 'gmp.esign.archive', '[]', l_actor, l_actor,
+      VALUES ( l_key, 'gmp.esign.archive', JSON_ARRAY( JSON_OBJECT( 'aggregate', 'gmpReport', 'id', CAST( l_autoflow_id AS SIGNED ) ) ), l_actor, l_actor,
                LEFT( COALESCE( @US3_CLIENT, SUBSTRING_INDEX( USER(), '@', 1 ) ), 64 ), l_sha );
     END;
 
@@ -610,7 +609,6 @@ main: BEGIN
     SELECT rowVersion INTO l_revision FROM autoflowGMPReportEsignHistory WHERE ID = l_esign_id;
 
     UPDATE operationRecord SET
-      roots   = JSON_ARRAY( JSON_OBJECT( 'aggregate', 'gmpReport', 'id', CAST( l_autoflow_id AS SIGNED ) ) ),
       receipt = JSON_OBJECT( 'esign_id', CAST( l_esign_id AS SIGNED ), 'revision', CAST( l_revision AS UNSIGNED ) )
     WHERE operationID = l_key;
 

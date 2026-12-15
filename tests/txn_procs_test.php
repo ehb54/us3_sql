@@ -79,7 +79,9 @@ function test_status_changes_only_from_the_expected_status()
   );
   foreach ( $steps as $s )
   {
-    $r = call_proc( $db, $s[0], 'analyst', $s[1] )[0][0];
+    // Starting a run that has not failed over is for an administrator
+    $who = $s[0] === 'update_autoflow_at_reset_live_update_from' ? 'admin' : 'analyst';
+    $r = call_proc( $db, $s[0], $who, $s[1] )[0][0];
     assert_eq( config_code( 'OK' ), (int) $r['status'], $s[0] );
     assert_eq( $s[2], run_status( $run ), "{$s[0]} result" );
   }

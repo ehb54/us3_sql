@@ -54,7 +54,7 @@ function gr_boot()
     $root->query( "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated,
                                         userlevel, gmpReviewerRole, userNamePAM )
                    VALUES ( {$p[2]}, '{$p[0]}', '$who', 'Test', '$who@example.org', MD5( '{$p[1]}' ), {$p[4]},
-                            {$p[3]}, 'NONE', '$who' )" );
+                            {$p[3]}, '" . ( array( 'carol' => 'REVIEWER', 'admin' => 'APPROVER' )[ $who ] ?? 'NONE' ) . "', '$who' )" );
   foreach ( gr_logins() as $l )
     $root->query( "CREATE USER IF NOT EXISTS '{$l[0]}'@'%' IDENTIFIED BY '{$l[1]}'" );
   $root->query( "GRANT SELECT ON `$name`.* TO '" . gr_logins()['reader'][0] . "'@'%'" );
@@ -142,8 +142,8 @@ function gr_run_fields( $variant, $over = array() )
 
 function gr_review()
 {
-  return array( 'name' => 'Prot A', 'operators' => '["1. Op"]', 'reviewers' => '["2. Rev"]', 'approvers' => '["3. App"]',
-                'smes' => '["4. Sme"]', 'log' => '{"Created by":[{"Person":"2. Test, alice"}]}' );
+  return array( 'name' => 'Prot A', 'operators' => '["2. Test, alice"]', 'reviewers' => '["3. Test, carol"]', 'approvers' => '["4. Test, admin"]',
+                'smes' => '["4. Test, admin"]', 'log' => '{"Created by":[{"Person":"2. Test, alice"}]}' );
 }
 
 function gr_shape( $variant = 'instrument', $exptype = 'VELOCITY', $review = true, $over = array() )
@@ -639,8 +639,8 @@ function gr_reset_payload( $run, $over = array() )
 function gr_seed_failed_run( $tag, $reportIds = null )
 {
   $f = gr_connect( 'fixture' );
-  $f->query( "INSERT INTO autoflow ( protName, runName, status, corrRadii, expAborted, gmpRun, expType, dataPath, filename, analysisIDs, label )
-              VALUES ( 'p-$tag', 'r-$tag', 'REPORT', 'NO', 'YES', 'YES', 'VELOCITY', '/d/$tag', 'f-$tag.auc', '0', 'lbl' )" );
+  $f->query( "INSERT INTO autoflow ( protName, runName, status, corrRadii, expAborted, gmpRun, expType, dataPath, filename, analysisIDs, label, invID )
+              VALUES ( 'p-$tag', 'r-$tag', 'REPORT', 'NO', 'YES', 'YES', 'VELOCITY', '/d/$tag', 'f-$tag.auc', '0', 'lbl', 2 )" );
   $run = $f->insert_id;
   $f->query( "INSERT INTO autoflowStages ( autoflowID, liveUpdate, import, editing, reporting, esigning ) VALUES ( $run, 'STARTED', 'DONE', 'DONE', 'STARTED', 'unknown' )" );
   $f->query( "INSERT INTO autoflowIntensity ( autoflowID, intensityRI, intensityIP ) VALUES ( $run, '{}', '{}' )" );
@@ -701,7 +701,8 @@ function test_gr_reset_leaves_the_rows_the_existing_sequence_leaves()
   gr_seed();
   $a = gr_seed_failed_run( 'a' );
   $b = gr_seed_failed_run( 'a' );
-  gr_legacy_reset( gr_connect( 'legacy' ), 'alice', $a );
+  // The separate procedures check the stand at every step and the last one needs an administrator once the failure record is gone
+  gr_legacy_reset( gr_connect( 'legacy' ), 'admin', $a );
   $r = gr_reset( gr_connect(), 'alice', uuid(), gr_payload_for( $b ) );
   assert_eq( 'SAVED', $r['outcome'] );
   assert_eq( $b['run'], (int) $r['autoflow_id'] );
@@ -787,7 +788,7 @@ function test_gr_reset_skips_records_that_are_already_gone()
   $f->query( "INSERT INTO autoflow ( protName, runName, status, gmpRun, expType, dataPath ) VALUES ( 'bare', 'bare', 'ANALYSIS', 'YES', 'VELOCITY', '/x' )" );
   $run = $f->insert_id;
   $f->close();
-  $r = gr_reset( gr_connect(), 'alice', uuid(), gr_reset_payload( $run, array( 'intensity_id' => 5, 'status_id' => 6, 'failed_id' => 7,
+  $r = gr_reset( gr_connect(), 'admin', uuid(), gr_reset_payload( $run, array( 'intensity_id' => 5, 'status_id' => 6, 'failed_id' => 7,
                                                                               'analysis_ids' => array( 42, 43 ), 'report_ids' => array( 77 ) ) ) );
   assert_eq( 'SAVED', $r['outcome'], 'no stages, intensity, analyses or reports to reset' );
   assert_eq( 'LIVE_UPDATE', q1( gr_connect( 'reader' ), "SELECT status FROM autoflow WHERE ID = $run" ) );

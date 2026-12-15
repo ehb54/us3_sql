@@ -5,6 +5,28 @@
 function changed_routines()
 {
   return array(
+    // GMP workflow, signing and evidence
+    'add_autoflow_record', 'add_autoflow_record_datadisk', 'add_autoflow_record_dev', 'add_autoflow_record_dev_old',
+    'add_autoflow_stages_record', 'delete_autoflow_analysis_history_records_by_autoflowID',
+    'delete_autoflow_failed_record', 'delete_autoflow_history_record', 'delete_autoflow_intensity_record',
+    'delete_autoflow_model_links_records_by_autoflowID', 'delete_autoflow_record', 'delete_autoflow_stages_record',
+    'delete_autoflow_status_record', 'delete_gmp_review_record_by_id', 'new_autoflowStatusSkipOptima_record',
+    'new_autoflowStatusStopOptima_record', 'new_autoflow_gmp_report_record',
+    'update_autoflowStatusAnalysisCancel_record', 'update_autoflowStatusSkipOptima_record',
+    'update_autoflowStatusStopOptima_record', 'update_autoflow_analysis_record_at_deletion',
+    'update_autoflow_analysis_record_at_deletion_other_wvl', 'update_autoflow_at_analysis',
+    'update_autoflow_at_edit_data', 'update_autoflow_at_lims_import', 'update_autoflow_at_lims_import_dataDisk',
+    'update_autoflow_at_live_update', 'update_autoflow_at_live_update_expaborted',
+    'update_autoflow_at_live_update_expaborted_remotely', 'update_autoflow_at_live_update_optics_types_failed',
+    'update_autoflow_at_live_update_radiicorr', 'update_autoflow_at_report', 'update_autoflow_at_reset_live_update',
+    'gmp_evidence_verify', 'gmp_signing_summary', 'us3_delete_guard', 'us3_esign_run_id', 'us3_gmp_actor',
+    'us3_gmp_assignee_ok', 'us3_gmp_completed', 'us3_gmp_complete_role_changed', 'us3_gmp_entry_id',
+    'us3_gmp_label_signed', 'us3_gmp_lists_equal', 'us3_gmp_lists_problem', 'us3_gmp_list_has', 'us3_gmp_refuse',
+    'us3_gmp_report_reader', 'us3_gmp_roles_kept', 'us3_gmp_run_protected', 'us3_gmp_signed_count',
+    'us3_gmp_signed_field', 'us3_gmp_signed_key', 'us3_gmp_signed_preserved', 'us3_gmp_stored_level',
+    'us3_gmp_to_sign_count', 'us3_report_guard', 'us3_report_run_id', 'us3_request_run_id', 'us3_run_authority',
+    'us3_run_exists', 'us3_run_guard', 'us3_run_id', 'us3_run_signer', 'us3_stage_guard', 'us3_stage_recover_audit',
+    'us3_stage_reset_guard',
     // Claims and the run lock
     'claim_lifetime_seconds', 'claim_clock_utc', 'claim_stage_valid', 'claim_is_free', 'claim_is_owned', 'claim_is_expired',
     'claim_owner', 'claim_person', 'claim_read_for_update', 'claim_write', 'claim_action', 'claim_take', 'claim_takeover',
@@ -64,10 +86,14 @@ function changed_routines()
     'delete_editedData_checked', 'data_delete_capabilities', 'update_instrument_select_by_id',
     'verify_owner_permission', 'new_report', 'new_project2', 'new_protocol',
     'new_gmp_review_record', 'update_gmp_review_record_by_admin', 'update_gmp_review_record_by_esigner',
-    // GMP e-signature authority and atomic operations
-    'delete_gmp_review_record_by_id', 'gmp_esign_head_id', 'gmp_esign_has_signed', 'gmp_esign_is_run_manager',
-    'gmp_esign_may_archive', 'gmp_review_capabilities', 'get_gmp_review_revision', 'sign_gmp_review_record',
-    'archive_gmp_review_record',
+    'update_person', 'new_person', 'us3_people_authorize', 'us3_session_expiry', 'us3_is_authority_refusal', 'us3_web_session_start', 'us3_people_audit', 'account_update', 'account_create', 'account_delete', 'account_register', 'account_activate', 'account_session_open', 'account_session_open_pam', 'account_session_close', 'account_set_password', 'account_reset_password', 'us3_session_actor',
+    // Access administration
+    'claim_clock_utc', 'us3_utc_now', 'us3_access_valid', 'us3_effective_level', 'us3_policy_allows', 'us3_access_audit', 'access_entitlement_status', 'access_entitlement_publish', 'us3_access_group_manager', 'access_group_create', 'access_group_update', 'access_group_delete', 'access_group_member_add', 'access_group_member_remove', 'access_group_list', 'access_group_members', 'access_person_roles', 'access_policy_publish', 'access_policy_effective', 'us3_owns_protocol', 'access_can_run_shared', 'access_run_grant_create', 'access_run_grant_revoke', 'access_delegation_create', 'access_delegation_revoke', 'access_delegation_active', 'us3_component_owner', 'access_can_reuse', 'access_component_grant_create', 'access_component_grant_revoke', 'access_shares_list', 'access_audit_list', 'access_run_accept', 'get_accepted_run_input', 'us3_protocol_disclosure_ok', 'access_run_import_open', 'access_run_import', 'us3_reuse_granted', 'get_shared_protocol_desc', 'verify_protocol_read', 'get_protocol_info', 'new_solutionAnalyte', 'verify_experiment_write_permission', 'verify_editData_write_permission', 'new_experiment_solution', 'new_rawData', 'upload_aucData', 'new_editedData', 'upload_editData', 'update_timestate', 'upload_timestate',
+    // Instruments, labs and reference data: audited writers, delete guards and the lab procedures
+    'us3_hardware_audit', 'us3_hardware_dependents', 'us3_lab_manager', 'lab_create', 'lab_update', 'lab_delete',
+    'add_rotor', 'add_rotor_calibration', 'replace_rotor_calibration', 'delete_rotor_calibration', 'delete_rotor', 'add_lab',
+    'add_instrument', 'add_instrument_new', 'update_instrument', 'update_instrument_new', 'update_instrument_set_selected',
+    'update_instrument_set_unselected', 'delete_instrument', 'decode_instrument_passw', 'add_radialcal', 'new_referenceScanRecord',
     // GMP e-signature authority and atomic operations
     'delete_gmp_review_record_by_id', 'gmp_esign_head_id', 'gmp_esign_has_signed', 'gmp_esign_is_run_manager',
     'gmp_esign_may_archive', 'gmp_review_capabilities', 'get_gmp_review_revision', 'sign_gmp_review_record',
@@ -76,9 +102,16 @@ function changed_routines()
     'delete_person', 'verify_analyte_permission', 'verify_buffer_permission', 'verify_experiment_permission',
     'verify_model_permission', 'verify_mrecs_permission', 'verify_noise_permission', 'verify_project_permission',
     'verify_protocol_permission', 'verify_report_permission', 'verify_solution_permission',
+    // HPC and dispatch
+    'us3_person_authority', 'dispatch_person_authority', 'us3_job_participant', 'job_cancel_decision', 'job_view_scope', 'job_submit_authorize', 'account_effective_level', 'delete_HPCRequest',
+    // Host operations (account_update and account_create are listed above)
+    'us3_pam_name_ok', 'us3_host_actor', 'host_sql_audit', 'host_stats_audit', 'host_pam_audit',
+    // Experiment import and analysis records
+    'delete_impact_capabilities', 'us3_experiment_bound', 'us3_edit_experiment', 'us3_model_experiment', 'us3_noise_experiment', 'us3_mrecs_experiment', 'us3_bound_write_ok', 'verify_experiment_delete_permission', 'verify_editData_delete_permission', 'verify_model_delete_permission', 'verify_noise_delete_permission', 'verify_mrecs_delete_permission', 'us3_experiment_derived', 'us3_experiment_derived_count', 'experiment_delete_impact', 'us3_experiment_delete_audit', 'access_run_discard', 'access_sentinel_check', 'verify_editData_permission', 'clear_data_for_experiment_old', 'delete_cell_experiments', 'delete_speedsteps', 'delete_experiment_solutions', 'delete_timestate', 'delete_editedData', 'delete_model', 'delete_noise', 'delete_mrecs', 'new_model', 'update_model', 'new_noise', 'update_noise', 'new_mrecs', 'update_mrecs', 'count_aprofiles', 'get_aprofile_desc', 'get_aprofile_info', 'get_aprofile_info_byID',
+    // Reporting and export
+    'us3_report_owner_readable', 'us3_report_readable', 'report_read_authorize', 'report_read_authorize_triple', 'report_read_authorize_document', 'report_picker_owners', 'report_list', 'export_authorize', 'export_audit',
     // Reads that check the caller
     'get_editedDataFilenamesIDs', 'get_noiseTypesIDs',
-    'get_aprofile_desc', 'get_aprofile_info', 'get_aprofile_info_byID',
   );
 }
 
