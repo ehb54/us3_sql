@@ -42,7 +42,7 @@ CREATE  TABLE IF NOT EXISTS people (
   clusterAuthorizations VARCHAR(255) NOT NULL default 'lonestar5:stampede2:comet:jetstream',
   userlevel TINYINT NOT NULL DEFAULT 0 ,
   advancelevel TINYINT NOT NULL DEFAULT 0 ,
-  gmpReviewerRole ENUM ('NONE', 'REVIEWER', 'APPROVER') NOT NULL,
+  gmpReviewerRole ENUM ('NONE', 'REVIEWER', 'APPROVER') NOT NULL DEFAULT 'NONE',
   authenticatePAM BOOLEAN DEFAULT 0,
   userNamePAM VARCHAR(63) UNIQUE NOT NULL,
   PRIMARY KEY (personID) )
@@ -102,7 +102,7 @@ CREATE  TABLE IF NOT EXISTS project (
   expDesign TEXT NULL ,
   notes TEXT NULL ,
   description TEXT NULL ,
-  status ENUM('submitted', 'designed', 'scheduled','uploaded', 'anlyzed', 'invoiced', 'paid', 'other') NOT NULL ,
+  status ENUM('submitted', 'designed', 'scheduled','uploaded', 'anlyzed', 'invoiced', 'paid', 'other') NOT NULL DEFAULT 'submitted' ,
   lastUpdated TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP ,
   PRIMARY KEY (projectID) )
 ENGINE = InnoDB;
@@ -138,16 +138,16 @@ CREATE  TABLE IF NOT EXISTS autoflow (
   runName varchar(300) NULL,
   expID  int(10) NULL,
   runID  int(10) NULL,
-  status enum('LIVE_UPDATE','EDITING','EDIT_DATA','ANALYSIS','REPORT','E-SIGNATURES') NOT NULL,
+  status enum('LIVE_UPDATE','EDITING','EDIT_DATA','ANALYSIS','REPORT','E-SIGNATURES') NOT NULL DEFAULT 'LIVE_UPDATE',
   dataPath varchar(300) NULL,
   optimaName varchar(300) NULL,
   runStarted TIMESTAMP NULL,
   invID  INT NULL,
   created TIMESTAMP NULL,
-  corrRadii enum('YES', 'NO') NOT NULL,
-  expAborted enum('NO', 'YES') NOT NULL,
+  corrRadii enum('YES', 'NO') NOT NULL DEFAULT 'YES',
+  expAborted enum('NO', 'YES') NOT NULL DEFAULT 'NO',
   label varchar(80) NULL,
-  gmpRun enum ('NO', 'YES') NOT NULL,
+  gmpRun enum ('NO', 'YES') NOT NULL DEFAULT 'NO',
   filename varchar(300) NULL,
   aprofileGUID varchar(80) NULL,
   analysisIDs longtext NULL,
@@ -155,9 +155,9 @@ CREATE  TABLE IF NOT EXISTS autoflow (
   operatorID  int(11) NULL,
   statusID    int(11) NULL,
   failedID    int(11) NULL,
-  devRecord   enum('NO', 'YES', 'Processed') NOT NULL,
+  devRecord   enum('NO', 'YES', 'Processed') NOT NULL DEFAULT 'NO',
   gmpReviewID int(11) NULL,
-  expType enum('VELOCITY','ABDE', 'VELOCITY-MWL') NOT NULL,
+  expType enum('VELOCITY','ABDE', 'VELOCITY-MWL') NOT NULL DEFAULT 'VELOCITY',
   dataSource enum ('INSTRUMENT','dataDiskAUC','dataDiskAUC:Absorbance','dataDiskAUC:PseudoAbsorbance') NOT NULL DEFAULT 'INSTRUMENT',
   opticsFailedType varchar(300) NULL,
   filenameProtDevDataDisk varchar(300) NULL,
@@ -181,16 +181,16 @@ CREATE  TABLE IF NOT EXISTS autoflowHistory (
   runName varchar(300) NULL,
   expID  int(10) NULL,
   runID  int(10) NULL,
-  status enum('LIVE_UPDATE','EDITING','EDIT_DATA','ANALYSIS','REPORT','E-SIGNATURES') NOT NULL,
+  status enum('LIVE_UPDATE','EDITING','EDIT_DATA','ANALYSIS','REPORT','E-SIGNATURES') NOT NULL DEFAULT 'LIVE_UPDATE',
   dataPath varchar(300) NULL,
   optimaName varchar(300) NULL,
   runStarted TIMESTAMP NULL,
   invID  INT NULL,
   created TIMESTAMP NULL,
-  corrRadii enum('YES', 'NO') NOT NULL,
-  expAborted enum('NO', 'YES') NOT NULL,
+  corrRadii enum('YES', 'NO') NOT NULL DEFAULT 'YES',
+  expAborted enum('NO', 'YES') NOT NULL DEFAULT 'NO',
   label varchar(80) NULL,
-  gmpRun enum ('NO', 'YES') NOT NULL,
+  gmpRun enum ('NO', 'YES') NOT NULL DEFAULT 'NO',
   filename varchar(300) NULL,
   aprofileGUID varchar(80) NULL,
   analysisIDs longtext NULL,
@@ -198,9 +198,9 @@ CREATE  TABLE IF NOT EXISTS autoflowHistory (
   operatorID  int(11) NULL,
   statusID    int(11) NULL,
   failedID    int(11) NULL,
-  devRecord   enum('NO', 'YES', 'Processed') NOT NULL,
+  devRecord   enum('NO', 'YES', 'Processed') NOT NULL DEFAULT 'NO',
   gmpReviewID int(11) NULL,
-  expType enum('VELOCITY','ABDE', 'VELOCITY-MWL') NOT NULL,
+  expType enum('VELOCITY','ABDE', 'VELOCITY-MWL') NOT NULL DEFAULT 'VELOCITY',
   dataSource enum ('INSTRUMENT','dataDiskAUC','dataDiskAUC:Absorbance','dataDiskAUC:PseudoAbsorbance') NOT NULL DEFAULT 'INSTRUMENT',
   opticsFailedType varchar(300) NULL,
   filenameProtDevDataDisk varchar(300) NULL,
@@ -239,7 +239,7 @@ CREATE TABLE IF NOT EXISTS autoflowGMPReportEsign (
   approversListJson    json,
   smeListJson          json,
   eSignStatusJson      json,
-  eSignStatusAll       ENUM ('NO','YES') NOT NULL,
+  eSignStatusAll       ENUM ('NO','YES') NOT NULL DEFAULT 'NO',
   createUpdateLogJson  json,
   data                 LONGBLOB NULL,
   PRIMARY KEY (ID) )
@@ -259,7 +259,7 @@ CREATE TABLE IF NOT EXISTS autoflowGMPReportEsignHistory (
   approversListJson    json,
   smeListJson          json,
   eSignStatusJson      json,
-  eSignStatusAll       ENUM ('NO','YES') NOT NULL,
+  eSignStatusAll       ENUM ('NO','YES') NOT NULL DEFAULT 'NO',
   createUpdateLogJson  json,
   data                 LONGBLOB NULL,
 PRIMARY KEY (ID) )
@@ -343,7 +343,8 @@ CREATE TABLE autoflowAnalysis (
   updateUser        varchar(128) DEFAULT "", # ON UPDATE (current_user()),
   autoflowID        int(11)      NOT NULL,
 
-  PRIMARY KEY (RequestID)
+  PRIMARY KEY (RequestID),
+  INDEX ndx_autoflowAnalysis_autoflowID (autoflowID)
   ) ENGINE=InnoDB;
                                           
 -- ---------------------------------------------------
@@ -372,7 +373,8 @@ CREATE TABLE autoflowAnalysisHistory (
   updateUser        varchar(128) DEFAULT "", # ON UPDATE (current_user()),
   autoflowID        int(11)      NOT NULL,
 
-  PRIMARY KEY (RequestID)
+  PRIMARY KEY (RequestID),
+  INDEX ndx_autoflowAnalysisHistory_autoflowID (autoflowID)
   ) ENGINE=InnoDB;
 
 -- ---------------------------------------------------
@@ -386,7 +388,8 @@ CREATE  TABLE IF NOT EXISTS autoflowModelsLink (
   modelsDesc   json,
   autoflowID   int(11) NOT NULL,
 
-  PRIMARY KEY (autoflowAnalysisID) )
+  PRIMARY KEY (autoflowAnalysisID) ,
+  INDEX ndx_autoflowModelsLink_autoflowID (autoflowID) )
   ENGINE = InnoDB;
 
 
@@ -454,7 +457,9 @@ CREATE  TABLE IF NOT EXISTS autoflowReport (
   wavelength    int(10) NULL,
   tripleDropped longtext DEFAULT 'none',
   reportMaskJson json,
-  PRIMARY KEY (reportID) )
+  aprofileID    int(11) NULL,
+  PRIMARY KEY (reportID) ,
+  INDEX ndx_autoflowReport_aprofileID (aprofileID) )
 ENGINE = InnoDB;
 
 -- ---------------------------------------------------
@@ -467,8 +472,8 @@ CREATE  TABLE IF NOT EXISTS autoflowReportItem (
   reportItemID  int(11) NOT NULL AUTO_INCREMENT ,
   reportGUID    varchar(80) NOT NULL,
   reportID      int(11) NOT NULL,
-  type          enum ('s', 'D', 'f', 'f/f0', 'MW', 'Radius', 'vbar', 'Density') NOT NULL,
-  method        enum ('2DSA-IT', 'PCSA-SL/DS/IS', '2DSA-MC', 'raw') NOT NULL,
+  type          enum ('s', 'D', 'f', 'f/f0', 'MW', 'Radius', 'vbar', 'Density') NOT NULL DEFAULT 's',
+  method        enum ('2DSA-IT', 'PCSA-SL/DS/IS', '2DSA-MC', 'raw') NOT NULL DEFAULT '2DSA-IT',
   rangeLow      FLOAT NULL,
   rangeHi       FLOAT NULL,
   integration   FLOAT NULL,
@@ -476,7 +481,22 @@ CREATE  TABLE IF NOT EXISTS autoflowReportItem (
   totalPercent  FLOAT NULL,
   combinedPlot  TinyInt(1) NOT NULL DEFAULT 1,
   indCombinedPlot  TinyInt(1) NOT NULL DEFAULT 1,
-  PRIMARY KEY (reportItemID) )
+  PRIMARY KEY (reportItemID) ,
+  INDEX ndx_autoflowReportItem_reportID (reportID) )
+ENGINE = InnoDB;
+
+-- ---------------------------------------------------
+-- Table autoflowReportRunState --
+-- Per-run report state. autoflowReport.tripleDropped is shared by every run of a profile.
+-- ---------------------------------------------------
+DROP TABLE IF EXISTS autoflowReportRunState;
+
+CREATE TABLE autoflowReportRunState (
+  autoflowID    int(11)  NOT NULL,
+  reportID      int(11)  NOT NULL,
+  tripleDropped longtext NULL,
+  PRIMARY KEY (autoflowID, reportID) ,
+  INDEX ndx_autoflowReportRunState_reportID (reportID) )
 ENGINE = InnoDB;
 
 -- ---------------------------------------------------
@@ -487,7 +507,7 @@ DROP TABLE IF EXISTS autoflowAnalysisABDE;
 CREATE TABLE autoflowAnalysisABDE (
   ID                int(11)      NOT NULL AUTO_INCREMENT,
   autoflowID        int(11)      NOT NULL UNIQUE,
-  etype             enum ('SWL','MWL','MIXED')  NOT NULL, 
+  etype             enum ('SWL','MWL','MIXED')  NOT NULL DEFAULT 'SWL', 
   xNormPercent      json,
   filename_blc      json,
 
@@ -599,9 +619,9 @@ CREATE  TABLE IF NOT EXISTS instrument (
   optimaDBpassw BLOB NULL ,
   chromaticAB TEXT NULL ,
   selected BOOL DEFAULT false ,
-  opsys1 ENUM ('UV/visible', 'Rayleigh Interference', 'Fluorescense', '(not installed)') NOT NULL ,
-  opsys2 ENUM ('UV/visible', 'Rayleigh Interference', 'Fluorescense', '(not installed)') NOT NULL ,
-  opsys3 ENUM ('UV/visible', 'Rayleigh Interference', 'Fluorescense', '(not installed)') NOT NULL ,
+  opsys1 ENUM ('UV/visible', 'Rayleigh Interference', 'Fluorescense', '(not installed)') NOT NULL DEFAULT 'UV/visible' ,
+  opsys2 ENUM ('UV/visible', 'Rayleigh Interference', 'Fluorescense', '(not installed)') NOT NULL DEFAULT 'UV/visible' ,
+  opsys3 ENUM ('UV/visible', 'Rayleigh Interference', 'Fluorescense', '(not installed)') NOT NULL DEFAULT 'UV/visible' ,
   RadCalWvl int(11) NULL ,
   optimaPortMsg int(11) NULL,
   PRIMARY KEY (instrumentID) ,
@@ -798,7 +818,8 @@ CREATE  TABLE IF NOT EXISTS radialCalibration (
   speed int(11) NOT NULL DEFAULT 0 ,
   rotorCalID int(11) NOT NULL DEFAULT 0 ,
   dateUpdated TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP ,
-  PRIMARY KEY (radialCalID) )
+  PRIMARY KEY (radialCalID) ,
+  INDEX ndx_radialCalibration_rotorCalID (rotorCalID) )
 ENGINE = InnoDB;
 
 
@@ -888,7 +909,7 @@ DROP TABLE IF EXISTS solution ;
 
 CREATE  TABLE IF NOT EXISTS solution (
   solutionID int(11) NOT NULL AUTO_INCREMENT ,
-  solutionGUID CHAR(36) NULL ,
+  solutionGUID CHAR(36) NOT NULL UNIQUE ,
   description VARCHAR(80) NOT NULL ,
   commonVbar20 DOUBLE DEFAULT 0.0,
   storageTemp FLOAT DEFAULT NULL ,
@@ -979,6 +1000,7 @@ CREATE  TABLE IF NOT EXISTS experimentSolutionChannel (
   experimentID int(11) NOT NULL ,
   solutionID int(11) NOT NULL ,
   channelID int(11) NOT NULL ,
+  PRIMARY KEY (experimentID, solutionID, channelID) ,
   INDEX ndx_experimentSolutionChannel_experimentID (experimentID ASC) ,
   INDEX ndx_experimentSolutionChannel_channelID (channelID ASC) ,
   INDEX ndx_experimentSolutionChannel_solutionID (solutionID ASC) ,
@@ -1081,6 +1103,7 @@ DROP TABLE IF EXISTS projectPerson ;
 CREATE  TABLE IF NOT EXISTS projectPerson (
   projectID int(11) NOT NULL ,
   personID int(11) NOT NULL ,
+  PRIMARY KEY (projectID, personID) ,
   INDEX ndx_projectPerson_personID  (personID ASC) ,
   INDEX ndx_projectPerson_projectID (projectID ASC) ,
   CONSTRAINT fk_projectPerson_personID
@@ -1104,6 +1127,7 @@ DROP TABLE IF EXISTS experimentPerson ;
 CREATE  TABLE IF NOT EXISTS experimentPerson (
   experimentID int(11) NOT NULL ,
   personID int(11) NOT NULL ,
+  PRIMARY KEY (experimentID, personID) ,
   INDEX ndx_experimentPerson_experimentID (experimentID ASC) ,
   INDEX ndx_experimentPerson_personID (personID ASC) ,
   CONSTRAINT fk_experimentPerson_experimentID
@@ -1116,6 +1140,19 @@ CREATE  TABLE IF NOT EXISTS experimentPerson (
     REFERENCES people (personID )
     ON DELETE CASCADE
     ON UPDATE CASCADE)
+ENGINE = InnoDB;
+
+-- -----------------------------------------------------
+-- Table experimentRunReservation
+-- Run IDs each investigator has used, unique per investigator. It has no foreign key,
+-- so experiments that already share a run ID share one reservation.
+-- -----------------------------------------------------
+DROP TABLE IF EXISTS experimentRunReservation ;
+
+CREATE  TABLE IF NOT EXISTS experimentRunReservation (
+  personID int(11) NOT NULL ,
+  runID VARCHAR(80) NOT NULL ,
+  PRIMARY KEY (personID, runID) )
 ENGINE = InnoDB;
 
 
@@ -1145,7 +1182,7 @@ ENGINE = InnoDB;
 DROP TABLE IF EXISTS bufferComponent ;
 
 CREATE  TABLE IF NOT EXISTS bufferComponent (
-  bufferComponentID int(11) NOT NULL UNIQUE ,
+  bufferComponentID int(11) NOT NULL AUTO_INCREMENT ,
   units VARCHAR(16) NOT NULL DEFAULT 'mM', 
   description TEXT NULL DEFAULT NULL ,
   viscosity TEXT NULL DEFAULT NULL ,
@@ -1265,12 +1302,13 @@ DROP TABLE IF EXISTS spectrum;
 CREATE TABLE IF NOT EXISTS spectrum (
   spectrumID int(11) NOT NULL AUTO_INCREMENT ,
   componentID int(11) NOT NULL ,
-  componentType  enum( 'Buffer', 'Analyte' ) NOT NULL,
-  opticsType enum( 'Extinction', 'Refraction', 'Fluorescence' ) NOT NULL,
+  componentType  enum( 'Buffer', 'Analyte' ) NOT NULL DEFAULT 'Buffer',
+  opticsType enum( 'Extinction', 'Refraction', 'Fluorescence' ) NOT NULL DEFAULT 'Extinction',
   lambda FLOAT NOT NULL ,
   molarCoefficient FLOAT NOT NULL ,
   PRIMARY KEY (spectrumID) ,
-  INDEX ndx_component_ID (componentID ASC) )
+  INDEX ndx_component_ID (componentID ASC) ,
+  INDEX ndx_component_type_ID (componentType, componentID) )
 ENGINE = InnoDB;
 
 -- -----------------------------------------------------
@@ -1363,6 +1401,7 @@ CREATE  TABLE IF NOT EXISTS pcsa_modelrecs (
   lastUpdated TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP ,
   PRIMARY KEY ( mrecsID ) ,
   INDEX ndx_mrecs_editedDataID (editedDataID ASC) ,
+  INDEX ndx_mrecs_modelID (modelID ASC) ,
   CONSTRAINT fk_mrecs_editDataID
     FOREIGN KEY ( editedDataID )
     REFERENCES editedData ( editedDataID )
@@ -1806,6 +1845,7 @@ DROP TABLE IF EXISTS imagePerson ;
 CREATE  TABLE IF NOT EXISTS imagePerson (
   imageID int(11) NOT NULL ,
   personID int(11) NOT NULL ,
+  PRIMARY KEY (imageID, personID) ,
   INDEX ndx_imagePerson_personID (personID ASC) ,
   INDEX ndx_imagePerson_imageID (imageID ASC) ,
   CONSTRAINT fk_imagePerson_personID
@@ -1829,6 +1869,7 @@ DROP TABLE IF EXISTS imageProject ;
 CREATE  TABLE IF NOT EXISTS imageProject (
   imageID int(11) NOT NULL ,
   projectID int(11) NOT NULL ,
+  PRIMARY KEY (imageID, projectID) ,
   INDEX ndx_imageProject_projectID (projectID ASC) ,
   INDEX ndx_imageProject_imageID (imageID ASC) ,
   CONSTRAINT fk_imageProject_projectID
@@ -2332,6 +2373,7 @@ DROP TABLE IF EXISTS protocolPerson ;
 CREATE  TABLE IF NOT EXISTS protocolPerson (
   protocolID int(11) NOT NULL ,
   personID int(11) NOT NULL ,
+  PRIMARY KEY (protocolID, personID) ,
   INDEX ndx_protocolPerson_personID  (personID ASC) ,
   INDEX ndx_protocolPerson_protocolID (protocolID ASC) ,
   CONSTRAINT fk_protocolPerson_personID
@@ -2372,6 +2414,7 @@ DROP TABLE IF EXISTS protocolAprofile ;
 CREATE  TABLE IF NOT EXISTS protocolAprofile (
   protocolID int(11) NOT NULL ,
   aprofileID int(11) NOT NULL ,
+  PRIMARY KEY (protocolID, aprofileID) ,
   INDEX ndx_protocolAprofile_aprofileID (aprofileID ASC) ,
   INDEX ndx_protocolAprofile_protocolID (protocolID ASC) ,
   CONSTRAINT fk_protocolAprofile_aprofileID
@@ -2419,11 +2462,12 @@ DROP TABLE IF EXISTS extinctionProfile;
 CREATE TABLE extinctionProfile (
   profileID int(11) NOT NULL AUTO_INCREMENT ,
   componentID int(11) NOT NULL ,
-  componentType  enum( 'Buffer', 'Analyte', 'Sample' ) NOT NULL,
-  valueType  enum( 'absorbance', 'molarExtinction', 'massExtinction' ) NOT NULL,
+  componentType  enum( 'Buffer', 'Analyte', 'Sample' ) NOT NULL DEFAULT 'Buffer',
+  valueType  enum( 'absorbance', 'molarExtinction', 'massExtinction' ) NOT NULL DEFAULT 'absorbance',
   xml longtext DEFAULT NULL ,
   PRIMARY KEY (profileID) ,
-  INDEX ndx_component_ID (componentID ASC) )
+  INDEX ndx_component_ID (componentID ASC) ,
+  INDEX ndx_component_type_ID (componentType, componentID) )
 ENGINE = InnoDB;
 
 
@@ -2485,6 +2529,9 @@ SOURCE us3_dispatch.sql
 -- Load some non-changing hardware data
 SOURCE us3_hardware_data.sql
 SOURCE us3_buffer_components.sql
+
+-- Row-version sequence, operation records and columns, after the data above
+SOURCE us3_row_versions.sql
 
 SET SQL_MODE=@OLD_SQL_MODE;
 SET FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS;
