@@ -681,8 +681,8 @@ BEGIN
       CALL us3_access_audit( 'REPORT_DELETE',
                              ( SELECT personID FROM people WHERE personGUID = p_personGUID ),
                              'report', p_reportID, NULL,
-                             JSON_OBJECT( 'experimentID', l_experimentID, 'runID', l_runID,
-                                          'triples', l_triples, 'documents', l_documents ), NULL );
+                             JSON_OBJECT( 'experimentID', CAST( l_experimentID AS SIGNED ), 'runID', l_runID,
+                                          'triples', CAST( l_triples AS SIGNED ), 'documents', CAST( l_documents AS SIGNED ) ), NULL );
     END IF;
 
   END IF;

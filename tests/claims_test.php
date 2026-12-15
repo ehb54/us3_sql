@@ -69,6 +69,7 @@ function test_claim_take_renew_release_on_every_stage()
     $c = json_decode( stage_value( $stage, $key ), true );
     assert_eq( $owner, $c['owner'], "$stage owner stored" );
     assert_eq( person( 'analyst' )[2], $c['person'], "$stage person" );
+    assert_true( is_int( $c['person'] ), "$stage person is a JSON number" );
     assert_eq( 'desktop', $c['kind'], "$stage kind" );
 
     $r = claim( $db, 'claim_renew', 'analyst', $stage, $key, $owner );

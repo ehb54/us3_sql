@@ -195,7 +195,7 @@ access_group_create: BEGIN
   END IF;
   SET l_new = LAST_INSERT_ID();   -- the audit insert below changes it
   CALL us3_access_audit( 'GROUP_CREATE', l_actor, 'group', l_new, NULL,
-                         JSON_OBJECT( 'name', TRIM( p_name ), 'userlevel', p_userlevel ), NULL );
+                         JSON_OBJECT( 'name', TRIM( p_name ), 'userlevel', CAST( p_userlevel AS SIGNED ) ), NULL );
   SELECT @OK AS status, l_new AS groupID;
 END$$
 
@@ -230,7 +230,7 @@ access_group_update: BEGIN
     LEAVE access_group_update;
   END IF;
   CALL us3_access_audit( 'GROUP_UPDATE', l_actor, 'group', p_groupID, l_old,
-                         JSON_OBJECT( 'name', TRIM( p_name ), 'userlevel', p_userlevel ), NULL );
+                         JSON_OBJECT( 'name', TRIM( p_name ), 'userlevel', CAST( p_userlevel AS SIGNED ) ), NULL );
   SELECT @OK AS status;
 END$$
 
@@ -296,7 +296,7 @@ access_group_member_add: BEGIN
     SELECT @INSERTDUP AS status;
     LEAVE access_group_member_add;
   END IF;
-  CALL us3_access_audit( 'GROUP_MEMBER_ADD', l_actor, 'group', p_groupID, NULL, JSON_OBJECT( 'personID', p_personID ), NULL );
+  CALL us3_access_audit( 'GROUP_MEMBER_ADD', l_actor, 'group', p_groupID, NULL, JSON_OBJECT( 'personID', CAST( p_personID AS SIGNED ) ), NULL );
   SELECT @OK AS status;
 END$$
 
@@ -320,7 +320,7 @@ access_group_member_remove: BEGIN
     LEAVE access_group_member_remove;
   END IF;
   DELETE FROM access_group_member WHERE groupID = p_groupID AND personID = p_personID;
-  CALL us3_access_audit( 'GROUP_MEMBER_REMOVE', l_actor, 'group', p_groupID, JSON_OBJECT( 'personID', p_personID ), NULL, NULL );
+  CALL us3_access_audit( 'GROUP_MEMBER_REMOVE', l_actor, 'group', p_groupID, JSON_OBJECT( 'personID', CAST( p_personID AS SIGNED ) ), NULL, NULL );
   SELECT @OK AS status;
 END$$
 
@@ -569,7 +569,7 @@ access_run_grant_create: BEGIN
   INSERT INTO protocol_run_grant ( protocolID, recipientID, grantorID, granted_at_utc )
   VALUES ( p_protocolID, p_recipientID, l_actor, us3_utc_now() );
   SET l_new = LAST_INSERT_ID();
-  CALL us3_access_audit( 'RUN_GRANT', l_actor, 'protocol', p_protocolID, NULL, JSON_OBJECT( 'recipientID', p_recipientID ), NULL );
+  CALL us3_access_audit( 'RUN_GRANT', l_actor, 'protocol', p_protocolID, NULL, JSON_OBJECT( 'recipientID', CAST( p_recipientID AS SIGNED ) ), NULL );
   SELECT @OK AS status, l_new AS grantID;
 END$$
 
@@ -601,7 +601,7 @@ access_run_grant_revoke: BEGIN
     LEAVE access_run_grant_revoke;
   END IF;
   UPDATE protocol_run_grant SET revoked_at_utc = us3_utc_now(), revoked_by = l_actor WHERE grantID = p_grantID;
-  CALL us3_access_audit( 'RUN_REVOKE', l_actor, 'protocol', l_prot, JSON_OBJECT( 'recipientID', l_recip ), NULL, NULL );
+  CALL us3_access_audit( 'RUN_REVOKE', l_actor, 'protocol', l_prot, JSON_OBJECT( 'recipientID', CAST( l_recip AS SIGNED ) ), NULL, NULL );
   SELECT @OK AS status;
 END$$
 
@@ -635,7 +635,7 @@ access_delegation_create: BEGIN
   VALUES ( l_actor, p_operatorID, p_protocolID, us3_utc_now(), p_until, us3_utc_now() );
   SET l_new = LAST_INSERT_ID();
   CALL us3_access_audit( 'DELEGATION_CREATE', l_actor, 'protocol', p_protocolID,
-                         NULL, JSON_OBJECT( 'operatorID', p_operatorID, 'until', p_until ), NULL );
+                         NULL, JSON_OBJECT( 'operatorID', CAST( p_operatorID AS SIGNED ), 'until', p_until ), NULL );
   SELECT @OK AS status, l_new AS delegationID;
 END$$
 
@@ -666,7 +666,7 @@ access_delegation_revoke: BEGIN
     LEAVE access_delegation_revoke;
   END IF;
   UPDATE run_delegation SET revoked_at_utc = us3_utc_now(), revoked_by = l_actor WHERE delegationID = p_delegationID;
-  CALL us3_access_audit( 'DELEGATION_REVOKE', l_actor, 'protocol', l_prot, JSON_OBJECT( 'operatorID', l_op ), NULL, NULL );
+  CALL us3_access_audit( 'DELEGATION_REVOKE', l_actor, 'protocol', l_prot, JSON_OBJECT( 'operatorID', CAST( l_op AS SIGNED ) ), NULL, NULL );
   SELECT @OK AS status;
 END$$
 
@@ -771,7 +771,7 @@ access_component_grant_create: BEGIN
   INSERT INTO component_reuse_grant ( componentType, componentID, recipientID, grantorID, granted_at_utc )
   VALUES ( p_type, p_id, p_recipientID, l_actor, us3_utc_now() );
   SET l_new = LAST_INSERT_ID();
-  CALL us3_access_audit( 'COMPONENT_GRANT', l_actor, p_type, p_id, NULL, JSON_OBJECT( 'recipientID', p_recipientID ), NULL );
+  CALL us3_access_audit( 'COMPONENT_GRANT', l_actor, p_type, p_id, NULL, JSON_OBJECT( 'recipientID', CAST( p_recipientID AS SIGNED ) ), NULL );
   SELECT @OK AS status, l_new AS grantID;
 END$$
 
@@ -803,7 +803,7 @@ access_component_grant_revoke: BEGIN
     LEAVE access_component_grant_revoke;
   END IF;
   UPDATE component_reuse_grant SET revoked_at_utc = us3_utc_now(), revoked_by = l_actor WHERE grantID = p_grantID;
-  CALL us3_access_audit( 'COMPONENT_REVOKE', l_actor, l_type, l_id, JSON_OBJECT( 'recipientID', l_recip ), NULL, NULL );
+  CALL us3_access_audit( 'COMPONENT_REVOKE', l_actor, l_type, l_id, JSON_OBJECT( 'recipientID', CAST( l_recip AS SIGNED ) ), NULL, NULL );
   SELECT @OK AS status;
 END$$
 
@@ -1089,7 +1089,7 @@ access_run_accept: BEGIN
   END IF;
   SET l_new = LAST_INSERT_ID();
   CALL us3_access_audit( 'RUN_ACCEPT', l_actor, 'protocol', p_protocolID, NULL,
-                         JSON_OBJECT( 'acceptID', l_new, 'investigatorID', p_investigatorID, 'basis', l_basis ), NULL );
+                         JSON_OBJECT( 'acceptID', CAST( l_new AS SIGNED ), 'investigatorID', CAST( p_investigatorID AS SIGNED ), 'basis', l_basis ), NULL );
   SELECT @OK AS status, l_new AS acceptID;
 END$$
 
@@ -1211,7 +1211,7 @@ access_run_import: BEGIN
   END IF;
   SET l_new = LAST_INSERT_ID();
   CALL us3_access_audit( 'RUN_IMPORT', l_actor, 'protocol', l_prot, NULL,
-                         JSON_OBJECT( 'importID', l_new, 'acceptID', p_acceptID, 'experimentID', p_experimentID,
-                                      'investigatorID', l_inv, 'delegationID', l_deleg ), NULL );
+                         JSON_OBJECT( 'importID', CAST( l_new AS SIGNED ), 'acceptID', CAST( p_acceptID AS SIGNED ), 'experimentID', CAST( p_experimentID AS SIGNED ),
+                                      'investigatorID', CAST( l_inv AS SIGNED ), 'delegationID', CAST( l_deleg AS SIGNED ) ), NULL );
   SELECT @OK AS status, l_new AS importID;
 END$$
