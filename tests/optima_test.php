@@ -1139,7 +1139,7 @@ function test_optima_a_handoff_stops_after_its_attempts()
     assert_eq( 'FAILED', $r['state'], 'the last attempt ends it' );
     $st = op_state( $h['id'] );
     assert_eq( 'ATTEMPTS_EXHAUSTED', $st['outcome'], 'outcome' );
-    assert_eq( 2, (int) json_decode( $st['evidence'], true )['attempts'], 'reason names the attempts' );
+    assert_true( 2 === json_decode( $st['evidence'], true )['attempts'], 'reason names the attempts as a number: ' . $st['evidence'] );
     assert_eq( 0, q1( connect(), "SELECT COUNT(*) FROM optimaArtifactUpload WHERE operationID = '{$h['id']}'" ), 'staging discarded' );
 
     // A worker that died on its last attempt: the next claim ends it

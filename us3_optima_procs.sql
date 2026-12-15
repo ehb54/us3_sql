@@ -145,7 +145,7 @@ BEGIN
   UPDATE optimaOperation
   SET    state = 'FAILED', outcome = 'ATTEMPTS_EXHAUSTED', leaseOwner = NULL, leaseExpiresAt = NULL,
          evidence = JSON_OBJECT( 'reason', CONCAT( 'the handoff did not complete in ', p_attempts, ' attempts' ),
-                                 'attempts', p_attempts, 'max_attempts', optima_handoff_max_attempts(),
+                                 'attempts', CAST( p_attempts AS SIGNED ), 'max_attempts', CAST( optima_handoff_max_attempts() AS SIGNED ),
                                  'before', JSON_EXTRACT( COALESCE( evidence, 'null' ), '$' ) ),
          completedAt = p_now, updatedAt = p_now
   WHERE  operationID = p_operationID;
@@ -509,7 +509,7 @@ main: BEGIN
 
     UPDATE operationRecord SET
       roots   = JSON_ARRAY( JSON_OBJECT( 'aggregate', 'optimaOperation', 'id', l_key ) ),
-      receipt = JSON_OBJECT( 'operation_id', l_key, 'input_id', l_input_id )
+      receipt = JSON_OBJECT( 'operation_id', l_key, 'input_id', CAST( l_input_id AS SIGNED ) )
     WHERE operationID = l_key;
 
     SET l_show = 1;
@@ -1029,8 +1029,8 @@ main: BEGIN
     IF ( l_refuse IS NOT NULL ) THEN
       UPDATE optimaOperation
       SET    state = 'REFUSED', outcome = l_refuse, leaseOwner = NULL, leaseExpiresAt = NULL,
-             evidence = JSON_OBJECT( 'refused', l_why, 'observed_run_id', p_observed_run_id,
-                                     'observed_stage', p_observed_stage, 'at', DATE_FORMAT( l_now, '%Y-%m-%d %H:%i:%s' ) ),
+             evidence = JSON_OBJECT( 'refused', l_why, 'observed_run_id', CAST( p_observed_run_id AS SIGNED ),
+                                     'observed_stage', CAST( p_observed_stage AS SIGNED ), 'at', DATE_FORMAT( l_now, '%Y-%m-%d %H:%i:%s' ) ),
              completedAt = l_now, updatedAt = l_now
       WHERE  operationID = l_key;
       SET l_commit  = 1;
@@ -1443,7 +1443,7 @@ main: BEGIN
       UPDATE optimaOperation
       SET    state = 'REFUSED', outcome = 'WITHDRAWN', leaseOwner = NULL, leaseExpiresAt = NULL,
              completedAt = l_now, updatedAt = l_now,
-             evidence = JSON_OBJECT( 'withdrawn_by', l_me, 'at', DATE_FORMAT( l_now, '%Y-%m-%d %H:%i:%s' ),
+             evidence = JSON_OBJECT( 'withdrawn_by', CAST( l_me AS SIGNED ), 'at', DATE_FORMAT( l_now, '%Y-%m-%d %H:%i:%s' ),
                                      'evidence', JSON_EXTRACT( p_evidence, '$' ),
                                      'before', JSON_EXTRACT( COALESCE( l_old, 'null' ), '$' ) )
       WHERE  operationID = l_key;
@@ -1459,7 +1459,7 @@ main: BEGIN
 
     UPDATE optimaOperation
     SET    state = p_state, outcome = 'RECONCILED', completedAt = l_now, updatedAt = l_now,
-           evidence = JSON_OBJECT( 'reconciled_by', l_me, 'at', DATE_FORMAT( l_now, '%Y-%m-%d %H:%i:%s' ),
+           evidence = JSON_OBJECT( 'reconciled_by', CAST( l_me AS SIGNED ), 'at', DATE_FORMAT( l_now, '%Y-%m-%d %H:%i:%s' ),
                                    'evidence', JSON_EXTRACT( p_evidence, '$' ),
                                    'before', JSON_EXTRACT( COALESCE( l_old, 'null' ), '$' ) )
     WHERE  operationID = l_key;
@@ -1679,7 +1679,7 @@ main: BEGIN
     SET    evidence = JSON_SET( IF( JSON_VALID( l_old ) = 1 AND JSON_TYPE( l_old ) = 'OBJECT', l_old,
                                     JSON_OBJECT( 'before', JSON_EXTRACT( COALESCE( l_old, 'null' ), '$' ) ) ),
                                 '$.acknowledged',
-                                JSON_OBJECT( 'by', l_me, 'at', DATE_FORMAT( l_now, '%Y-%m-%d %H:%i:%s' ),
+                                JSON_OBJECT( 'by', CAST( l_me AS SIGNED ), 'at', DATE_FORMAT( l_now, '%Y-%m-%d %H:%i:%s' ),
                                              'reason', JSON_VALUE( p_evidence, '$.reason' ),
                                              'deviation', JSON_EXTRACT( COALESCE( JSON_EXTRACT( p_evidence, '$.deviation' ), 'null' ), '$' ),
                                              'evidence', JSON_EXTRACT( p_evidence, '$' ) ) ),
@@ -2333,7 +2333,7 @@ main: BEGIN
       END IF;
       UPDATE optimaOperation
       SET    state = 'DONE', outcome = 'REPLAYED', leaseOwner = NULL, leaseExpiresAt = NULL,
-             evidence = JSON_OBJECT( 'published_as', l_art ), completedAt = l_now, updatedAt = l_now
+             evidence = JSON_OBJECT( 'published_as', CAST( l_art AS SIGNED ) ), completedAt = l_now, updatedAt = l_now
       WHERE  operationID = l_key;
       DELETE FROM optimaArtifactUpload WHERE operationID = l_key;
       SET l_commit  = 1;
@@ -2439,7 +2439,7 @@ main: BEGIN
 
     UPDATE optimaOperation
     SET    state = 'DONE', outcome = 'SAVED', leaseOwner = NULL, leaseExpiresAt = NULL,
-           evidence = JSON_OBJECT( 'artifact_id', l_art ), completedAt = l_now, updatedAt = l_now
+           evidence = JSON_OBJECT( 'artifact_id', CAST( l_art AS SIGNED ) ), completedAt = l_now, updatedAt = l_now
     WHERE  operationID = l_key;
     SET l_commit  = 1;
     SET l_outcome = 'SAVED';
@@ -2645,7 +2645,7 @@ main: BEGIN
 
     UPDATE optimaOperation
     SET    state = 'FAILED', outcome = 'BLOCKED', leaseOwner = NULL, leaseExpiresAt = NULL,
-           evidence = JSON_OBJECT( 'blocked', JSON_EXTRACT( p_evidence, '$' ), 'run_deleted', l_run ),
+           evidence = JSON_OBJECT( 'blocked', JSON_EXTRACT( p_evidence, '$' ), 'run_deleted', CAST( l_run AS SIGNED ) ),
            completedAt = l_now, updatedAt = l_now
     WHERE  operationID = l_key;
     DELETE FROM optimaArtifactUpload WHERE operationID = l_key;
