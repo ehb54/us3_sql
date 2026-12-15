@@ -435,6 +435,38 @@ function s4_sign( $who, $id, $run, $doc, $all )
   return s4_person_call( $who, 'update_gmp_review_record_by_esigner', array( $id, $run, $doc, $all ) );
 }
 
+function test_s4_publishing_starts_the_queue_of_a_record_created_without_a_signing_status()
+{
+  s4_setup();
+  $run = 0;
+  $op  = '2. Last, First';
+  $rev = '3. Rev, Two';
+  $app = '103. Own, Er';
+  // new_gmp_review_record and save_gmp_run leave the signing status NULL until the report is published
+  $make = function () use ( &$run, $op, $rev, $app ) {
+    $run = s4_run( 'E-SIGNATURES' );
+    return s4_esign( $run, json_encode( array( $op ) ), json_encode( array( $rev ) ), json_encode( array( $app ) ), null );
+  };
+
+  $id    = $make();
+  $start = json_encode( array( 'to_sign' => array( $op, $rev, $app ) ) );
+  assert_eq( config_code( 'OK' ), s4_sign( 103, $id, $run, $start, 'NO' ), 'the queue starts as the assigned operators, reviewers and approvers' );
+  assert_eq( $start, s4_esign_row( $id )['eSignStatusJson'], 'the queue is stored' );
+  assert_eq( config_code( 'OK' ), s4_sign( 103, $id, $run, $start, 'NO' ), 'a repeated start changes nothing' );
+
+  foreach ( array( 'another order'    => array( s4_doc( array( $rev, $op, $app ) ), 'NO' ),
+                   'someone left out' => array( s4_doc( array( $op, $rev ) ), 'NO' ),
+                   'someone added'    => array( s4_doc( array( $op, $rev, $app, '6. Other, One' ) ), 'NO' ),
+                   'a signature'      => array( s4_doc( array( $rev, $app ), array( $op => array( 'Decision' => 'Approve' ) ) ), 'NO' ),
+                   'all signed'       => array( s4_doc( array( $op, $rev, $app ) ), 'YES' ),
+                   'not an object'    => array( json_encode( array( $op, $rev, $app ) ), 'NO' ) ) as $what => $try )
+  {
+    $id = $make();
+    assert_eq( config_code( 'NOTPERMITTED' ), s4_sign( 103, $id, $run, $try[0], $try[1] ), "the start is refused with $what" );
+    assert_eq( null, s4_esign_row( $id )['eSignStatusJson'], "nothing is stored with $what" );
+  }
+}
+
 function test_s4_a_signature_is_one_entry_by_the_person_at_the_head_of_the_queue()
 {
   s4_setup();
