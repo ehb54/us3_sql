@@ -314,7 +314,8 @@ BEGIN
 
     END IF;
 
-    IF ( @authenticatePAM != 1 AND l_password != md5_pw ) THEN
+    -- A NULL password makes md5_pw NULL, which would skip the comparison, so it is refused here
+    IF ( @authenticatePAM != 1 AND ( p_password IS NULL OR l_password != md5_pw ) ) THEN
       -- only check user email password if not authenticatePAM
       SET @US3_LAST_ERRNO = @BADPASS;
       SET @US3_LAST_ERROR = 'MySQL: Invalid password';
@@ -487,7 +488,8 @@ BEGIN
 
     END IF;
 
-    IF ( @authenticatePAM != 1 AND l_password != md5_pw ) THEN
+    -- A NULL password makes md5_pw NULL, which would skip the comparison, so it is refused here
+    IF ( @authenticatePAM != 1 AND ( p_password IS NULL OR l_password != md5_pw ) ) THEN
       -- only check user email password if not authenticatePAM
       SET @US3_LAST_ERRNO = @BADPASS;
       SET @US3_LAST_ERROR = 'MySQL: Invalid password';
