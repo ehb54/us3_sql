@@ -704,9 +704,9 @@ main: BEGIN
 
     SET @s1_stage = 'record';
     UPDATE operationRecord SET
-      roots   = JSON_ARRAY( JSON_OBJECT( 'aggregate', 'analyte', 'id', l_analyte_id ) ),
-      receipt = JSON_OBJECT( 'analyte_id', l_analyte_id, 'analyte_guid', l_analyte_guid,
-                             'revision', l_revision )
+      roots   = JSON_ARRAY( JSON_OBJECT( 'aggregate', 'analyte', 'id', CAST( l_analyte_id AS SIGNED ) ) ),
+      receipt = JSON_OBJECT( 'analyte_id', CAST( l_analyte_id AS SIGNED ), 'analyte_guid', l_analyte_guid,
+                             'revision', CAST( l_revision AS UNSIGNED ) )
     WHERE operationID = l_key;
 
     SET l_outcome = 'SAVED';

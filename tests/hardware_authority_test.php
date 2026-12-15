@@ -483,6 +483,20 @@ function test_every_hardware_write_is_audited_with_the_verified_actor()
   $new = json_decode( hw_audit_by( 'INSTRUMENT_CREATE' )[1]['new_values'], true );
   assert_eq( true, $new['optimaDBpasswordSet'], 'only that a password is set' );
 
+  // Numeric values are JSON numbers
+  $numeric = array( 'labID', 'optimaPort', 'optimaPortMsg', 'RadCalWvl', 'optimaDBpasswordChanged', 'selected', 'radialCalID',
+                    'calibrationID', 'rotorID', 'experimentID', 'abstractRotorID', 'speed', 'rotorCalID', 'experiments' );
+  $seen = 0;
+  foreach ( hw_audit() as $r )
+    foreach ( array( 'old_values', 'new_values' ) as $c )
+      foreach ( (array) json_decode( (string) $r[ $c ], true ) as $k => $v )
+        if ( in_array( $k, $numeric, true ) && $v !== null )
+        {
+          $seen++;
+          assert_true( is_int( $v ), "{$r['action']} $c $k is a JSON number: " . var_export( $v, true ) );
+        }
+  assert_true( $seen > 0, 'numeric audit values were checked' );
+
   // The row-count and last-insert contracts of the desktop procedures are unchanged by the audit insert
   $db = connect( 'app' );
   multi( $db, "CALL add_instrument( '" . acct_guid( 104 ) . "', '" . acct_pw( 104 ) . "', 'x', 'y', 9001 )" );

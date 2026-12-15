@@ -427,8 +427,8 @@ main: BEGIN
 
     SET @gr_stage = 'record';
     UPDATE operationRecord SET
-      roots   = JSON_ARRAY( JSON_OBJECT( 'aggregate', 'gmpRun', 'id', l_run_id ) ),
-      receipt = JSON_OBJECT( 'autoflow_id', l_run_id, 'gmp_review_id', l_review_id, 'status_id', l_status_id )
+      roots   = JSON_ARRAY( JSON_OBJECT( 'aggregate', 'gmpRun', 'id', CAST( l_run_id AS SIGNED ) ) ),
+      receipt = JSON_OBJECT( 'autoflow_id', CAST( l_run_id AS SIGNED ), 'gmp_review_id', CAST( l_review_id AS SIGNED ), 'status_id', CAST( l_status_id AS SIGNED ) )
     WHERE operationID = l_key;
 
     SET l_outcome = 'SAVED';
@@ -731,8 +731,8 @@ main: BEGIN
 
     SET @gr_stage = 'record';
     UPDATE operationRecord SET
-      roots   = JSON_ARRAY( JSON_OBJECT( 'aggregate', 'gmpRun', 'id', l_run_id ) ),
-      receipt = JSON_OBJECT( 'autoflow_id', l_run_id, 'current_status', l_current )
+      roots   = JSON_ARRAY( JSON_OBJECT( 'aggregate', 'gmpRun', 'id', CAST( l_run_id AS SIGNED ) ) ),
+      receipt = JSON_OBJECT( 'autoflow_id', CAST( l_run_id AS SIGNED ), 'current_status', l_current )
     WHERE operationID = l_key;
 
     SET l_outcome = 'SAVED';

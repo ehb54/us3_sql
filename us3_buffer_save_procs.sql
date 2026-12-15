@@ -699,9 +699,9 @@ main: BEGIN
 
     SET @s1_stage = 'record';
     UPDATE operationRecord SET
-      roots   = JSON_ARRAY( JSON_OBJECT( 'aggregate', 'buffer', 'id', l_buffer_id ) ),
-      receipt = JSON_OBJECT( 'buffer_id', l_buffer_id, 'buffer_guid', l_buffer_guid,
-                             'revision', l_revision )
+      roots   = JSON_ARRAY( JSON_OBJECT( 'aggregate', 'buffer', 'id', CAST( l_buffer_id AS SIGNED ) ) ),
+      receipt = JSON_OBJECT( 'buffer_id', CAST( l_buffer_id AS SIGNED ), 'buffer_guid', l_buffer_guid,
+                             'revision', CAST( l_revision AS UNSIGNED ) )
     WHERE operationID = l_key;
 
     SET l_outcome = 'SAVED';

@@ -340,8 +340,8 @@ BEGIN
       ELSE
         SET @LAST_INSERT_ID = LAST_INSERT_ID();
         CALL us3_hardware_audit( 'CALIBRATION_CREATE', 'calibration', @LAST_INSERT_ID, NULL,
-                                 JSON_OBJECT( 'rotorID', p_rotorID, 'label', p_label, 'calibrationGUID', p_calibrationGUID,
-                                              'experimentID', p_experimentID ) );
+                                 JSON_OBJECT( 'rotorID', CAST( p_rotorID AS SIGNED ), 'label', p_label, 'calibrationGUID', p_calibrationGUID,
+                                              'experimentID', CAST( p_experimentID AS SIGNED ) ) );
   
       END IF;
 
@@ -479,8 +479,8 @@ BEGIN
         rotorCalibrationID = p_new_calibrationID
       WHERE  rotorCalibrationID = p_old_calibrationID;
       CALL us3_hardware_audit( 'CALIBRATION_REPLACE', 'calibration', p_old_calibrationID,
-                               JSON_OBJECT( 'calibrationID', p_old_calibrationID ),
-                               JSON_OBJECT( 'calibrationID', p_new_calibrationID, 'experiments', count_experiments ) );
+                               JSON_OBJECT( 'calibrationID', CAST( p_old_calibrationID AS SIGNED ) ),
+                               JSON_OBJECT( 'calibrationID', CAST( p_new_calibrationID AS SIGNED ), 'experiments', CAST( count_experiments AS SIGNED ) ) );
 
     -- ELSE
       -- No records to update, but this is not really an error
@@ -724,8 +724,8 @@ BEGIN
       ELSE
         SET @LAST_INSERT_ID = LAST_INSERT_ID();
         CALL us3_hardware_audit( 'ROTOR_CREATE', 'rotor', @LAST_INSERT_ID, NULL,
-                                 JSON_OBJECT( 'name', p_name, 'serialNumber', p_serialNumber, 'labID', p_labID,
-                                              'abstractRotorID', l_abstractRotorID, 'rotorGUID', p_rotorGUID ) );
+                                 JSON_OBJECT( 'name', p_name, 'serialNumber', p_serialNumber, 'labID', CAST( p_labID AS SIGNED ),
+                                              'abstractRotorID', CAST( l_abstractRotorID AS SIGNED ), 'rotorGUID', p_rotorGUID ) );
   
       END IF;
 
@@ -1537,7 +1537,7 @@ BEGIN
 
     SET @LAST_INSERT_ID = LAST_INSERT_ID();
     CALL us3_hardware_audit( 'INSTRUMENT_CREATE', 'instrument', @LAST_INSERT_ID, NULL,
-                             JSON_OBJECT( 'name', p_name, 'serialNumber', p_serialNumber, 'labID', p_labID ) );
+                             JSON_OBJECT( 'name', p_name, 'serialNumber', p_serialNumber, 'labID', CAST( p_labID AS SIGNED ) ) );
 
   END IF;
 
@@ -1593,11 +1593,11 @@ BEGIN
 
     SET @LAST_INSERT_ID = LAST_INSERT_ID();
     CALL us3_hardware_audit( 'INSTRUMENT_CREATE', 'instrument', @LAST_INSERT_ID, NULL,
-                             JSON_OBJECT( 'name', p_name, 'serialNumber', p_serialNumber, 'labID', p_labID,
-                                          'optimaHost', p_host, 'optimaPort', p_port, 'optimaDBname', p_optimadbname,
+                             JSON_OBJECT( 'name', p_name, 'serialNumber', p_serialNumber, 'labID', CAST( p_labID AS SIGNED ),
+                                          'optimaHost', p_host, 'optimaPort', CAST( p_port AS SIGNED ), 'optimaDBname', p_optimadbname,
                                           'optimaDBusername', p_optimadbuser, 'optimaDBpasswordSet', p_optimadbpassw IS NOT NULL,
                                           'opsys1', p_opsys1, 'opsys2', p_opsys2, 'opsys3', p_opsys3,
-                                          'RadCalWvl', p_radcalwvl, 'chromaticAB', p_chromoab, 'optimaPortMsg', p_msgport ) );
+                                          'RadCalWvl', CAST( p_radcalwvl AS SIGNED ), 'chromaticAB', p_chromoab, 'optimaPortMsg', CAST( p_msgport AS SIGNED ) ) );
 
   END IF;
 
@@ -1632,7 +1632,7 @@ BEGIN
 
     IF ( l_n > 0 ) THEN
       CALL us3_hardware_audit( 'INSTRUMENT_UPDATE', 'instrument', p_instrumentID,
-                               JSON_OBJECT( 'radialCalID', l_oldcal ), JSON_OBJECT( 'radialCalID', p_radialCalID ) );
+                               JSON_OBJECT( 'radialCalID', CAST( l_oldcal AS SIGNED ) ), JSON_OBJECT( 'radialCalID', CAST( p_radialCalID AS SIGNED ) ) );
     END IF;
 
   END IF;
@@ -1704,11 +1704,11 @@ BEGIN
 
     IF ( l_old IS NOT NULL ) THEN
       CALL us3_hardware_audit( 'INSTRUMENT_UPDATE', 'instrument', p_instrumentID, l_old,
-                               JSON_OBJECT( 'name', p_name, 'serialNumber', p_serialNumber, 'labID', p_labID,
-                                            'optimaHost', p_host, 'optimaPort', p_port, 'optimaDBname', p_optimadbname,
-                                            'optimaDBusername', p_optimadbuser, 'optimaDBpasswordChanged', l_pw_changed,
+                               JSON_OBJECT( 'name', p_name, 'serialNumber', p_serialNumber, 'labID', CAST( p_labID AS SIGNED ),
+                                            'optimaHost', p_host, 'optimaPort', CAST( p_port AS SIGNED ), 'optimaDBname', p_optimadbname,
+                                            'optimaDBusername', p_optimadbuser, 'optimaDBpasswordChanged', CAST( l_pw_changed AS SIGNED ),
                                             'opsys1', p_opsys1, 'opsys2', p_opsys2, 'opsys3', p_opsys3,
-                                            'RadCalWvl', p_radcalwvl, 'chromaticAB', p_chromoab, 'optimaPortMsg', p_msgport ) );
+                                            'RadCalWvl', CAST( p_radcalwvl AS SIGNED ), 'chromaticAB', p_chromoab, 'optimaPortMsg', CAST( p_msgport AS SIGNED ) ) );
     END IF;
 
   END IF;
@@ -1745,7 +1745,7 @@ BEGIN
 
     IF ( l_ids IS NOT NULL ) THEN
       CALL us3_hardware_audit( 'INSTRUMENT_SELECT', 'instrument', LEFT( l_ids, 64 ),
-                               JSON_OBJECT( 'selected', l_sel ), JSON_OBJECT( 'selected', 1, 'name', p_name ) );
+                               JSON_OBJECT( 'selected', CAST( l_sel AS SIGNED ) ), JSON_OBJECT( 'selected', 1, 'name', p_name ) );
     END IF;
 
   END IF;
@@ -1787,8 +1787,8 @@ BEGIN
       WHERE  labID = l_labID;
 
       CALL us3_hardware_audit( 'INSTRUMENT_SELECT', 'instrument', p_instrumentID,
-                               JSON_OBJECT( 'labID', l_labID, 'selectedInstrumentIDs', COALESCE( l_prev, '' ) ),
-                               JSON_OBJECT( 'labID', l_labID, 'selectedInstrumentIDs', CAST( p_instrumentID AS CHAR ) ) );
+                               JSON_OBJECT( 'labID', CAST( l_labID AS SIGNED ), 'selectedInstrumentIDs', COALESCE( l_prev, '' ) ),
+                               JSON_OBJECT( 'labID', CAST( l_labID AS SIGNED ), 'selectedInstrumentIDs', CAST( p_instrumentID AS CHAR ) ) );
 
     END IF;
 
@@ -1824,7 +1824,7 @@ BEGIN
 
     IF ( l_ids IS NOT NULL ) THEN
       CALL us3_hardware_audit( 'INSTRUMENT_SELECT', 'instrument', LEFT( l_ids, 64 ),
-                               JSON_OBJECT( 'selected', l_sel ), JSON_OBJECT( 'selected', 0, 'name', p_name ) );
+                               JSON_OBJECT( 'selected', CAST( l_sel AS SIGNED ) ), JSON_OBJECT( 'selected', 0, 'name', p_name ) );
     END IF;
 
   END IF;
@@ -2118,7 +2118,7 @@ BEGIN
       ELSE
         SET @LAST_INSERT_ID = LAST_INSERT_ID();
         CALL us3_hardware_audit( 'RADIALCAL_CREATE', 'calibration', CONCAT( 'radial:', @LAST_INSERT_ID ), NULL,
-                                 JSON_OBJECT( 'radialCalGUID', p_radialCalGUID, 'speed', p_speed, 'rotorCalID', p_rotorCalID ) );
+                                 JSON_OBJECT( 'radialCalGUID', p_radialCalGUID, 'speed', CAST( p_speed AS SIGNED ), 'rotorCalID', CAST( p_rotorCalID AS SIGNED ) ) );
   
       END IF;
 

@@ -337,7 +337,7 @@ main: BEGIN
     SET @s1_stage = 'record';
     UPDATE operationRecord SET
       roots   = JSON_ARRAY( JSON_OBJECT( 'aggregate', IF( p_kind = 'noise', 'model', p_kind ), 'id', IF( p_kind = 'noise', COALESCE( l_model, p_id ), p_id ) ) ),
-      receipt = JSON_OBJECT( 'id', p_id, 'revision', l_cur_rev )
+      receipt = JSON_OBJECT( 'id', CAST( p_id AS SIGNED ), 'revision', CAST( l_cur_rev AS UNSIGNED ) )
     WHERE operationID = l_key;
 
     SET l_target   = p_id;

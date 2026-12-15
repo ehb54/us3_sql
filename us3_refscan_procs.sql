@@ -157,7 +157,7 @@ BEGIN
     ELSE
       SET @LAST_INSERT_ID  = LAST_INSERT_ID();
       CALL us3_hardware_audit( 'REFERENCE_SCAN_CREATE', 'reference_scan', @LAST_INSERT_ID, NULL,
-                               JSON_OBJECT( 'instrumentID', p_instrumentID, 'personID', p_personID, 'type', p_type,
+                               JSON_OBJECT( 'instrumentID', CAST( p_instrumentID AS SIGNED ), 'personID', CAST( p_personID AS SIGNED ), 'type', p_type,
                                             'experimentIDs', p_experimentIDs ) );
 
     END IF;
