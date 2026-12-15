@@ -375,7 +375,7 @@ access_run_discard: BEGIN
   END IF;
 
   SELECT runID INTO l_runID FROM experiment WHERE experimentID = l_x;
-  SET l_old = JSON_OBJECT( 'importID', l_imp, 'acceptID', p_acceptID, 'experimentID', l_x, 'runID', l_runID,
+  SET l_old = JSON_OBJECT( 'importID', CAST( l_imp AS SIGNED ), 'acceptID', CAST( p_acceptID AS SIGNED ), 'experimentID', CAST( l_x AS SIGNED ), 'runID', l_runID,
                            'derived', us3_experiment_derived( l_x ) );
 
   DELETE o FROM opticalSystemSetting o JOIN rawData r ON r.rawDataID = o.rawDataID WHERE r.experimentID = l_x;
@@ -1398,7 +1398,7 @@ job_cancel_decision: BEGIN
     SET l_target = CONCAT_WS( ',', IF( p_HPCAnalysisRequestID IS NULL, NULL, CONCAT( 'hpc:', p_HPCAnalysisRequestID ) ),
                                    IF( p_dispatchRequestID IS NULL, NULL, CONCAT( 'dispatch:', p_dispatchRequestID ) ) );
     CALL us3_access_audit( 'JOB_CANCEL_DECISION', l_actor, 'job', l_target, NULL,
-                           JSON_OBJECT( 'level', l_level, 'scope', l_scope, 'part', l_part ), NULL );
+                           JSON_OBJECT( 'level', CAST( l_level AS SIGNED ), 'scope', l_scope, 'part', l_part ), NULL );
   END IF;
   SELECT @OK AS status, l_scope AS scope, l_part AS part, NULL AS reason;
 END$$
