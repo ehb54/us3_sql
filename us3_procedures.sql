@@ -315,7 +315,7 @@ BEGIN
     END IF;
 
     -- A NULL password makes md5_pw NULL, which would skip the comparison, so it is refused here
-    IF ( @authenticatePAM != 1 AND ( p_password IS NULL OR l_password != md5_pw ) ) THEN
+    IF ( COALESCE( @authenticatePAM, 0 ) != 1 AND ( p_password IS NULL OR l_password != md5_pw ) ) THEN
       -- only check user email password if not authenticatePAM
       SET @US3_LAST_ERRNO = @BADPASS;
       SET @US3_LAST_ERROR = 'MySQL: Invalid password';
@@ -332,7 +332,7 @@ BEGIN
 
     ELSEIF ( COALESCE(l_activated, 0) = 0 ) THEN
       SET @US3_LAST_ERRNO = @INACTIVE;
-      IF ( @authenticatePAM != 1 ) THEN
+      IF ( COALESCE( @authenticatePAM, 0 ) != 1 ) THEN
          SET @US3_LAST_ERROR = CONCAT( 'MySQL: This account has not been activated yet. ',
                                        'Please activate your account first. ',
                                        'The activation code was sent to your e-mail address: ',
@@ -489,7 +489,7 @@ BEGIN
     END IF;
 
     -- A NULL password makes md5_pw NULL, which would skip the comparison, so it is refused here
-    IF ( @authenticatePAM != 1 AND ( p_password IS NULL OR l_password != md5_pw ) ) THEN
+    IF ( COALESCE( @authenticatePAM, 0 ) != 1 AND ( p_password IS NULL OR l_password != md5_pw ) ) THEN
       -- only check user email password if not authenticatePAM
       SET @US3_LAST_ERRNO = @BADPASS;
       SET @US3_LAST_ERROR = 'MySQL: Invalid password';
@@ -506,7 +506,7 @@ BEGIN
 
     ELSEIF ( COALESCE(l_activated, 0) = 0 ) THEN
       SET @US3_LAST_ERRNO = @INACTIVE;
-      IF ( @authenticatePAM != 1 ) THEN
+      IF ( COALESCE( @authenticatePAM, 0 ) != 1 ) THEN
          SET @US3_LAST_ERROR = CONCAT( 'MySQL: This account has not been activated yet. ',
                                        'Please activate your account first. ',
                                        'The activation code was sent to your e-mail address: ',
