@@ -559,19 +559,3 @@ function test_a_null_password_keeps_the_stored_instrument_password()
   foreach ( hw_audit() as $r )
     assert_true( strpos( (string) $r['new_values'], 'n3w-pw' ) === false && strpos( (string) $r['old_values'], 'n3w-pw' ) === false, 'no password in the audit trail' );
 }
-
-function test_an_instrument_with_optima_operations_is_not_deleted()
-{
-  hw_fixture();
-  $root = connect( 'root' );
-  $root->select_db( cfg( 'db' ) );
-  $root->query( "DELETE FROM optimaOperation WHERE instrumentID >= 9000" );
-  $root->query( "INSERT INTO optimaOperation ( operationID, kind, instrumentID, actorID, state, outcome, createdAt, updatedAt )
-                 VALUES ( '" . uuid() . "', 'submit', 9002, 104, 'REFUSED', 'NOT_PERMITTED', UTC_TIMESTAMP(), UTC_TIMESTAMP() )" );
-  assert_eq( 553, hw_status( hw( 'delete_instrument', 104, array( 9002 ) ) ), 'an instrument the Optima plugin has operated' );
-  assert_eq( 'optimaOperation:1', q1( connect( 'app' ), "SELECT us3_hardware_dependents( 'instrument', 9002 )" ) );
-  assert_eq( 1, (int) q1( connect( 'app' ), 'SELECT COUNT(*) FROM instrument WHERE instrumentID = 9002' ), 'it is kept' );
-  $root->query( "DELETE FROM optimaOperation WHERE instrumentID >= 9000" );
-  assert_eq( 0, hw_status( hw( 'delete_instrument', 104, array( 9002 ) ) ), 'without the operation it is deleted' );
-  $root->close();
-}

@@ -42,7 +42,6 @@ BEGIN
   DECLARE l_a INT DEFAULT 0;
   DECLARE l_b INT DEFAULT 0;
   DECLARE l_c INT DEFAULT 0;
-  DECLARE l_d INT DEFAULT 0;
 
   IF ( p_type = 'rotor' ) THEN
     SELECT COUNT(*) INTO l_a FROM experiment WHERE rotorID = p_id;
@@ -63,12 +62,9 @@ BEGIN
     SELECT COUNT(*) INTO l_a FROM experiment    WHERE instrumentID = p_id;
     SELECT COUNT(*) INTO l_b FROM permits       WHERE instrumentID = p_id;
     SELECT COUNT(*) INTO l_c FROM referenceScan WHERE instrumentID = p_id;
-    -- Optima plugin operations are kept history and name the instrument by ID
-    SELECT COUNT(*) INTO l_d FROM optimaOperation WHERE instrumentID = p_id;
     RETURN CONCAT_WS( ',', IF( l_a > 0, CONCAT( 'experiment:', l_a ), NULL ),
                            IF( l_b > 0, CONCAT( 'permit:', l_b ), NULL ),
-                           IF( l_c > 0, CONCAT( 'referenceScan:', l_c ), NULL ),
-                           IF( l_d > 0, CONCAT( 'optimaOperation:', l_d ), NULL ) );
+                           IF( l_c > 0, CONCAT( 'referenceScan:', l_c ), NULL ) );
 
   ELSEIF ( p_type = 'lab' ) THEN
     SELECT COUNT(*) INTO l_a FROM instrument WHERE labID = p_id;

@@ -12,8 +12,8 @@
 #   - can read and add operation records and complete a record's receipt, but never change another column or
 #     remove a record;
 #   - can add collaborator rows to permits but not instrument rows (the account_update procedure does);
-#   - can only read the Optima plugin tables (optima_* procedures write them), and has no privilege on the
-#     published file content and staged uploads, which the authorized optima_artifact_* procedures serve.
+#   - can only read the Optima metadata, and has no privilege on the
+#     published file content, which the authorized optima_artifact_* procedures serve.
 # It holds no DDL privilege and no privilege on other databases. EXECUTE covers the procedures.
 # The tables dbutils keeps for itself (_dbutils_*) are not the web pages' to touch.
 # One statement per table, because a table cannot be left out of a schema-wide grant.

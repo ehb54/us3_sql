@@ -110,21 +110,10 @@ function changed_routines()
     'delete_impact_capabilities', 'us3_experiment_bound', 'us3_edit_experiment', 'us3_model_experiment', 'us3_noise_experiment', 'us3_mrecs_experiment', 'us3_bound_write_ok', 'verify_experiment_delete_permission', 'verify_editData_delete_permission', 'verify_model_delete_permission', 'verify_noise_delete_permission', 'verify_mrecs_delete_permission', 'us3_experiment_derived', 'us3_experiment_derived_count', 'experiment_delete_impact', 'us3_experiment_delete_audit', 'access_run_discard', 'access_sentinel_check', 'verify_editData_permission', 'clear_data_for_experiment_old', 'delete_cell_experiments', 'delete_speedsteps', 'delete_experiment_solutions', 'delete_timestate', 'delete_editedData', 'delete_model', 'delete_noise', 'delete_mrecs', 'new_model', 'update_model', 'new_noise', 'update_noise', 'new_mrecs', 'update_mrecs', 'count_aprofiles', 'get_aprofile_desc', 'get_aprofile_info', 'get_aprofile_info_byID',
     // Reporting and export
     'us3_report_owner_readable', 'us3_report_readable', 'report_read_authorize', 'report_read_authorize_triple', 'report_read_authorize_document', 'report_picker_owners', 'report_list', 'export_authorize', 'export_audit',
+    // Published acquisition data for the desktop importer
+    'optima_operation_visible', 'optima_import_check', 'optima_artifact_files', 'optima_artifact_file_read', 'optima_artifact_get',
     // Reads that check the caller
     'get_editedDataFilenamesIDs', 'get_noiseTypesIDs',
-    // Optima acquisition plugin operations, leases, bindings, observations and publication
-    'optima_uuid_ok', 'optima_import_identity', 'optima_actor_problem', 'optima_lease_held', 'optima_result',
-    'optima_operation_record', 'optima_operation_claim', 'optima_operation_lease', 'optima_operation_recover',
-    'optima_operation_dispatch', 'optima_command_outcome', 'optima_operation_finish', 'optima_operation_reconcile',
-    'optima_run_bind', 'optima_observation_record', 'optima_artifact_publish', 'optima_capabilities',
-    'optima_command_in_flight', 'optima_is_service', 'optima_operation_visible', 'optima_operation_row',
-    'optima_operation_get', 'optima_command_current', 'optima_command_audit', 'optima_handoff_block', 'optima_artifact_get',
-    'optima_artifact_chunk_put', 'optima_import_check', 'optima_artifact_files', 'optima_artifact_file_read',
-    'optima_handoff_max_attempts', 'optima_handoff_exhaust', 'optima_handoff_pending', 'optima_handoff_context',
-    'optima_operation_acknowledge',
-    'optima_submit_actor', 'optima_submit_experiment', 'optima_submit_protocol', 'optima_reviewed_input_get',
-    'optima_operation_queue', 'optima_submission_checkpoint', 'optima_run_bindings',
-    'optima_run_create', 'optima_submission_bindings', 'optima_run_bind_select', 'optima_details_mismatch', 'optima_detail_differs', 'optima_submit_accept_run', 'save_gmp_run_core', 'access_run_accept_core',
   );
 }
 

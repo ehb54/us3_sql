@@ -2719,8 +2719,52 @@ CREATE TABLE IF NOT EXISTS access_run_import (
   UNIQUE KEY uq_access_run_import_experiment (experimentID) )
 ENGINE = InnoDB;
 
--- Optima acquisition plugin tables (their one definition)
-SOURCE us3_optima.sql
+-- A published acquisition: the manifest of the complete data set and its provenance. importIdentity names the
+-- native acquisition, so it is published once. Written with the workflow advance, never changed.
+CREATE TABLE IF NOT EXISTS optimaArtifact (
+  artifactID         INT(11)         NOT NULL AUTO_INCREMENT,
+  importIdentity     VARCHAR(191)    NOT NULL,
+  operationID        CHAR(36)        NOT NULL,
+  bindingID          INT(11)         NOT NULL,
+  instrumentID       INT(11)         NOT NULL,
+  autoflowID         INT(11)         NOT NULL,
+  nativeExperimentID INT(11)         NOT NULL,
+  nativeRunID        INT(11)         NOT NULL,
+  protocolRevision   BIGINT UNSIGNED NOT NULL,
+  inputSHA256        CHAR(64)        NOT NULL,
+  converterVersion   VARCHAR(100)    NOT NULL,
+  manifest           LONGBLOB        NOT NULL,
+  manifestSHA256     CHAR(64)        NOT NULL,
+  dataPath           VARCHAR(300)    NOT NULL,
+  publishedBy        INT(11)         NOT NULL,
+  publishedAt        DATETIME        NOT NULL,
+  PRIMARY KEY (artifactID),
+  UNIQUE KEY optimaArtifact_identity (importIdentity),
+  UNIQUE KEY optimaArtifact_operation (operationID),
+  KEY optimaArtifact_run (autoflowID) )
+ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+-- The files of a published artifact, in the manifest's order. The desktop importer reads them through the
+-- database. Content is kept in chunks of at most 4 MiB (optimaArtifactChunk), so no value or row exceeds the
+-- default 16 MiB max_allowed_packet whatever the file size. Removed with the run (triggers in us3_optima_import_procs.sql).
+CREATE TABLE IF NOT EXISTS optimaArtifactFile (
+  artifactID INT(11)      NOT NULL,
+  ord        INT(11)      NOT NULL,
+  fileName   VARCHAR(255) NOT NULL,
+  bytes      BIGINT       NOT NULL,
+  sha256     CHAR(64)     NOT NULL,
+  chunks     INT(11)      NOT NULL,
+  PRIMARY KEY (artifactID, ord),
+  UNIQUE KEY optimaArtifactFile_name (artifactID, fileName) )
+ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS optimaArtifactChunk (
+  artifactID INT(11)    NOT NULL,
+  ord        INT(11)    NOT NULL,
+  seq        INT(11)    NOT NULL,
+  chunk      MEDIUMBLOB NOT NULL,
+  PRIMARY KEY (artifactID, ord, seq) )
+ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
 -- Row-version sequence, operation records and columns, after the data above
 SOURCE us3_row_versions.sql
