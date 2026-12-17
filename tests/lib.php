@@ -101,7 +101,7 @@ function mysql_cli( $args, $input_file = null )
 
 // Loads an instance in the documented order: schema, routines, [data], counter reset, triggers.
 // $data, when given, is called between the routines and the counter reset.
-function load_instance( $name, $data = null, $dir = null )
+function load_instance( $name, $data = null, $dir = null, $procedure_dir = null )
 {
   $dir  = $dir ?: cfg( 'sqldir' );
   $root = connect( 'root' );
@@ -128,7 +128,8 @@ function load_instance( $name, $data = null, $dir = null )
     if ( $schema !== "$dir/us3.sql" )
       unlink( $schema );
   }
-  mysql_cli( $name, "$dir/us3_procedures.sql" );
+  $procedure_dir = $procedure_dir ?: $dir;
+  mysql_cli( $name, "$procedure_dir/us3_procedures.sql" );
   if ( $data )
     $data( $name );
   if ( file_exists( "$dir/us3_counter_reset.sql" ) )
