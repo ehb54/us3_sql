@@ -5,6 +5,8 @@
 function changed_routines()
 {
   return array(
+    // The VEL-MWL decision change is inherited from the data stack.
+    'update_autoflowAnalysisVelMwl_channel_decision',
     // GMP workflow, signing and evidence
     'add_autoflow_record', 'add_autoflow_record_datadisk', 'add_autoflow_record_dev', 'add_autoflow_record_dev_old',
     'add_autoflow_stages_record', 'delete_autoflow_analysis_history_records_by_autoflowID',
