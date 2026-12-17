@@ -1642,7 +1642,7 @@ BEGIN
 END$$
 
 
--- UPDATEs an existing instrument                                                                                                    
+-- UPDATEs an existing instrument; a NULL p_optimadbpassw keeps the stored password
 DROP PROCEDURE IF EXISTS update_instrument_new$$
 CREATE PROCEDURE update_instrument_new ( p_personGUID    CHAR(36),
                                        p_password      VARCHAR(80),
@@ -1679,7 +1679,7 @@ BEGIN
                         'optimaDBusername', optimaDBusername,
                         'opsys1', opsys1, 'opsys2', opsys2, 'opsys3', opsys3,
                         'RadCalWvl', RadCalWvl, 'chromaticAB', chromaticAB, 'optimaPortMsg', optimaPortMsg ),
-           NOT ( DECODE( optimaDBpassw, 'secretOptimaDB' ) <=> CAST( p_optimadbpassw AS BINARY ) )
+           p_optimadbpassw IS NOT NULL AND NOT ( DECODE( optimaDBpassw, 'secretOptimaDB' ) <=> CAST( p_optimadbpassw AS BINARY ) )
     INTO   l_old, l_pw_changed
     FROM   instrument
     WHERE  instrumentID = p_instrumentID;
@@ -1692,7 +1692,7 @@ BEGIN
       optimaPort        = p_port,
       optimaDBname      = p_optimadbname,
       optimaDBusername  = p_optimadbuser,
-      optimaDBpassw     = ENCODE( p_optimadbpassw, 'secretOptimaDB' ),
+      optimaDBpassw     = IF( p_optimadbpassw IS NULL, optimaDBpassw, ENCODE( p_optimadbpassw, 'secretOptimaDB' ) ),
       opsys1            = p_opsys1,
       opsys2            = p_opsys2,
       opsys3            = p_opsys3,	

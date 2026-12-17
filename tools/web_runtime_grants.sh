@@ -11,7 +11,9 @@
 #   - can only read and add rows to people_audit and to autoflowGMPReportEsignHistory, never change or remove them;
 #   - can read and add operation records and complete a record's receipt, but never change another column or
 #     remove a record;
-#   - can add collaborator rows to permits but not instrument rows (the account_update procedure does).
+#   - can add collaborator rows to permits but not instrument rows (the account_update procedure does);
+#   - can only read the Optima metadata, and has no privilege on the
+#     published file content, which the authorized optima_artifact_* procedures serve.
 # It holds no DDL privilege and no privilege on other databases. EXECUTE covers the procedures.
 # The tables dbutils keeps for itself (_dbutils_*) are not the web pages' to touch.
 # One statement per table, because a table cannot be left out of a schema-wide grant.
@@ -32,6 +34,10 @@ for t in $TABLES; do
     operationRecord)
       echo "GRANT SELECT, INSERT ON \`$DB\`.\`operationRecord\` TO $ACCT;"
       echo "GRANT UPDATE (receipt) ON \`$DB\`.\`operationRecord\` TO $ACCT;" ;;
+    optimaArtifactChunk|optimaArtifactUpload)
+      ;;   # reached only through the optima_artifact_* procedures
+    optima*)
+      echo "GRANT SELECT ON \`$DB\`.\`$t\` TO $ACCT;" ;;
     permits)
       echo "GRANT SELECT, DELETE ON \`$DB\`.\`permits\` TO $ACCT;"
       echo "GRANT INSERT (personID, collaboratorID) ON \`$DB\`.\`permits\` TO $ACCT;" ;;
