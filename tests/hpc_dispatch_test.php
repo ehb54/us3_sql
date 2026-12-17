@@ -74,8 +74,7 @@ function test_a_dispatch_recheck_blocks_a_disabled_or_demoted_submitter_and_uses
   s3_root()->query( 'UPDATE people SET userlevel = 2 WHERE personID = 103' );
 
   // Group-only level: the old lookup reads 1, the new level is 3 while the entitlement is valid, 1 after expiry
-  $g = (int) acall( 'access_group_create', 105, array( 'Managers', '', 3 ) )[0][0]['groupID'];
-  assert_eq( 0, astatus( 'access_group_member_add', 105, array( $g, 102 ) ), 'member added' );
+  access_fixture_group( 3 );
   assert_eq( 1, (int) s3_legacy_worker_row( 102 )['userlevel'], 'old lookup: raw level 1' );
   assert_eq( 3, (int) $auth( 102 )[0]['effective_level'], 'new: group level' );
   assert_eq( 3, (int) q1( $app, 'SELECT us3_person_authority( 102 )' ), 'the function agrees' );
@@ -145,8 +144,7 @@ function test_cancel_is_decided_by_identity_in_every_path()
   assert_eq( 201, (int) s3_cancel( 103, 9001, 8001 )['status'], 'a disabled submitter has no sign-in' );
   $root->query( 'UPDATE people SET account_enabled = 1 WHERE personID = 103' );
   access_entitle();
-  $g = (int) acall( 'access_group_create', 105, array( 'Managers', '', 3 ) )[0][0]['groupID'];
-  assert_eq( 0, astatus( 'access_group_member_add', 105, array( $g, 102 ) ), 'level 1 in a level 3 group' );
+  access_fixture_group( 3 );
   $r = s3_cancel( 102, 9002, 8002 );
   assert_eq( 0, (int) $r['status'], 'group-conveyed level 3 cancels in the instance' );
   assert_eq( 'instance', $r['scope'], 'scope' );
@@ -223,8 +221,7 @@ function test_submit_intake_ignores_a_posted_investigator_the_actor_may_not_use(
   assert_eq( 201, (int) $auth( 103, 103 )['status'], 'a disabled person' );
   s3_root()->query( 'UPDATE people SET account_enabled = 1 WHERE personID = 103' );
   access_entitle();
-  $g = (int) acall( 'access_group_create', 105, array( 'Operators', '', 2 ) )[0][0]['groupID'];
-  assert_eq( 0, astatus( 'access_group_member_add', 105, array( $g, 102 ) ), 'level 1 in a level 2 group' );
+  access_fixture_group( 2 );
   assert_eq( 0, (int) $auth( 102, 102 )['status'], 'a group-conveyed level submits while entitled' );
   access_entitle( -3, -1 );
   assert_eq( 201, (int) $auth( 102, 102 )['status'], 'and not after expiry' );
@@ -285,8 +282,7 @@ function test_a_group_conveyed_level_signs_into_queue_pages_only_while_entitled(
 {
   s3_fixture();
   access_entitle();
-  $g = (int) acall( 'access_group_create', 105, array( 'Operators', '', 2 ) )[0][0]['groupID'];
-  assert_eq( 0, astatus( 'access_group_member_add', 105, array( $g, 102 ) ), 'member' );
+  access_fixture_group( 2 );
   $lvl = function ( $who ) { return acall( 'account_effective_level', $who )[0][0]; };
   $r = $lvl( 102 );
   assert_eq( 0, (int) $r['status'], 'status' );
