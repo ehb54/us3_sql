@@ -151,8 +151,7 @@ function test_a_group_conveyed_level_reads_reports_as_its_effective_level()
   $root->close();
   access_entitle();
   assert_true( ! s5_ok( 'report_read_authorize', 102, 9702 ), 'level 1 without a grant is refused' );
-  $g = (int) acall( 'access_group_create', 105, array( 'Readers', '', 3 ) )[0][0]['groupID'];
-  assert_eq( 0, astatus( 'access_group_member_add', 101, array( $g, 102 ) ), 'added to a level 3 group' );
+  access_fixture_group( 3 );
   assert_true( s5_ok( 'report_read_authorize', 102, 9702 ), 'the group level reads every investigator' );
   assert_true( s5_ok( 'report_read_authorize_document', 102, 9723 ), 'and the document' );
   assert_eq( 0, acall( 'report_picker_owners', 102 )[0][0]['status'], 'and has a picker' );

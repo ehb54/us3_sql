@@ -59,7 +59,7 @@ function s2_fixture()
 // Binds 9401 to a delegated run (Alice 104 delegates to Bob 103) and gives it data
 function s2_bind( $p, $owner = 102 )
 {
-  assert_eq( 0, astatus( 'access_delegation_create', 104, array( 103, $p, null ) ), 'delegated' );
+  access_fixture_delegate( $p );
   $a = (int) accept_call( 103, $p, 104, 's2-' . uuid(), hash( 'sha256', '<x/>' ) )['acceptID'];
   assert_eq( 0, (int) import_call( 103, $a, 9401 )['status'], 'imported' );
   $root = s2_root();
@@ -169,8 +169,7 @@ function test_the_ordinary_deleters_still_refuse_a_stranger_and_a_level_below_2(
 function test_the_bound_run_guard_follows_a_group_level_only_while_entitled()
 {
   list( $p, $data ) = s2_fixture();
-  $g = (int) acall( 'access_group_create', 105, array( 'Managers', '', 3 ) )[0][0]['groupID'];
-  assert_eq( 0, astatus( 'access_group_member_add', 101, array( $g, 102 ) ), 'a level 2 person joins a level 3 group' );
+  access_fixture_group( 3 );
   $root = s2_root();
   $root->query( 'UPDATE people SET userlevel = 1 WHERE personID = 102' );
   $root->query( 'DELETE FROM experimentPerson WHERE personID = 102' );
@@ -277,7 +276,7 @@ function test_analysis_writers_need_the_write_permission_on_a_bound_run()
 
   // Revoked: the delegate is refused, the administrator is not
   $deleg = (int) q1( connect( 'app' ), 'SELECT delegationID FROM run_delegation' );
-  assert_eq( 0, astatus( 'access_delegation_revoke', 104, array( $deleg ) ), 'revoked' );
+  access_fixture_write( "UPDATE run_delegation SET revoked_at_utc = us3_utc_now(), revoked_by = 104 WHERE delegationID = $deleg" );
   assert_eq( $np, s2status( 'new_model', 103, array( uuid(), 'd', '<m/>', 0.1, 0.2, $b['editGUID'], 103 ) ), 'the delegate is refused once the binding is closed' );
   assert_eq( 0, s2status( 'new_model', 104, array( uuid(), 'd', '<m/>', 0.1, 0.2, $b['editGUID'], 104 ) ), 'the administrator still writes' );
 
@@ -440,8 +439,8 @@ function test_record_scope_matrix_for_levels_0_to_5_and_groups()
   foreach ( $expect as $who => $ok )
     assert_eq( $ok ? 0 : 1, s2status( 'experiment_delete_impact', $who, array( 9402 ) ) === 0 ? 0 : 1, "level of $who on a record it is linked to or administers" );
   // 9403: only 104 is linked. A level 2 person with a delegation, a share and an instrument permit has no record access
-  assert_eq( 0, astatus( 'access_delegation_create', 104, array( 103, $p, null ) ), 'delegation' );
-  assert_eq( 0, astatus( 'access_run_grant_create', 104, array( $p, 103 ) ), 'share' );
+  access_fixture_delegate( $p );
+  access_fixture_share( $p );
   assert_eq( $np, s2status( 'experiment_delete_impact', 103, array( 9403 ) ), 'neither a share, a delegation nor a permit is record access' );
   foreach ( array( 104, 105, 106, 107 ) as $who )
     assert_eq( 0, s2status( 'experiment_delete_impact', $who, array( 9403 ) ), "level of $who" );

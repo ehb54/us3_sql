@@ -80,8 +80,7 @@ function hw_audit( $where = '1' )
 function hw_group_level_3()
 {
   access_entitle();
-  $g = (int) acall( 'access_group_create', 105, array( 'Hardware managers', '', 3 ) )[0][0]['groupID'];
-  assert_eq( 0, astatus( 'access_group_member_add', 105, array( $g, 102 ) ), 'member added' );
+  access_fixture_group( 3 );
 }
 
 // Level of each fixture person for the two floors

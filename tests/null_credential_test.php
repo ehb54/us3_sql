@@ -111,3 +111,29 @@ function test_null_credential_leaves_pam_people_unchanged()
     $root->close();
   }
 }
+
+// A person whose authenticatePAM is NULL is not a PAM person, so the stored password is still checked
+function test_null_pam_flag_does_not_skip_the_password_check()
+{
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  list( $guid, $pw ) = person( 'analyst2' );
+  $root->query( "UPDATE people SET authenticatePAM = NULL WHERE personGUID = '$guid'" );
+  $db = connect();
+  try
+  {
+    foreach ( array( 'check_user_password', 'check_user_email' ) as $f )
+    {
+      list( $ok )  = nc_function( $db, $f, 'analyst2', $pw );
+      assert_eq( config_code( 'OK' ), $ok, "$f with the right password and a NULL PAM flag" );
+      list( $bad, $badid ) = nc_function( $db, $f, 'analyst2', 'wrong-pw' );
+      assert_true( $bad !== config_code( 'OK' ), "$f with a wrong password and a NULL PAM flag is refused (status $bad)" );
+      assert_eq( null, $badid, "$f wrong password and a NULL PAM flag signs nobody in" );
+    }
+  }
+  finally
+  {
+    $root->query( "UPDATE people SET authenticatePAM = 0 WHERE personGUID = '$guid'" );
+    $root->close();
+  }
+}

@@ -85,9 +85,8 @@ CREATE TABLE IF NOT EXISTS people_audit (
 
 
 -- -----------------------------------------------------
--- Access tables: the institution entitlement, groups, policy revisions, the owner's shares, delegations and
--- the audit of all of them. Written only by the access_* procedures (us3_access_procs.sql); the web runtime
--- account has no direct write privilege on any of them.
+-- Shared authorization records for desktop and web clients. The web runtime
+-- has no direct write privilege on them.
 -- -----------------------------------------------------
 DROP TABLE IF EXISTS access_entitlement ;
 

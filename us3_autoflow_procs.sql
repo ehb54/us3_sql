@@ -6235,6 +6235,9 @@ update_gmp_review_record_by_esigner: BEGIN
   DECLARE i         INT DEFAULT 0;
   DECLARE j         INT DEFAULT 0;
   DECLARE l_signing TINYINT DEFAULT 0;
+  DECLARE l_ops     LONGTEXT CHARACTER SET utf8mb4;
+  DECLARE l_revs    LONGTEXT CHARACTER SET utf8mb4;
+  DECLARE l_apps    LONGTEXT CHARACTER SET utf8mb4;
 
   DECLARE CONTINUE HANDLER FOR NOT FOUND SET l_found = 0;
   DECLARE CONTINUE HANDLER FOR SQLSTATE '45000'
@@ -6268,7 +6271,8 @@ update_gmp_review_record_by_esigner: BEGIN
     SET l_own = 1;
   END IF;
 
-  SELECT eSignStatusJson, eSignStatusAll, 1 INTO l_status, l_all, l_found
+  SELECT eSignStatusJson, eSignStatusAll, operatorListJson, reviewersListJson, approversListJson, 1
+  INTO   l_status, l_all, l_ops, l_revs, l_apps, l_found
   FROM   autoflowGMPReportEsign
   WHERE  ID = p_eSignID AND autoflowID = p_autoflowID
   FOR UPDATE;
@@ -6284,7 +6288,22 @@ update_gmp_review_record_by_esigner: BEGIN
     SET l_old_to = us3_gmp_to_sign_count( l_status );
     SET l_new_to = us3_gmp_to_sign_count( p_eSignJson );
 
-    IF ( l_status IS NULL OR p_eSignJson IS NULL OR NOT JSON_VALID( l_status ) OR NOT JSON_VALID( p_eSignJson )
+    IF ( l_status IS NULL AND COALESCE( JSON_VALID( p_eSignJson ), 0 ) = 1 AND JSON_TYPE( p_eSignJson ) = 'OBJECT' ) THEN
+      -- The reporter's first status, once the report exists: the assigned lists in order, nothing signed
+      IF ( us3_run_exists( p_autoflowID ) = 0 OR us3_run_guard( p_personGUID, p_password, p_autoflowID, 'run' ) <> @OK ) THEN
+        SET l_why = 'only the run''s owner, operator or an administrator starts the signing';
+      ELSEIF ( NOT EXISTS ( SELECT 1 FROM autoflowGMPReport WHERE autoflowHistoryID = p_autoflowID ) ) THEN
+        SET l_why = 'the signing starts once the report exists';
+      ELSEIF ( l_new_n <> 0 ) THEN
+        SET l_why = 'the signing starts with nothing signed';
+      ELSEIF ( l_new_to = 0 OR us3_gmp_lists_equal( JSON_EXTRACT( p_eSignJson, '$.to_sign' ),
+                                                    JSON_MERGE_PRESERVE( l_ops, l_revs, l_apps ) ) = 0 ) THEN
+        SET l_why = 'the signing queue is the assigned operators, reviewers and approvers in order';
+      ELSEIF ( UPPER( COALESCE( p_eSignAll, '' ) ) <> 'NO' ) THEN
+        SET l_why = 'the all-signed flag does not match the queue';
+      END IF;
+
+    ELSEIF ( l_status IS NULL OR p_eSignJson IS NULL OR NOT JSON_VALID( l_status ) OR NOT JSON_VALID( p_eSignJson )
          OR JSON_TYPE( p_eSignJson ) <> 'OBJECT' ) THEN
       SET l_why = 'the signing status is not a JSON object';
 
