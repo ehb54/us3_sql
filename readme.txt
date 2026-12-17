@@ -22,3 +22,25 @@ date it's a little more difficult, because there are some records that get
 populated in there as part of the setup process too. However, I believe I
 have scripts that can be used to refresh that too.
 
+Optima chromatic calibration history
+------------------------------------
+Fresh installs and the dbutils instance upgrade use us3_chromatic_profile.sql.
+Load the table before the hardware procedures. Existing instrument settings
+remain undated and independent. The upgrade does not backfill calibration dates.
+
+After the usual person GUID and password, add_instrument_chromatic_profile
+takes instrument ID, effective UTC time, reference wavelength and chromaticAB.
+Administrators supply the same validated, referenced 611-entry text as the
+instrument editor. Pass SQL NULL for both reference and profile to mark optical
+service. Text-only callers can call record_instrument_optical_service with
+the credentials, instrument ID and effective UTC time. A duplicate start returns 402 without changing history.
+
+get_instrument_chromatic_profile takes the same credentials, instrument ID and
+experiment start in UTC. Convert both times to UTC at the caller. DATETIME(6)
+does not convert them based on the database session time zone. Status 301 means
+the start is missing or no entry covers it. On status 0 the second result set
+contains effectiveFromUTC, RadCalWvl and chromaticAB for the latest entry at or
+before the start. Two NULLs mean a service gap. An all-zero profile is data.
+
+Run bash test/chromatic_profile.sh NEW_DATABASE [mysql client options] against
+a test server. The script creates and drops its own database.

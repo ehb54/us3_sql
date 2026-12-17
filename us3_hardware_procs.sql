@@ -1195,6 +1195,77 @@ BEGIN
 END$$
 
 
+-- Append a dated profile, or two NULLs for optical service. The client validates
+-- the wavelength array and supplies UTC. Undated instrument settings stay independent.
+DROP PROCEDURE IF EXISTS add_instrument_chromatic_profile$$
+CREATE PROCEDURE add_instrument_chromatic_profile (
+  p_personGUID CHAR(36), p_password VARCHAR(80), p_instrumentID INT,
+  p_effectiveFromUTC DATETIME(6), p_radCalWvl INT, p_chromoab TEXT )
+  MODIFIES SQL DATA
+BEGIN
+  DECLARE CONTINUE HANDLER FOR 1062
+    SET @US3_LAST_ERRNO = @INSERTDUP, @US3_LAST_ERROR = 'Calibration already recorded at this time';
+  DECLARE CONTINUE HANDLER FOR 1452
+    SET @US3_LAST_ERRNO = @NOROWS, @US3_LAST_ERROR = 'Unknown instrument';
+  DECLARE CONTINUE HANDLER FOR 4025
+    SET @US3_LAST_ERRNO = @CONSTRAINT_FAILED, @US3_LAST_ERROR = 'Invalid calibration reference or profile';
+
+  CALL config();
+  IF ( verify_userlevel( p_personGUID, p_password, @US3_ADMIN ) = @OK ) THEN
+    IF p_instrumentID IS NULL OR p_effectiveFromUTC IS NULL OR YEAR(p_effectiveFromUTC) = 0 THEN
+      SET @US3_LAST_ERRNO = @CONSTRAINT_FAILED;
+      SET @US3_LAST_ERROR = 'Instrument and effective UTC time required';
+    ELSE
+      INSERT INTO instrumentChromaticProfile (instrumentID, effectiveFromUTC, RadCalWvl, chromaticAB)
+        VALUES (p_instrumentID, p_effectiveFromUTC, p_radCalWvl, p_chromoab);
+    END IF;
+  END IF;
+  SELECT @US3_LAST_ERRNO AS status;
+END$$
+
+-- The desktop database interface passes text arguments. Keep the two SQL
+-- NULLs here and use the same permission and duplicate checks as a calibration.
+DROP PROCEDURE IF EXISTS record_instrument_optical_service$$
+CREATE PROCEDURE record_instrument_optical_service (
+  p_personGUID CHAR(36), p_password VARCHAR(80), p_instrumentID INT,
+  p_effectiveFromUTC DATETIME(6) )
+  MODIFIES SQL DATA
+BEGIN
+  CALL add_instrument_chromatic_profile( p_personGUID, p_password, p_instrumentID,
+                                         p_effectiveFromUTC, NULL, NULL );
+END$$
+
+-- Look up the run start once. A service row must win over any older profile.
+DROP PROCEDURE IF EXISTS get_instrument_chromatic_profile$$
+CREATE PROCEDURE get_instrument_chromatic_profile (
+  p_personGUID CHAR(36), p_password VARCHAR(80), p_instrumentID INT,
+  p_experimentStartUTC DATETIME(6) )
+  READS SQL DATA
+BEGIN
+  DECLARE effective_start DATETIME(6);
+  DECLARE reference_nm INT;
+  DECLARE profile_text TEXT;
+
+  CALL config();
+  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+    SELECT effectiveFromUTC, RadCalWvl, chromaticAB
+      INTO effective_start, reference_nm, profile_text
+      FROM instrumentChromaticProfile
+      WHERE instrumentID = p_instrumentID AND effectiveFromUTC <= p_experimentStartUTC
+      ORDER BY effectiveFromUTC DESC LIMIT 1;
+
+    IF effective_start IS NULL THEN
+      SET @US3_LAST_ERRNO = @NOROWS;
+      SET @US3_LAST_ERROR = 'No dated calibration for this instrument and run start';
+    END IF;
+  END IF;
+
+  SELECT @US3_LAST_ERRNO AS status;
+  IF @US3_LAST_ERRNO = @OK THEN
+    SELECT effective_start AS effectiveFromUTC, reference_nm AS RadCalWvl, profile_text AS chromaticAB;
+  END IF;
+END$$
+
 -- Returns a more complete list of information about one instrument including connection, optimaDB name etc.
 DROP PROCEDURE IF EXISTS get_instrument_info_new$$
 CREATE PROCEDURE get_instrument_info_new ( p_personGUID    CHAR(36),
