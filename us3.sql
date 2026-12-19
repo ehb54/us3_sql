@@ -1207,6 +1207,33 @@ ENGINE = InnoDB;
 
 
 -- -----------------------------------------------------
+-- Table buffercosedLink
+-- -----------------------------------------------------
+DROP TABLE IF EXISTS buffercosedLink ;
+
+CREATE  TABLE IF NOT EXISTS buffercosedLink (
+  cosedComponentID int(11) NOT NULL AUTO_INCREMENT ,
+  cosedComponentGUID CHAR(36) NOT NULL UNIQUE ,
+  bufferID int(11) NOT NULL ,
+  name TEXT NULL DEFAULT NULL ,
+  concentration DOUBLE NULL DEFAULT NULL ,
+  s_value DOUBLE NULL DEFAULT NULL ,
+  d_value DOUBLE NULL DEFAULT NULL ,
+  density TEXT NULL DEFAULT NULL ,
+  viscosity TEXT NULL DEFAULT NULL ,
+  overlaying TINYINT(1) NOT NULL DEFAULT 0 ,
+  vbar DOUBLE NULL DEFAULT NULL ,
+  PRIMARY KEY (cosedComponentID) ,
+  INDEX ndx_buffercosedLink_bufferID (bufferID ASC) ,
+  CONSTRAINT fk_buffercosedLink_bufferID
+    FOREIGN KEY (bufferID )
+    REFERENCES buffer (bufferID )
+    ON DELETE CASCADE
+    ON UPDATE CASCADE)
+ENGINE = InnoDB;
+
+
+-- -----------------------------------------------------
 -- Table analyte
 -- -----------------------------------------------------
 DROP TABLE IF EXISTS analyte ;

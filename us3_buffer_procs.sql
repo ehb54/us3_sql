@@ -294,6 +294,59 @@ BEGIN
 
 END$$
 
+-- Returns the cosedComponentID associated with the given cosedComponentGUID
+DROP PROCEDURE IF EXISTS get_cosed_componentID$$
+CREATE PROCEDURE get_cosed_componentID ( p_personGUID          CHAR(36),
+                                         p_password            VARCHAR(80),
+                                         p_cosed_componentGUID CHAR(36) )
+  READS SQL DATA
+
+BEGIN
+  DECLARE count_comp INT;
+
+  CALL config();
+  SET @US3_LAST_ERRNO = @OK;
+  SET @US3_LAST_ERROR = '';
+  SET count_comp      = 0;
+
+  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+
+    IF ( TRIM( p_cosed_componentGUID ) = '' ) THEN
+      SET @US3_LAST_ERRNO = @EMPTY;
+      SET @US3_LAST_ERROR = 'MySQL: The cosed_componentGUID parameter to the get_cosed_componentID function cannot be empty';
+
+      SELECT @US3_LAST_ERRNO AS status;
+
+    ELSE
+      SELECT COUNT(*)
+      INTO   count_comp
+      FROM   buffercosedLink
+      WHERE  cosedComponentGUID = p_cosed_componentGUID;
+
+      IF ( count_comp < 1 ) THEN
+        SET @US3_LAST_ERRNO = @NOROWS;
+        SET @US3_LAST_ERROR = 'MySQL: no rows returned';
+
+        SELECT @US3_LAST_ERRNO AS status;
+
+      ELSE
+        SELECT @OK AS status;
+
+        SELECT cosedComponentID
+        FROM   buffercosedLink
+        WHERE  cosedComponentGUID = p_cosed_componentGUID;
+
+      END IF;
+
+    END IF;
+
+  ELSE
+    SELECT @US3_LAST_ERRNO AS status;
+
+  END IF;
+
+END$$
+
 -- Returns the bufferID and description of all buffers associated with p_ID
 --  If p_ID = 0, retrieves information about all buffers in db
 --  Regular user can only get info about his own buffers and public ones
@@ -449,6 +502,9 @@ BEGIN
       DELETE FROM bufferLink
       WHERE bufferID = p_bufferID;
 
+      DELETE FROM buffercosedLink
+      WHERE bufferID = p_bufferID;
+
       DELETE FROM bufferPerson
       WHERE bufferID = p_bufferID;
 
@@ -551,6 +607,77 @@ BEGIN
 
 END$$
 
+-- Returns information about one co-sedimenting buffer component
+DROP PROCEDURE IF EXISTS get_cosed_component_info$$
+CREATE PROCEDURE get_cosed_component_info ( p_personGUID  CHAR(36),
+                                            p_password    VARCHAR(80),
+                                            p_componentID INT )
+  READS SQL DATA
+
+BEGIN
+  DECLARE count_components INT;
+  DECLARE l_bufferID       INT DEFAULT NULL;
+  DECLARE is_private       TINYINT DEFAULT 1;
+  DECLARE perm_status      INT DEFAULT -1;
+
+  CALL config();
+  SET @US3_LAST_ERRNO = @OK;
+  SET @US3_LAST_ERROR = '';
+  SET perm_status     = @ERROR;
+
+  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+    SELECT COUNT(*)
+    INTO   count_components
+    FROM   buffercosedLink
+    WHERE  cosedComponentID = p_componentID;
+
+    IF ( count_components = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NOROWS;
+      SET @US3_LAST_ERROR = 'MySQL: no rows returned';
+
+      SELECT @US3_LAST_ERRNO AS status;
+
+    ELSE
+      SELECT bufferID
+      INTO   l_bufferID
+      FROM   buffercosedLink
+      WHERE  cosedComponentID = p_componentID;
+
+      SELECT COALESCE( MIN( private ), 1 )
+      INTO   is_private
+      FROM   bufferPerson
+      WHERE  bufferID = l_bufferID;
+
+      SET perm_status = verify_buffer_permission( p_personGUID, p_password, l_bufferID );
+
+      -- Check is_private before verify_user so a private-buffer denial keeps @US3_LAST_ERRNO.
+      IF ( ( perm_status = @OK ) OR
+           ( ( perm_status = @NOTPERMITTED ) AND ( is_private = 0 ) AND
+             ( verify_user( p_personGUID, p_password ) = @OK ) ) ) THEN
+        SET @US3_LAST_ERRNO = @OK;
+        SET @US3_LAST_ERROR = '';
+
+        SELECT @OK AS status;
+
+        SELECT name, concentration, s_value, d_value, density, viscosity,
+               overlaying, cosedComponentGUID, vbar
+        FROM   buffercosedLink
+        WHERE  cosedComponentID = p_componentID;
+
+      ELSE
+        SELECT @US3_LAST_ERRNO AS status;
+
+      END IF;
+
+    END IF;
+
+  ELSE
+    SELECT @US3_LAST_ERRNO AS status;
+
+  END IF;
+
+END$$
+
 -- adds a new buffer component from bufferComponent
 DROP PROCEDURE IF EXISTS add_buffer_component$$
 CREATE PROCEDURE add_buffer_component ( p_personGUID    CHAR(36),
@@ -599,6 +726,135 @@ BEGIN
         concentration     = p_concentration;
 
       SET @LAST_INSERT_ID = LAST_INSERT_ID();
+
+    END IF;
+
+  END IF;
+
+  SELECT @US3_LAST_ERRNO AS status;
+
+END$$
+
+-- Adds a new co-sedimenting component to a buffer
+DROP PROCEDURE IF EXISTS add_cosed_component$$
+CREATE PROCEDURE add_cosed_component ( p_personGUID    CHAR(36),
+                                       p_password      VARCHAR(80),
+                                       p_componentGUID CHAR(36),
+                                       p_bufferID      INT,
+                                       p_name          TEXT,
+                                       p_concentration DOUBLE,
+                                       p_s_coeff       DOUBLE,
+                                       p_d_coeff       DOUBLE,
+                                       p_overlaying    TINYINT(1),
+                                       p_density       TEXT,
+                                       p_viscosity     TEXT,
+                                       p_vbar          DOUBLE )
+  MODIFIES SQL DATA
+
+BEGIN
+  DECLARE duplicate_key TINYINT DEFAULT 0;
+  DECLARE null_field    TINYINT DEFAULT 0;
+
+  DECLARE CONTINUE HANDLER FOR 1062
+    SET duplicate_key = 1;
+
+  DECLARE CONTINUE HANDLER FOR 1048
+    SET null_field = 1;
+
+  CALL config();
+  SET @US3_LAST_ERRNO = @OK;
+  SET @US3_LAST_ERROR = '';
+  SET @LAST_INSERT_ID = 0;
+
+  IF ( ( verify_buffer_permission( p_personGUID, p_password, p_bufferID ) = @OK ) AND
+       ( check_GUID( p_personGUID, p_password, p_componentGUID ) = @OK ) ) THEN
+    INSERT INTO buffercosedLink SET
+      cosedComponentGUID = p_componentGUID,
+      bufferID           = p_bufferID,
+      name               = p_name,
+      concentration      = p_concentration,
+      s_value            = p_s_coeff,
+      d_value            = p_d_coeff,
+      overlaying         = p_overlaying,
+      density            = p_density,
+      viscosity          = p_viscosity,
+      vbar               = p_vbar;
+
+    IF ( duplicate_key = 1 ) THEN
+      SET @US3_LAST_ERRNO = @INSERTDUP;
+      SET @US3_LAST_ERROR = 'MySQL: Duplicate entry for cosedComponentGUID';
+
+    ELSEIF ( null_field = 1 ) THEN
+      SET @US3_LAST_ERRNO = @INSERTNULL;
+      SET @US3_LAST_ERROR = 'MySQL: Attempt to insert NULL value in buffercosedLink';
+
+    ELSE
+      SET @LAST_INSERT_ID = LAST_INSERT_ID();
+
+    END IF;
+
+  END IF;
+
+  SELECT @US3_LAST_ERRNO AS status;
+
+END$$
+
+-- Updates an existing co-sedimenting component on a buffer
+DROP PROCEDURE IF EXISTS update_cosed_component$$
+CREATE PROCEDURE update_cosed_component ( p_personGUID    CHAR(36),
+                                          p_password      VARCHAR(80),
+                                          p_bufferID      INT,
+                                          p_cosedID       INT,
+                                          p_name          TEXT,
+                                          p_concentration DOUBLE,
+                                          p_s_coeff       DOUBLE,
+                                          p_d_coeff       DOUBLE,
+                                          p_overlaying    TINYINT(1),
+                                          p_density       TEXT,
+                                          p_viscosity     TEXT,
+                                          p_vbar          DOUBLE )
+  MODIFIES SQL DATA
+
+BEGIN
+  DECLARE count_comp INT DEFAULT 0;
+  DECLARE null_field TINYINT DEFAULT 0;
+
+  DECLARE CONTINUE HANDLER FOR 1048
+    SET null_field = 1;
+
+  CALL config();
+  SET @US3_LAST_ERRNO = @OK;
+  SET @US3_LAST_ERROR = '';
+
+  IF ( verify_buffer_permission( p_personGUID, p_password, p_bufferID ) = @OK ) THEN
+    SELECT COUNT(*)
+    INTO   count_comp
+    FROM   buffercosedLink
+    WHERE  bufferID         = p_bufferID
+    AND    cosedComponentID = p_cosedID;
+
+    IF ( count_comp = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NO_COMPONENT;
+      SET @US3_LAST_ERROR = 'MySQL: No cosed component with that ID exists for this buffer ID';
+
+    ELSE
+      UPDATE buffercosedLink SET
+        name          = p_name,
+        concentration = p_concentration,
+        s_value       = p_s_coeff,
+        d_value       = p_d_coeff,
+        density       = p_density,
+        viscosity     = p_viscosity,
+        overlaying    = p_overlaying,
+        vbar          = p_vbar
+      WHERE bufferID         = p_bufferID
+      AND   cosedComponentID = p_cosedID;
+
+      IF ( null_field = 1 ) THEN
+        SET @US3_LAST_ERRNO = @INSERTNULL;
+        SET @US3_LAST_ERROR = 'MySQL: Attempt to update NULL value in buffercosedLink';
+
+      END IF;
 
     END IF;
 
@@ -657,6 +913,66 @@ BEGIN
 
 END$$
 
+-- Returns information about all co-sedimenting components of a single buffer
+DROP PROCEDURE IF EXISTS get_cosed_components$$
+CREATE PROCEDURE get_cosed_components ( p_personGUID CHAR(36),
+                                        p_password   VARCHAR(80),
+                                        p_bufferID   INT )
+  READS SQL DATA
+
+BEGIN
+  DECLARE count_components INT;
+  DECLARE is_private       TINYINT DEFAULT 1;
+  DECLARE perm_status      INT DEFAULT -1;
+
+  CALL config();
+  SET @US3_LAST_ERRNO = @OK;
+  SET @US3_LAST_ERROR = '';
+  SET perm_status     = @ERROR;
+
+  SELECT COALESCE( MIN( private ), 1 )
+  INTO   is_private
+  FROM   bufferPerson
+  WHERE  bufferID = p_bufferID;
+
+  SET perm_status = verify_buffer_permission( p_personGUID, p_password, p_bufferID );
+
+  -- Either the user has buffer permissions or the buffer is public and the caller is valid.
+  IF ( ( perm_status = @OK ) OR
+       ( ( perm_status = @NOTPERMITTED ) AND ( is_private = 0 ) AND
+         ( verify_user( p_personGUID, p_password ) = @OK ) ) ) THEN
+    SELECT COUNT(*)
+    INTO   count_components
+    FROM   buffercosedLink
+    WHERE  bufferID = p_bufferID;
+
+    IF ( count_components = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NOROWS;
+      SET @US3_LAST_ERROR = 'MySQL: no rows returned';
+
+      SELECT @US3_LAST_ERRNO AS status;
+
+    ELSE
+      SET @US3_LAST_ERRNO = @OK;
+      SET @US3_LAST_ERROR = '';
+
+      SELECT @OK AS status;
+
+      SELECT   cosedComponentID, name, viscosity, density, concentration,
+               s_value, d_value, overlaying, vbar
+      FROM     buffercosedLink
+      WHERE    bufferID = p_bufferID
+      ORDER BY name;
+
+    END IF;
+
+  ELSE
+    SELECT @US3_LAST_ERRNO AS status;
+
+  END IF;
+
+END$$
+
 -- DELETEs all components associated with a buffer
 DROP PROCEDURE IF EXISTS delete_buffer_components$$
 CREATE PROCEDURE delete_buffer_components ( p_personGUID CHAR(36),
@@ -671,6 +987,8 @@ BEGIN
 
   IF ( verify_buffer_permission( p_personGUID, p_password, p_bufferID ) = @OK ) THEN
     DELETE FROM bufferLink
+    WHERE bufferID = p_bufferID;
+    DELETE FROM buffercosedLink
     WHERE bufferID = p_bufferID;
 
   END IF;
