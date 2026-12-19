@@ -4719,7 +4719,8 @@ BEGIN
 	       stopOptima, timestamp2UTC( stopOptimats ), skipOptima, timestamp2UTC( skipOptimats ),
 	       analysisCancel, createdGMPrun, timestamp2UTC( createdGMPrunts ),
 	       analysisABDE, timestamp2UTC( analysisABDEts ),
-	       analysisVelMwl, timestamp2UTC( analysisVelMwlts )
+	       analysisVelMwl, timestamp2UTC( analysisVelMwlts ),
+	       GMPreport, timestamp2UTC( GMPreportts )
       FROM     autoflowStatus 
       WHERE    ID = p_ID;
 
@@ -5592,9 +5593,10 @@ BEGIN
     ELSE
       SELECT @OK AS status;
 
-      SELECT   ID, autoflowHistoryID, autoflowHistoryName, protocolName,
-      	       timeCreated, fileNamePdf
-      FROM     autoflowGMPReport;
+      SELECT   r.ID, r.autoflowHistoryID, r.autoflowHistoryName, r.protocolName,
+      	       r.timeCreated, r.fileNamePdf, h.label
+      FROM     autoflowGMPReport r
+      LEFT JOIN autoflowHistory h ON h.ID = r.autoflowHistoryID;
      
     END IF;
 
