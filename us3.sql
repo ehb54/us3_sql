@@ -1018,6 +1018,7 @@ CREATE  TABLE IF NOT EXISTS rawData (
   solutionID int(11) NOT NULL ,
   channelID int(11) NOT NULL ,
   lastUpdated TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP ,
+  asciiDescription VARCHAR(240) NULL ,
   PRIMARY KEY (rawDataID) ,
   INDEX ndx_rawData_experimentID (experimentID ASC) ,
   INDEX ndx_rawData_channelID (channelID ASC) ,
