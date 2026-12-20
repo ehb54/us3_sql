@@ -45,6 +45,9 @@ function changed_routines()
     'update_autoflowAnalysisVelMwl_channel_decision',
     // Atomic GMP run creation and failed-run reset
     'save_gmp_run', 'reset_gmp_run', 'gmp_run_capabilities',
+    // Coordinated GMP fit meniscus decision
+    'gmp_fitmen_guard', 'gmp_fitmen_edit_in_request', 'gmp_fitmen_edit_of_triple',
+    'fitmen_update_editData', 'fitmen_delete_model', 'fitmen_complete_stage', 'gmp_fitmen_capabilities',
     // Atomic solution save and the constituent deletes that share its locks
     'solution_save_core', 'save_solution', 'save_solution_in_import', 'solution_save_capabilities',
     'delete_buffer', 'delete_analyte', 'get_solution_revision',
