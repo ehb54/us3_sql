@@ -39,7 +39,7 @@ function read_manifest( $path )
   return $rows;
 }
 
-// Column names of one table, in order, from the CREATE TABLE in us3.sql.
+// Column names and types of one table, in order, from the CREATE TABLE in us3.sql.
 function table_columns( $schema, $table )
 {
   $pattern = '/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?' . preg_quote( $table, '/' ) . '`?\s*\((.*?)\)\s*ENGINE/is';
@@ -52,8 +52,8 @@ function table_columns( $schema, $table )
     $line = trim( $line );
     if ( preg_match( '/^(PRIMARY|UNIQUE|KEY|INDEX|CONSTRAINT|FOREIGN|FULLTEXT|--)/i', $line ) || $line === '' )
       continue;
-    if ( preg_match( '/^`?([A-Za-z_][A-Za-z0-9_]*)`?\s+/', $line, $c ) )
-      $columns[] = $c[1];
+    if ( preg_match( '/^`?([A-Za-z_][A-Za-z0-9_]*)`?\s+([A-Za-z]+)/', $line, $c ) )
+      $columns[ $c[1] ] = strtoupper( $c[2] );
   }
   return $columns;
 }
@@ -82,9 +82,13 @@ function plain_trigger( $table, $suffix, $event )
 function ignore_only_trigger( $table, $ignored, $columns )
 {
   $others = array();
-  foreach ( $columns as $c )
+  foreach ( $columns as $c => $type )
     if ( $c !== $ignored && ! in_array( $c, row_columns(), true ) )
-      $others[] = "NEW.$c <=> OLD.$c";
+    {
+      // A case or accent change is a stored edit even under utf8mb4_unicode_ci.
+      $cast = preg_match( '/^(CHAR|VARCHAR|ENUM|SET|TINYTEXT|TEXT|MEDIUMTEXT|LONGTEXT)$/', $type ) ? 'BINARY ' : '';
+      $others[] = "{$cast}NEW.$c <=> {$cast}OLD.$c";
+    }
 
   $sql  = "DROP TRIGGER IF EXISTS {$table}_bu_version$$\n";
   $sql .= "CREATE TRIGGER {$table}_bu_version BEFORE UPDATE ON $table FOR EACH ROW\n";
@@ -131,7 +135,7 @@ function generate( $rows, $schema )
   {
     $columns = table_columns( $schema, $r['table'] );
     foreach ( explode( ',', $r['key'] ) as $k )
-      if ( ! in_array( $k, $columns, true ) )
+      if ( ! isset( $columns[ $k ] ) )
         fail( "{$r['table']}: key column $k not in us3.sql" );
 
     $opts = array();
