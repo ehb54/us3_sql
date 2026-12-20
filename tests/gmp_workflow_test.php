@@ -468,6 +468,33 @@ function test_s4_a_signature_is_one_entry_by_the_person_at_the_head_of_the_queue
   assert_eq( 'YES', s4_esign_row( $id )['eSignStatusAll'], 'complete' );
 }
 
+// The reporter writes the first signing status onto the empty one the assignment left: the assigned lists in order, nothing signed
+function test_s4_the_reporter_starts_the_signing_queue_from_the_assigned_lists()
+{
+  s4_setup();
+  $np = config_code( 'NOTPERMITTED' );
+  $ok = config_code( 'OK' );
+  $run = s4_run( 'REPORT' );
+  $a = '2. Last, First';
+  $b = '3. Rev, Two';
+  $id = s4_esign( $run, json_encode( array( $a ) ), json_encode( array( $b ) ), '[]' );
+  $start = json_encode( array( 'to_sign' => array( $a, $b ) ) );
+
+  assert_eq( $np, s4_sign( 'analyst', $id, $run, $start, 'NO' ), 'a start before the report exists' );
+  connect( 'app' )->query( "INSERT INTO autoflowGMPReport ( autoflowHistoryID, data ) VALUES ( $run, 'x' )" );
+  assert_eq( $np, s4_sign( 'analyst2', $id, $run, $start, 'NO' ), 'a start by someone who is not the owner, operator or an administrator' );
+  assert_eq( $np, s4_sign( 'analyst', $id, $run, json_encode( array( 'to_sign' => array( $b, $a ) ) ), 'NO' ), 'a queue out of order' );
+  assert_eq( $np, s4_sign( 'analyst', $id, $run, json_encode( array( 'to_sign' => array( $a ) ) ), 'NO' ), 'a queue that leaves someone out' );
+  assert_eq( $np, s4_sign( 'analyst', $id, $run, s4_doc( array( $b ), array( $a => array( 'Decision' => 'Approve' ) ) ), 'NO' ), 'a start with a signature' );
+  assert_eq( $np, s4_sign( 'analyst', $id, $run, $start, 'YES' ), 'a start marked all signed' );
+  assert_eq( null, s4_esign_row( $id )['eSignStatusJson'], 'nothing was written' );
+
+  assert_eq( $ok, s4_sign( 'analyst', $id, $run, $start, 'NO' ), 'the operator starts the queue' );
+  assert_eq( array( $a, $b ), json_decode( s4_esign_row( $id )['eSignStatusJson'], true )['to_sign'], 'the queue is stored' );
+  assert_eq( $ok, s4_sign( 'analyst', $id, $run, $start, 'NO' ), 'the same start written again changes nothing' );
+  assert_eq( $ok, s4_sign( 'analyst', $id, $run, s4_doc( array( $b ), array( $a => array( 'Decision' => 'Approve' ) ) ), 'NO' ), 'the head then signs' );
+}
+
 function test_s4_a_recorded_desktop_payload_is_accepted_and_the_signing_service_signs_for_the_signer()
 {
   s4_setup();

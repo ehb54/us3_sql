@@ -24,9 +24,19 @@ have scripts that can be used to refresh that too.
 
 Since 4.3.0 the procedures use tables and columns that us3.sql creates and an
 in-place upgrade adds (row versions, run ID reservations, report links). Reload
-them on an existing instance only after it has the release's schema: on an
-upgraded host, us3lims_dbutils' uslims_upgrade.php loads them, then the row-version
-triggers (us3_row_version_triggers.sql), in that order.
+them on an existing instance only after it has the release's schema. Use
+us3lims_dbutils' uslims_upgrade.php for upgrades. It loads the procedures
+before the row-version triggers. Never reload us3.sql over an existing instance.
+
+For a fresh instance or data import, keep writers stopped. Load us3.sql,
+us3_procedures.sql and any instance data, then run us3_counter_reset.sql
+as the loading account before installing us3_row_version_triggers.sql.
+Check that the next version exceeds every loaded rowVersion and the next IDs
+for autoflow, autoflowAnalysis and autoflowGMPReportEsign exceed the maximum
+IDs in their respective history tables. Verify the triggers before enabling
+writes. If interrupted after data loading, verify the load is complete before
+repeating the counter reset and trigger installation. The reset only raises
+counters. Restore the pre-upgrade backup if the migration is incomplete.
 
 Signed GMP evidence. Triggers refuse changes to signed report evidence, and the web account can only read
 and add rows to autoflowGMPReportEsignHistory. Before upgrading a production instance, run the read-only report of
