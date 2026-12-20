@@ -79,6 +79,34 @@ function test_people_last_login_alone_keeps_the_version()
                'a change beyond lastLogin takes a new version' );
 }
 
+function test_admin_name_edits_advance_the_version_without_changing_login_fields()
+{
+  $db = connect();
+  $db->set_charset( 'utf8mb4' );
+  $db->begin_transaction();
+  try
+  {
+    $db->query( "UPDATE people SET authenticatePAM = 1, activated = 0, lastLogin = NULL WHERE personID = 3" );
+    $login = "SELECT password, activated, lastLogin FROM people WHERE personID = 3";
+    $original = q( $db, $login );
+    foreach ( array( 'Ada', 'ADA', 'ÁDA', null, 'Ada' ) as $name )
+    {
+      $before = rv_row( $db, 'people', 'personID = 3' );
+      $args = array( 3, $name, 'Test', '', '', '', '', '', 'analyst2@example.org', '', 'unused' );
+      $r = call_proc( $db, 'update_person', 'admin', $args );
+      assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'admin edit' );
+      assert_true( $name === q1( $db, 'SELECT fname FROM people WHERE personID = 3' ), 'stored name' );
+      assert_true( rv_row( $db, 'people', 'personID = 3' )['rowVersion'] > $before['rowVersion'],
+                   'name edit advances version: ' . var_export( $name, true ) );
+      assert_eq( $original, q( $db, $login ), 'other person keeps login fields' );
+    }
+  }
+  finally
+  {
+    $db->rollback();
+  }
+}
+
 // MariaDB 10.5 and later check a missing value after BEFORE INSERT triggers, so in strict mode a
 // NOT NULL enum with no default no longer takes its first value. Every such enum has that default.
 function test_enums_on_versioned_tables_keep_their_first_value_default()

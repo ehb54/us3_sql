@@ -311,7 +311,9 @@ function test_upgrading_from_the_previous_procedures_preserves_assignments()
     return;
   }
   $name = cfg( 'db' ) . '_up';
-  load_instance( $name, null, $base );
+  // dbutils upgrades the schema before reloading procedures. Exercise that
+  // boundary with the previous routines and the release's tables and columns.
+  load_instance( $name, null, null, $base );
   $root = connect( 'root' );
   $root->select_db( $name );
   $levels = acct_levels() + array( 109 => -1, 110 => 127 );

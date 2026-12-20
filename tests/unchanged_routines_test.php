@@ -5,6 +5,8 @@
 function changed_routines()
 {
   return array(
+    // The VEL-MWL decision change is inherited from the data stack.
+    'update_autoflowAnalysisVelMwl_channel_decision',
     // GMP workflow, signing and evidence
     'add_autoflow_record', 'add_autoflow_record_datadisk', 'add_autoflow_record_dev', 'add_autoflow_record_dev_old',
     'add_autoflow_stages_record', 'delete_autoflow_analysis_history_records_by_autoflowID',
@@ -39,6 +41,8 @@ function changed_routines()
     'velmwl_row_for_update', 'update_autoflowAnalysisVelMwl_channel_decision_in_txn',
     'update_autoflowAnalysisVelMwl_channel_filename_in_txn', 'update_autoflowAnalysisVelMwl_channel_2dsaModel_in_txn',
     'update_autoflowAnalysisVelMwl_channel_prepDone_in_txn', 'reset_autoflowAnalysisVelMwl_channel_incomplete_in_txn',
+    // The legacy VEL-MWL writer also stores decisionByID as a JSON number.
+    'update_autoflowAnalysisVelMwl_channel_decision',
     // Atomic GMP run creation and failed-run reset
     'save_gmp_run', 'reset_gmp_run', 'gmp_run_capabilities',
     // Atomic solution save and the constituent deletes that share its locks
@@ -87,8 +91,8 @@ function changed_routines()
     'verify_owner_permission', 'new_report', 'new_project2', 'new_protocol',
     'new_gmp_review_record', 'update_gmp_review_record_by_admin', 'update_gmp_review_record_by_esigner',
     'update_person', 'new_person', 'us3_people_authorize', 'us3_session_expiry', 'us3_is_authority_refusal', 'us3_web_session_start', 'us3_people_audit', 'account_update', 'account_create', 'account_delete', 'account_register', 'account_activate', 'account_session_open', 'account_session_open_pam', 'account_session_close', 'account_set_password', 'account_reset_password', 'us3_session_actor',
-    // Access administration
-    'claim_clock_utc', 'us3_utc_now', 'us3_access_valid', 'us3_effective_level', 'us3_policy_allows', 'us3_access_audit', 'access_entitlement_status', 'access_entitlement_publish', 'us3_access_group_manager', 'access_group_create', 'access_group_update', 'access_group_delete', 'access_group_member_add', 'access_group_member_remove', 'access_group_list', 'access_group_members', 'access_person_roles', 'access_policy_publish', 'access_policy_effective', 'us3_owns_protocol', 'access_can_run_shared', 'access_run_grant_create', 'access_run_grant_revoke', 'access_delegation_create', 'access_delegation_revoke', 'access_delegation_active', 'us3_component_owner', 'access_can_reuse', 'access_component_grant_create', 'access_component_grant_revoke', 'access_shares_list', 'access_audit_list', 'access_run_accept', 'get_accepted_run_input', 'us3_protocol_disclosure_ok', 'access_run_import_open', 'access_run_import', 'us3_reuse_granted', 'get_shared_protocol_desc', 'verify_protocol_read', 'get_protocol_info', 'new_solutionAnalyte', 'verify_experiment_write_permission', 'verify_editData_write_permission', 'new_experiment_solution', 'new_rawData', 'upload_aucData', 'new_editedData', 'upload_editData', 'update_timestate', 'upload_timestate',
+    // Shared access decisions
+    'claim_clock_utc', 'us3_utc_now', 'us3_access_valid', 'us3_effective_level', 'us3_policy_allows', 'us3_access_audit', 'us3_owns_protocol', 'access_can_run_shared', 'access_delegation_active', 'us3_component_owner', 'access_can_reuse', 'access_run_accept', 'get_accepted_run_input', 'us3_protocol_disclosure_ok', 'access_run_import_open', 'access_run_import', 'us3_reuse_granted', 'get_shared_protocol_desc', 'verify_protocol_read', 'get_protocol_info', 'new_solutionAnalyte', 'verify_experiment_write_permission', 'verify_editData_write_permission', 'new_experiment_solution', 'new_rawData', 'upload_aucData', 'new_editedData', 'upload_editData', 'update_timestate', 'upload_timestate',
     // Instruments, labs and reference data: audited writers, delete guards and the lab procedures
     'us3_hardware_audit', 'us3_hardware_dependents', 'us3_lab_manager', 'lab_create', 'lab_update', 'lab_delete',
     'add_rotor', 'add_rotor_calibration', 'replace_rotor_calibration', 'delete_rotor_calibration', 'delete_rotor', 'add_lab',
