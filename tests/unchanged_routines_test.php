@@ -17,6 +17,8 @@ function changed_routines()
     'velmwl_row_for_update', 'update_autoflowAnalysisVelMwl_channel_decision_in_txn',
     'update_autoflowAnalysisVelMwl_channel_filename_in_txn', 'update_autoflowAnalysisVelMwl_channel_2dsaModel_in_txn',
     'update_autoflowAnalysisVelMwl_channel_prepDone_in_txn', 'reset_autoflowAnalysisVelMwl_channel_incomplete_in_txn',
+    // The legacy VEL-MWL writer also stores decisionByID as a JSON number.
+    'update_autoflowAnalysisVelMwl_channel_decision',
     // Sign-in session tokens and the person edit that verifies before comparing
     'update_person', 'check_user_password', 'confirm_password', 'create_session', 'create_session_for',
     'end_session', 'renew_session',
