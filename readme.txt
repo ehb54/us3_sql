@@ -22,3 +22,22 @@ date it's a little more difficult, because there are some records that get
 populated in there as part of the setup process too. However, I believe I
 have scripts that can be used to refresh that too.
 
+
+UltraScan III registration
+--------------------------
+us3_register/us3_register.sql contains the schema for the separate website
+registration database. It is independent of the per-institution us3.sql.
+To reproduce the baseline on an isolated MariaDB server, run from this
+repository's root:
+
+    mariadb -u user -p < us3_register/us3_register.sql
+
+The script selects us3_register explicitly. Use a new database or an empty
+one already configured with utf8mb4 and utf8mb4_unicode_ci. Existing
+tables will cause an error. Do not use this script to upgrade a populated database.
+
+The 2026-12-22 source used latin1 and latin1_swedish_ci. This definition
+uses the LIMS utf8mb4 standard for new installations. It retains MyISAM,
+the original columns and indexes, and the text expiration format.
+Converting existing records requires a separate migration that checks
+stored encodings and email comparisons under the new collation.
