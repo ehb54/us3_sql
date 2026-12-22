@@ -34,12 +34,15 @@ expect() {
 }
 add="CALL add_instrument_chromatic_profile('$admin','pw'"
 get="CALL get_instrument_chromatic_profile('$reader','pw'"
-a='2026-03-15 09:00:00'
-gap='2026-03-15 10:00:00'
-b='2026-03-15 11:00:00'
+a='2020-03-15 09:00:00'
+gap='2020-03-15 10:00:00'
+b='2020-03-15 11:00:00'
 zero=$(printf '(%s,0) ' {190..800})
 zero=${zero% }
 profile=${zero/190,0/190,0.001}
+list="CALL list_instrument_chromatic_profiles('$reader','pw'"
+expect 104 "CALL list_instrument_chromatic_profiles('$reader','bad',101)"
+expect 0 "$list,101)"
 expect 201 "CALL add_instrument_chromatic_profile('$reader','pw',101,'$a',NULL,NULL)"
 expect 104 "CALL get_instrument_chromatic_profile('$reader','bad',101,'$a')"
 expect 404 "$add,101,NULL,NULL,NULL)"
@@ -59,13 +62,19 @@ expect $'250\tlegacy' "SELECT RadCalWvl, chromaticAB FROM instrument WHERE instr
 expect 0 "CALL update_instrument_new('$admin','pw',101,'Edited','SN',1,'host',1,'db','user','pw',
     'UV/visible','(not installed)','(not installed)',260,'changed',2)"
 expect 301 "$get,101,NULL)"
-expect 301 "$get,101,'2026-03-15 08:59:59.999999')"
+expect 301 "$get,101,'2020-03-15 08:59:59.999999')"
 first=$'0\n'"$a.000000"$'\t250\t'"$profile"
 service=$'0\n'"$gap.000000"$'\tNULL\tNULL'
 expect "$first" "$get,101,'$a')"
-expect "$first" "SET time_zone='+09:00'; $get,101,'2026-03-15 09:59:59.999999')"
+expect "$first" "SET time_zone='+09:00'; $get,101,'2020-03-15 09:59:59.999999')"
 expect "$service" "$get,101,'$gap')"
-expect "$service" "$get,101,'2026-03-15 10:59:59')"
+expect "$service" "$get,101,'2020-03-15 10:59:59')"
 expect $'0\n'"$b.000000"$'\t250\t'"$zero" "$get,101,'$b')"
 expect $'0\n'"$a.000000"$'\t260\t'"$zero" "$get,102,'$b')"
+expect 0 "$add,101,'2099-01-01',250,'$zero')"
+future=$'0\n2099-01-01 00:00:00.000000\t250\t'"$zero"$'\tscheduled'
+expect "$future"$'\n'"$b.000000"$'\t250\t'"$zero"$'\tcurrent\n'"$gap.000000"$'\tNULL\tNULL\tpast\n'"$a.000000"$'\t250\t'"$profile"$'\tpast' \
+    "SET time_zone='-08:00'; $list,101)"
+expect 0 "CALL record_instrument_optical_service('$admin','pw',102,'$gap')"
+expect "$service"$'\tcurrent\n'"$a.000000"$'\t260\t'"$zero"$'\tpast' "$list,102)"
 echo 'Chromatic profile history passed'

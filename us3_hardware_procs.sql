@@ -1266,6 +1266,31 @@ BEGIN
   END IF;
 END$$
 
+-- Read-only history for the instrument editor. Classify relative to one UTC
+-- instant, including service rows and entries that have not yet taken effect.
+DROP PROCEDURE IF EXISTS list_instrument_chromatic_profiles$$
+CREATE PROCEDURE list_instrument_chromatic_profiles (
+  p_personGUID CHAR(36), p_password VARCHAR(80), p_instrumentID INT )
+  READS SQL DATA
+BEGIN
+  CALL config();
+  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+    SELECT @OK AS status;
+    SELECT effectiveFromUTC, RadCalWvl, chromaticAB,
+           CASE WHEN effectiveFromUTC > UTC_TIMESTAMP(6) THEN 'scheduled'
+                WHEN effectiveFromUTC = (
+                  SELECT MAX(h.effectiveFromUTC) FROM instrumentChromaticProfile h
+                  WHERE h.instrumentID = p_instrumentID AND h.effectiveFromUTC <= UTC_TIMESTAMP(6)
+                ) THEN 'current'
+                ELSE 'past' END AS period
+      FROM instrumentChromaticProfile
+      WHERE instrumentID = p_instrumentID
+      ORDER BY effectiveFromUTC DESC;
+  ELSE
+    SELECT @US3_LAST_ERRNO AS status;
+  END IF;
+END$$
+
 -- Returns a more complete list of information about one instrument including connection, optimaDB name etc.
 DROP PROCEDURE IF EXISTS get_instrument_info_new$$
 CREATE PROCEDURE get_instrument_info_new ( p_personGUID    CHAR(36),

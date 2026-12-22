@@ -42,5 +42,12 @@ the start is missing or no entry covers it. On status 0 the second result set
 contains effectiveFromUTC, RadCalWvl and chromaticAB for the latest entry at or
 before the start. Two NULLs mean a service gap. An all-zero profile is data.
 
+list_instrument_chromatic_profiles takes the same credentials and an instrument
+ID. On status 0 it returns all dated entries newest first, including service
+and future entries. Columns are effectiveFromUTC, RadCalWvl, chromaticAB and
+period (scheduled, current or past at query time in UTC). An empty result
+means no dated history. A current service row means no active calibration.
+Use get_instrument_chromatic_profile for experiment-specific selection.
+
 Run bash test/chromatic_profile.sh NEW_DATABASE [mysql client options] against
 a test server. The script creates and drops its own database.
