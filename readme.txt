@@ -49,5 +49,15 @@ period (scheduled, current or past at query time in UTC). An empty result
 means no dated history. A current service row means no active calibration.
 Use get_instrument_chromatic_profile for experiment-specific selection.
 
+LIMS version and optional features
+----------------------------------
+get_lims_features takes the usual person GUID and password. On status 0 the
+second result set has the row lims with the release line, such as 4.3, then
+each optional feature with the version of its interface. Update the release
+line in us3_features.sql when the first two numbers in VERSION change.
+Clients check it before using a feature. A LIMS without this procedure offers
+none, and the call fails there with server error 1305. List a new feature in
+us3_features.sql together with its procedures and a test that they exist.
+
 Run bash test/chromatic_profile.sh NEW_DATABASE [mysql client options] against
 a test server. The script creates and drops its own database.
