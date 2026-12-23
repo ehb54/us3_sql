@@ -22,3 +22,11 @@ date it's a little more difficult, because there are some records that get
 populated in there as part of the setup process too. However, I believe I
 have scripts that can be used to refresh that too.
 
+
+UltraScan III registration
+--------------------------
+us3_register/us3_register.sql contains the schema for the separate website
+registration database. It is independent of the per-institution us3.sql.
+
+The registration script creates or upgrades only us3_register. See
+us3_register/README.md for mandatory backup, migration and rollback steps.
