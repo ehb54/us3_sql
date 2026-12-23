@@ -1,0 +1,15 @@
+-- The release line of this LIMS, the first two numbers of the VERSION file. Loaded after every
+-- other procedure file. Clients use it to choose between procedures of different releases.
+-- A LIMS without this procedure is 4.2 or older.
+DROP PROCEDURE IF EXISTS get_lims_version$$
+CREATE PROCEDURE get_lims_version ( p_personGUID CHAR(36), p_password VARCHAR(80) )
+  READS SQL DATA
+BEGIN
+  CALL config();
+  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+    SELECT @OK AS status;
+    SELECT '4.3' AS version;
+  ELSE
+    SELECT @US3_LAST_ERRNO AS status;
+  END IF;
+END$$

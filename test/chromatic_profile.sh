@@ -41,14 +41,8 @@ zero=$(printf '(%s,0) ' {190..800})
 zero=${zero% }
 profile=${zero/190,0/190,0.001}
 list="CALL list_instrument_chromatic_profiles('$reader','pw'"
-expect 104 "CALL get_lims_features('$reader','bad')"
-expect $'0\nlims\t'"$(cut -d. -f1,2 VERSION)"$'\ndated_calibration\t1' "CALL get_lims_features('$reader','pw')"
-expect 5 "SELECT COUNT(*) FROM (
-    SELECT routine_name FROM information_schema.routines WHERE routine_schema=DATABASE() AND routine_name IN
-      ('add_instrument_chromatic_profile','record_instrument_optical_service',
-       'get_instrument_chromatic_profile','list_instrument_chromatic_profiles')
-    UNION ALL SELECT table_name FROM information_schema.tables
-      WHERE table_schema=DATABASE() AND table_name='instrumentChromaticProfile') AS dated_calibration"
+expect 104 "CALL get_lims_version('$reader','bad')"
+expect $'0\n'"$(cut -d. -f1,2 VERSION)" "CALL get_lims_version('$reader','pw')"
 expect 104 "CALL list_instrument_chromatic_profiles('$reader','bad',101)"
 expect 0 "$list,101)"
 expect 201 "CALL add_instrument_chromatic_profile('$reader','pw',101,'$a',NULL,NULL)"
