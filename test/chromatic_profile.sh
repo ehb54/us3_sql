@@ -42,7 +42,7 @@ zero=${zero% }
 profile=${zero/190,0/190,0.001}
 list="CALL list_instrument_chromatic_profiles('$reader','pw'"
 expect 104 "CALL get_lims_version('$reader','bad')"
-expect $'0\n'"$(cut -d. -f1,2 VERSION)" "CALL get_lims_version('$reader','pw')"
+expect $'0\n'"$(<VERSION)" "CALL get_lims_version('$reader','pw')"
 expect 104 "CALL list_instrument_chromatic_profiles('$reader','bad',101)"
 expect 0 "$list,101)"
 expect 201 "CALL add_instrument_chromatic_profile('$reader','pw',101,'$a',NULL,NULL)"
