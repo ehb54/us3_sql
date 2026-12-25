@@ -187,6 +187,12 @@ BEGIN
   DECLARE count_session INT;
 
   CALL config();
+  -- Only a registered service may name a person it acts for; a value the
+  -- client set itself is cleared before any procedure can use it.
+  IF ( NOT caller_is_session_issuer() ) THEN
+    SET @US3_ACTING_ID = NULL;
+  END IF;
+
   SELECT COUNT(*)
   INTO   count_session
   FROM   authSession s JOIN people p ON p.personID = s.personID
@@ -199,7 +205,10 @@ BEGIN
   AND    COALESCE( p.account_enabled, 0 ) = 1;
 
   IF ( count_session = 0 ) THEN
-    RETURN( check_user_password( p_personGUID, p_password ) );
+    -- A session token that has ended is not a password guess, so it is not
+    -- counted towards the lockout.
+    RETURN( check_user_password_as( p_personGUID, p_password,
+                                    NOT ( p_password REGEXP BINARY '^[0-9a-f]{64}$' ) ) );
   END IF;
 
   SET @US3_LAST_ERRNO = @OK;
@@ -220,9 +229,24 @@ DROP FUNCTION IF EXISTS check_user_password$$
 CREATE FUNCTION check_user_password( p_personGUID CHAR(36),
                             p_password   VARCHAR(80) )
   RETURNS INT
-  READS SQL DATA
+  MODIFIES SQL DATA
 
 BEGIN
+  RETURN( check_user_password_as( p_personGUID, p_password, 1 ) );
+END$$
+
+-- check_user_password, counting a wrong password towards the person's lockout
+-- when p_count is 1. Ten wrong passwords within fifteen minutes refuse every
+-- password for fifteen minutes; a correct one clears the count.
+DROP FUNCTION IF EXISTS check_user_password_as$$
+CREATE FUNCTION check_user_password_as( p_personGUID CHAR(36),
+                            p_password   VARCHAR(80),
+                            p_count      TINYINT )
+  RETURNS INT
+  MODIFIES SQL DATA
+
+BEGIN
+  DECLARE l_now             DATETIME;
   DECLARE count_user        INT;
   DECLARE md5_pw            VARCHAR(80);
   DECLARE l_password        VARCHAR(80);
@@ -290,6 +314,42 @@ BEGIN
 
     END IF;
 
+    IF ( @authenticatePAM != 1 AND EXISTS( SELECT 1 FROM authPasswordFailure
+                                           WHERE personID = @US3_ID AND lockedUntil > claim_clock_utc() ) ) THEN
+      SET @US3_LAST_ERRNO = @BADPASS;
+      SET @US3_LAST_ERROR = 'MySQL: Too many wrong passwords. Try again in 15 minutes.';
+
+      SET @US3_ID     = NULL;
+      SET @FNAME      = NULL;
+      SET @LNAME      = NULL;
+      SET @PHONE      = NULL;
+      SET @EMAIL      = NULL;
+      SET @personGUID = NULL;
+      SET @USERLEVEL  = NULL;
+
+      RETURN( @US3_LAST_ERRNO );
+
+    END IF;
+
+    IF ( @authenticatePAM = 1
+         AND EXISTS( SELECT 1 FROM authSetting WHERE name = 'procedure_only' AND value = '1' ) ) THEN
+      -- Once the instance is procedure-only, a PAM person signs in only
+      -- through a session made by create_session_pam.
+      SET @US3_LAST_ERRNO = @BADPASS;
+      SET @US3_LAST_ERROR = 'MySQL: PAM accounts sign in with a session on this instance';
+
+      SET @US3_ID     = NULL;
+      SET @FNAME      = NULL;
+      SET @LNAME      = NULL;
+      SET @PHONE      = NULL;
+      SET @EMAIL      = NULL;
+      SET @personGUID = NULL;
+      SET @USERLEVEL  = NULL;
+
+      RETURN( @US3_LAST_ERRNO );
+
+    END IF;
+
     IF ( @authenticatePAM = 1 AND @USERNAME != @userNamePAM ) THEN
       -- for authenticatePAM users, the user name must match the userNamePAM
       SET @US3_LAST_ERRNO = @BADPASS;
@@ -311,6 +371,17 @@ BEGIN
       -- only check user email password if not authenticatePAM
       SET @US3_LAST_ERRNO = @BADPASS;
       SET @US3_LAST_ERROR = 'MySQL: Invalid password';
+
+      IF ( p_count = 1 ) THEN
+        SET l_now = claim_clock_utc();
+        -- Assignments run in order, so lockedUntil sees the new count.
+        INSERT INTO authPasswordFailure ( personID, failures, firstFailure )
+        VALUES ( @US3_ID, 1, l_now )
+        ON DUPLICATE KEY UPDATE
+          failures     = IF( firstFailure < l_now - INTERVAL 15 MINUTE, 1, failures + 1 ),
+          firstFailure = IF( firstFailure < l_now - INTERVAL 15 MINUTE, l_now, firstFailure ),
+          lockedUntil  = IF( failures >= 10, l_now + INTERVAL 15 MINUTE, lockedUntil );
+      END IF;
 
       SET @US3_ID     = NULL;
       SET @FNAME      = NULL;
@@ -366,6 +437,10 @@ BEGIN
         UPDATE people
         SET    lastLogin = NOW()
         WHERE  personID = @US3_ID;
+      END IF;
+
+      IF ( EXISTS( SELECT 1 FROM authPasswordFailure WHERE personID = @US3_ID ) ) THEN
+        DELETE FROM authPasswordFailure WHERE personID = @US3_ID;
       END IF;
 
       SET @US3_LAST_ERROR = '';

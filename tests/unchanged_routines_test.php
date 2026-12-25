@@ -21,7 +21,9 @@ function changed_routines()
     'update_autoflowAnalysisVelMwl_channel_decision',
     // Sign-in session tokens and the person edit that verifies before comparing
     'update_person', 'check_user_password', 'confirm_password', 'create_session', 'create_session_for',
-    'end_session', 'renew_session',
+    'end_session', 'renew_session', 'check_user_password_as', 'session_hard_seconds', 'caller_is_session_issuer',
+    'session_start', 'pam_login_is_proven', 'create_session_pam', 'signing_grant_record', 'confirm_pam_signature',
+    'take_signing_grant', 'server_capabilities',
     // Schema fixes
     'release_run_reservations', 'new_experiment', 'update_experiment', 'delete_experiment', 'clear_data_for_experiment',
     'new_aprofile', 'create_buffer_component', 'update_autoflow_report_at_import_for_run', 'get_report_info_by_id_for_run',

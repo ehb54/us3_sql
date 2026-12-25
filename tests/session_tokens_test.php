@@ -302,3 +302,272 @@ function test_tok_an_analyst_cannot_edit_another_person()
   assert_true( tok_edit( connect( 'app' ), 'analyst', 'analyst-pw', 3, 'x' ) !== 0, 'refused' );
   assert_eq( $before, tok_person_row( 3 ), 'nothing changed' );
 }
+
+// ---- PAM sessions, limits, lockout, the acting person, signing grants and capabilities ----
+
+// A native account with the name a PAM person signs in with, which must not count as a PAM login.
+function tok_pam_twin()
+{
+  static $done = false;
+  $name = cfg( 'db' );
+  if ( ! $done )
+  {
+    $root = connect( 'root' );
+    $root->query( "CREATE USER IF NOT EXISTS 'us3t_pamtwin'@'%' IDENTIFIED BY 'twin-pw'" );
+    foreach ( array( 'create_session_pam', 'confirm_pam_signature' ) as $r )
+      $root->query( "GRANT EXECUTE ON PROCEDURE `$name`.$r TO 'us3t_pamtwin'@'%'" );
+    $root->query( "GRANT EXECUTE ON FUNCTION `$name`.check_user TO 'us3t_pamtwin'@'%'" );
+    $root->close();
+    $done = true;
+  }
+  return new mysqli( cfg( 'host' ), 'us3t_pamtwin', 'twin-pw', $name, cfg( 'port' ) );
+}
+
+function tok_pam_person( $id, $userName )
+{
+  tok_root_exec( "UPDATE people SET authenticatePAM = 1, userNamePAM = '$userName', password = '__invalid__' WHERE personID = $id" );
+}
+
+// Back to the fixture's password account, whose PAM name is its own name.
+function tok_unpam_person( $id, $pw )
+{
+  $name = $id == 3 ? 'analyst2' : 'analyst';
+  tok_root_exec( "UPDATE people SET authenticatePAM = 0, userNamePAM = '$name', password = MD5( '$pw' ) WHERE personID = $id" );
+}
+
+function tok_root_q1( $sql )
+{
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  $v = q1( $root, $sql );
+  $root->close();
+  return $v;
+}
+
+function tok_install_pam_plugin()
+{
+  $root = connect( 'root' );
+  if ( ! q1( $root, "SELECT COUNT(*) FROM information_schema.PLUGINS WHERE PLUGIN_NAME = 'pam'" ) )
+    $root->query( "INSTALL SONAME 'auth_pam'" );
+  $root->close();
+}
+
+function test_tok_a_pam_login_is_proven_only_by_pam_accounts_and_no_anonymous_account()
+{
+  tok_install_pam_plugin();
+  tok_pam_twin();
+  $root = connect( 'root' );
+  // Hosts in TEST-NET-1 never match the test client, so these accounts change no one's login.
+  // A failure part way would leave an anonymous account that refuses every PAM test after it.
+  $drop = function () use ( $root )
+  {
+    foreach ( array( "'us3t_pamonly'@'192.0.2.1'", "'us3t_pamonly'@'192.0.2.2'", "''@'192.0.2.3'" ) as $a )
+      $root->query( "DROP USER IF EXISTS $a" );
+  };
+  $drop();
+  try
+  {
+    $root->query( "CREATE USER 'us3t_pamonly'@'192.0.2.1' IDENTIFIED VIA pam" );
+    $fn = '`' . cfg( 'db' ) . '`.pam_login_is_proven';
+    assert_eq( 1, (int) q1( $root, "SELECT $fn( 'us3t_pamonly' )" ), 'a name with only PAM accounts' );
+    assert_eq( 0, (int) q1( $root, "SELECT $fn( 'us3t_pamtwin' )" ), 'a native account' );
+    assert_eq( 0, (int) q1( $root, "SELECT $fn( 'us3t_nobody' )" ), 'no account' );
+    assert_eq( 0, (int) q1( $root, "SELECT $fn( '' )" ), 'an empty name' );
+    $root->query( "CREATE USER 'us3t_pamonly'@'192.0.2.2' IDENTIFIED BY 'x'" );
+    assert_eq( 0, (int) q1( $root, "SELECT $fn( 'us3t_pamonly' )" ), 'a native account with the same name' );
+    $root->query( "DROP USER 'us3t_pamonly'@'192.0.2.2'" );
+    $root->query( "CREATE USER ''@'192.0.2.3'" );
+    assert_eq( 0, (int) q1( $root, "SELECT $fn( 'us3t_pamonly' )" ), 'an anonymous account anywhere' );
+    $root->query( "DROP USER ''@'192.0.2.3'" );
+    assert_eq( 1, (int) q1( $root, "SELECT $fn( 'us3t_pamonly' )" ), 'proven again once it is gone' );
+  }
+  finally
+  {
+    $drop();
+    $root->close();
+  }
+}
+
+function test_tok_a_native_login_with_a_pam_persons_name_gets_no_pam_session()
+{
+  tok_pam_person( 3, 'us3t_pamtwin' );
+  $db = tok_pam_twin();
+  $t  = tok_hex();
+  $s  = multi( $db, "CALL create_session_pam( '$t', 600 )" );
+  assert_eq( 201, (int) $s[0][0]['status'], 'refused' );
+  assert_eq( null, tok_use( tok_guid( 'analyst2' ), $t ), 'no session was made' );
+  tok_unpam_person( 3, 'analyst2-pw' );
+}
+
+function test_tok_session_limits_follow_the_sign_in_method_and_come_back_from_the_server()
+{
+  $g = tok_guid( 'analyst' );
+  $t = tok_hex();
+  $s = multi( connect( 'secure' ), "CALL create_session( '$g', 'analyst-pw', '$t', 600 )" )[0][0];
+  assert_eq( 0, (int) $s['status'], 'password session' );
+  assert_eq( $g, $s['personGUID'], 'the person comes back' );
+  assert_eq( 600, (int) $s['idleSeconds'], 'idle seconds come back' );
+  assert_eq( 12 * 3600, (int) $s['hardSeconds'], 'a password session lasts 12 hours' );
+  assert_eq( 12 * 3600, (int) tok_root_q1( "SELECT TIMESTAMPDIFF( SECOND, created, hardExpires ) FROM authSession WHERE tokenHash = SHA2( '$t', 256 )" ), 'and is stored so' );
+
+  $t2 = tok_hex();
+  $db = tok_conn( 'issuer' );
+  $s2 = multi( $db, "CALL create_session_for( '$g', '$t2', 'pam', 7200 )" )[0][0];
+  assert_eq( 10 * 3600, (int) $s2['hardSeconds'], 'a PAM session lasts 10 hours' );
+  assert_eq( 3600, (int) $s2['idleSeconds'], 'idle is capped at an hour' );
+
+  $r = multi( tok_conn( 'consumer' ), "CALL renew_session( '$g', '$t' )" )[0][0];
+  assert_eq( 0, (int) $r['status'], 'renewed' );
+  assert_true( (int) $r['idleSeconds'] > 590 && (int) $r['idleSeconds'] <= 600, 'renewal returns the idle time left' );
+  assert_true( (int) $r['hardSeconds'] > 12 * 3600 - 60, 'and the hard time left' );
+}
+
+function test_tok_ten_wrong_passwords_lock_password_sign_in()
+{
+  $g  = tok_guid( 'analyst2' );
+  $db = connect( 'secure' );
+  for ( $i = 1; $i <= 10; $i++ )
+    multi( $db, "CALL create_session( '$g', 'wrong-$i', '" . tok_hex() . "', 600 )" );
+  $s = multi( $db, "CALL create_session( '$g', 'analyst2-pw', '" . tok_hex() . "', 600 )" )[0][0];
+  assert_eq( 104, (int) $s['status'], 'the right password is refused while locked' );
+  assert_true( strpos( q1( $db, 'SELECT @US3_LAST_ERROR' ), 'Too many' ) !== false, 'and says why' );
+  $s = multi( $db, "CALL get_user_info( '$g', 'analyst2-pw' )" );
+  assert_true( (int) $s[0][0]['status'] !== 0, 'every procedure refuses the password while locked' );
+
+  tok_root_exec( "UPDATE authPasswordFailure SET lockedUntil = SYSDATE() - INTERVAL 1 SECOND WHERE personID = 3" );
+  $s = multi( $db, "CALL create_session( '$g', 'analyst2-pw', '" . tok_hex() . "', 600 )" )[0][0];
+  assert_eq( 0, (int) $s['status'], 'the right password works once the lock ends' );
+  assert_eq( null, tok_root_q1( "SELECT failures FROM authPasswordFailure WHERE personID = 3" ), 'and clears the count' );
+
+  for ( $i = 1; $i <= 9; $i++ )
+    multi( $db, "CALL create_session( '$g', 'wrong-$i', '" . tok_hex() . "', 600 )" );
+  tok_root_exec( "UPDATE authPasswordFailure SET firstFailure = SYSDATE() - INTERVAL 16 MINUTE WHERE personID = 3" );
+  multi( $db, "CALL create_session( '$g', 'wrong-10', '" . tok_hex() . "', 600 )" );
+  assert_eq( 1, (int) tok_root_q1( "SELECT failures FROM authPasswordFailure WHERE personID = 3" ), 'failures older than 15 minutes start the count again' );
+  assert_eq( null, tok_root_q1( "SELECT lockedUntil FROM authPasswordFailure WHERE personID = 3" ), 'so no lock' );
+  tok_root_exec( "DELETE FROM authPasswordFailure WHERE personID = 3" );
+}
+
+function test_tok_ended_session_tokens_do_not_count_towards_the_lockout()
+{
+  $g = tok_guid( 'analyst2' );
+  for ( $i = 0; $i < 12; $i++ )
+    assert_eq( null, tok_use( $g, tok_hex() ), 'an unknown token is refused' );
+  assert_eq( null, tok_root_q1( "SELECT failures FROM authPasswordFailure WHERE personID = 3" ), 'and not counted' );
+  assert_true( tok_use( $g, 'analyst2-pw' ) !== null, 'the password still works' );
+}
+
+function test_tok_only_a_registered_issuer_keeps_the_acting_person_it_sets()
+{
+  $g = tok_guid( 'analyst' );
+  $t = tok_hex();
+  tok_issue( $g, $t );
+  $app = connect( 'app' );
+  $app->query( 'SET @US3_ACTING_ID = 4' );
+  assert_eq( 0, (int) q1( $app, "SELECT check_user( '$g', '$t' )" ), 'signed in' );
+  assert_eq( null, q1( $app, 'SELECT @US3_ACTING_ID' ), 'a client cannot name another person' );
+  $app->query( 'SET @US3_ACTING_ID = 4' );
+  q1( $app, "SELECT check_user( '$g', 'analyst-pw' )" );
+  assert_eq( null, q1( $app, 'SELECT @US3_ACTING_ID' ), 'nor with a password' );
+
+  $iss = tok_conn( 'issuer' );
+  $iss->query( 'SET @US3_ACTING_ID = 4' );
+  q1( $iss, "SELECT check_user( '$g', '$t' )" );
+  assert_eq( 4, (int) q1( $iss, 'SELECT @US3_ACTING_ID' ), 'a registered service keeps it' );
+}
+
+function test_tok_a_signing_grant_comes_from_a_confirmed_password_and_signs_once()
+{
+  $g  = tok_guid( 'analyst' );
+  $t  = tok_hex();
+  tok_issue( $g, $t );
+  $c   = tok_conn( 'consumer' );
+  $app = connect( 'app' );
+  assert_eq( null, q1( $app, "SELECT take_signing_grant( '$g', '$t' )" ), 'a token alone has no grant' );
+  assert_eq( 104, (int) multi( $c, "CALL confirm_password( '$g', '$t', 'wrong' )" )[0][0]['status'], 'a wrong password confirms nothing' );
+  assert_eq( null, q1( $app, "SELECT take_signing_grant( '$g', '$t' )" ), 'and grants nothing' );
+  assert_eq( 0, (int) multi( $c, "CALL confirm_password( '$g', '$t', 'analyst-pw' )" )[0][0]['status'], 'confirmed' );
+  assert_eq( null, q1( $app, "SELECT take_signing_grant( '$g', '" . tok_hex() . "' )" ), 'another session cannot use it' );
+  assert_eq( null, q1( $app, "SELECT take_signing_grant( '" . tok_guid( 'analyst2' ) . "', '$t' )" ), 'nor another person' );
+  assert_eq( 2, (int) q1( $app, "SELECT take_signing_grant( '$g', '$t' )" ), 'the signer is the confirmed person' );
+  assert_eq( null, q1( $app, "SELECT take_signing_grant( '$g', '$t' )" ), 'used once' );
+
+  multi( $c, "CALL confirm_password( '$g', '$t', 'analyst-pw' )" );
+  tok_root_exec( "UPDATE authSigningGrant SET expires = SYSDATE() - INTERVAL 1 SECOND WHERE tokenHash = SHA2( '$t', 256 )" );
+  assert_eq( null, q1( $app, "SELECT take_signing_grant( '$g', '$t' )" ), 'an expired grant is refused' );
+
+  $before = (int) tok_root_q1( 'SELECT COUNT(*) FROM authSigningGrant' );
+  multi( $app, "CALL confirm_password( '$g', 'analyst-pw', 'analyst-pw' )" );
+  assert_eq( $before, (int) tok_root_q1( 'SELECT COUNT(*) FROM authSigningGrant' ), 'no grant is made for a password' );
+
+  multi( $c, "CALL confirm_password( '$g', '$t', 'analyst-pw' )" );
+  multi( $c, "CALL end_session( '$g', '$t' )" );
+  assert_eq( 0, (int) tok_root_q1( "SELECT COUNT(*) FROM authSigningGrant WHERE tokenHash = SHA2( '$t', 256 )" ), 'ending the session removes its grants' );
+}
+
+function test_tok_a_pam_signature_needs_a_pam_login()
+{
+  tok_pam_person( 3, 'us3t_pamtwin' );
+  $g = tok_guid( 'analyst2' );
+  $t = tok_hex();
+  tok_issue( $g, $t, 600, 'pam' );
+  $s = multi( tok_pam_twin(), "CALL confirm_pam_signature( '$g', '$t' )" );
+  assert_eq( 201, (int) $s[0][0]['status'], 'a native login with the PAM name is refused' );
+  assert_eq( null, q1( connect( 'app' ), "SELECT take_signing_grant( '$g', '$t' )" ), 'no grant' );
+  tok_unpam_person( 3, 'analyst2-pw' );
+}
+
+function test_tok_capabilities_and_the_procedure_only_cutover()
+{
+  $caps = multi( connect( 'secure' ), 'CALL server_capabilities()' )[0][0];
+  foreach ( array( 'sessionTokens', 'pamSessions', 'signingGrants', 'passwordLockout' ) as $k )
+    assert_eq( 1, (int) $caps[ $k ], $k );
+  assert_eq( 0, (int) $caps['procedureOnly'], 'not cut over' );
+
+  // Before the cutover a PAM person's own login passes check_user by name, as 4.2 desktops need
+  tok_pam_person( 3, 'us3t_pamtwin' );
+  $twin = tok_pam_twin();
+  $g    = tok_guid( 'analyst2' );
+  assert_eq( 0, (int) q1( $twin, "SELECT check_user( '$g', 'anything' )" ), 'name match before the cutover' );
+  tok_root_exec( "INSERT INTO authSetting ( name, value ) VALUES ( 'procedure_only', '1' )" );
+  assert_eq( 104, (int) q1( $twin, "SELECT check_user( '$g', 'anything' )" ), 'refused after the cutover' );
+  assert_eq( 1, (int) multi( connect( 'secure' ), 'CALL server_capabilities()' )[0][0]['procedureOnly'], 'reported' );
+  tok_root_exec( "DELETE FROM authSetting WHERE name = 'procedure_only'" );
+  tok_unpam_person( 3, 'analyst2-pw' );
+}
+
+// A real PAM login, against a server whose "mariadb" PAM service accepts US3_TEST_PAM_USER with
+// US3_TEST_PAM_PASSWORD. PHP has no dialog client, so start the server with
+// --pam-use-cleartext-plugin=ON. Skipped when they are not set.
+function test_tok_a_real_pam_login_makes_a_ten_hour_session_and_confirms_a_signature()
+{
+  $u  = env( 'US3_TEST_PAM_USER', '' );
+  $pw = env( 'US3_TEST_PAM_PASSWORD', '' );
+  if ( $u === '' )
+    return;
+  tok_install_pam_plugin();
+  $name = cfg( 'db' );
+  $root = connect( 'root' );
+  $root->query( "CREATE USER IF NOT EXISTS '$u'@'%' IDENTIFIED VIA pam USING 'mariadb'" );
+  foreach ( array( 'create_session_pam', 'confirm_pam_signature' ) as $r )
+    $root->query( "GRANT EXECUTE ON PROCEDURE `$name`.$r TO '$u'@'%'" );
+  $root->close();
+  tok_pam_person( 3, $u );
+  $g = tok_guid( 'analyst2' );
+  $t = tok_hex();
+  $pam = new mysqli( cfg( 'host' ), $u, $pw, $name, cfg( 'port' ) );
+  $s   = multi( $pam, "CALL create_session_pam( '$t', 600 )" )[0][0];
+  assert_eq( 0, (int) $s['status'], 'PAM session made' );
+  assert_eq( $g, $s['personGUID'], 'for the PAM person' );
+  assert_eq( 10 * 3600, (int) $s['hardSeconds'], 'lasting 10 hours' );
+  assert_true( tok_use( $g, $t ) !== null, 'the token works on the shared login' );
+  $pam->close();
+
+  $pam = new mysqli( cfg( 'host' ), $u, $pw, $name, cfg( 'port' ) );
+  assert_eq( 0, (int) multi( $pam, "CALL confirm_pam_signature( '$g', '$t' )" )[0][0]['status'], 'PAM signature confirmed' );
+  assert_eq( 3, (int) q1( connect( 'app' ), "SELECT take_signing_grant( '$g', '$t' )" ), 'the signer is the PAM person' );
+  tok_unpam_person( 3, 'analyst2-pw' );
+  $root = connect( 'root' );
+  $root->query( "DROP USER '$u'@'%'" );
+  $root->close();
+}
