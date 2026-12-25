@@ -91,7 +91,7 @@ function mw_seed()
   $ids = mw_ids();
   $f->query( 'SET FOREIGN_KEY_CHECKS = 0' );
   foreach ( array( 'modelPerson', 'model', 'noise', 'operationRecord', 'rawData', 'experiment', 'experimentPerson', 'autoflowModelsLink',
-                   'mw_obs', 'mw_fail' ) as $t )
+                   'mw_obs', 'mw_fail', 'authPasswordFailure' ) as $t )
     $f->query( "TRUNCATE TABLE `$t`" );
   $f->query( 'DELETE FROM editedData WHERE editedDataID > 1' );
   $f->query( 'DELETE FROM access_run_import' );
