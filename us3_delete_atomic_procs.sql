@@ -7,6 +7,7 @@ SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 DELIMITER $$
 
+-- Verifies the caller itself and refuses any kind other than the six the entries pass.
 -- Returns outcome, target_id, revision (the revision the deleted row had).
 -- Lock order: buffer row, analyte rows by ID, solution row, link rows, in-use reference rows (a model's GMP link rows too), protocols (share), spectrum and profile rows.
 -- A model and a noise file lock the model row, then the noise rows. A noise file's revision is its model's.
@@ -103,7 +104,7 @@ main: BEGIN
 
     SET @s1_stage = 'validate';
     SET l_outcome = 'INVALID_PAYLOAD';
-    IF ( p_kind NOT IN ( 'solution', 'buffer', 'analyte', 'model', 'noise', 'project' ) ) THEN
+    IF ( p_kind IS NULL OR BINARY p_kind NOT IN ( 'solution', 'buffer', 'analyte', 'model', 'noise', 'project' ) ) THEN
       SET @US3_LAST_ERROR = 'unknown record type';
       LEAVE body;
     END IF;

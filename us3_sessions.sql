@@ -32,6 +32,37 @@ CREATE TABLE IF NOT EXISTS authSessionIssuer (
   PRIMARY KEY (dbUser)
 ) ENGINE=InnoDB;
 
+-- Failed passwords per person. Ten within fifteen minutes lock password sign-in
+-- for fifteen minutes; a correct password clears the count.
+CREATE TABLE IF NOT EXISTS authPasswordFailure (
+  personID     int(11)  NOT NULL,
+  failures     int(11)  NOT NULL,
+  firstFailure datetime NOT NULL,
+  lockedUntil  datetime NULL,
+  PRIMARY KEY (personID)
+) ENGINE=InnoDB;
+
+-- A signature the person confirmed moments ago, usable once by the session that
+-- confirmed it. A token alone never signs.
+CREATE TABLE IF NOT EXISTS authSigningGrant (
+  grantID   int(11)  NOT NULL AUTO_INCREMENT,
+  personID  int(11)  NOT NULL,
+  tokenHash CHAR(64) NOT NULL,              -- the session that confirmed it
+  expires   datetime NOT NULL,
+  used      datetime NULL,
+  PRIMARY KEY (grantID),
+  KEY authSigningGrant_person (personID, tokenHash)
+) ENGINE=InnoDB;
+
+-- Instance settings for sign-in, written by an administrator only.
+-- procedure_only = 1 once the instance's desktop accounts may only call the
+-- allowed procedures; PAM people then sign in only through a session.
+CREATE TABLE IF NOT EXISTS authSetting (
+  name  varchar(64)  NOT NULL,
+  value varchar(255) NOT NULL,
+  PRIMARY KEY (name)
+) ENGINE=InnoDB;
+
 -- A changed password or a closed account ends the person's sessions, however
 -- the change is made, except the one token account_set_password names in @US3_KEEP_SESSION.
 -- BINARY: the token match is exact whatever the database collation.

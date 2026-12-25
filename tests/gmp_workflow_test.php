@@ -503,13 +503,46 @@ function test_s4_a_recorded_desktop_payload_is_accepted_and_the_signing_service_
   $id = s4_esign( $run, '[]', json_encode( array( $label ) ), '[]', json_encode( array( 'to_sign' => array( $label ), 'signed' => array() ) ) );
   // The shape the desktop writes: Comment, Decision, timeDate under the label
   $doc = '{"to_sign": [], "signed": [{"' . $label . '": {"Comment": "Looks fine", "Decision": "Approve", "timeDate": "2026-12-01 10:11:12"}}]}';
-  // The signing service (analyst 'analyst') declares the human signer
-  $db = connect();
+  // The signing service, a registered issuer account, declares the human signer
+  $db = tok_conn( 'issuer' );
   list( $g, $p ) = person( 'analyst' );
   $db->query( 'SET @US3_ACTING_ID = 3' );
   $sets = multi( $db, "CALL update_gmp_review_record_by_esigner( '$g', '$p', $id, $run, " . sql_literal( $db, $doc ) . ", 'YES' )" );
   $db->query( 'SET @US3_ACTING_ID = NULL' );
   assert_eq( config_code( 'OK' ), (int) $sets[0][0]['status'], 'signed for the declared person' );
+  assert_eq( 'YES', s4_esign_row( $id )['eSignStatusAll'], 'complete' );
+}
+
+function test_s4_the_shared_desktop_login_cannot_declare_another_signer()
+{
+  s4_setup();
+  $run = s4_run();
+  $label = '3. Rev, Two';
+  $id = s4_esign( $run, '[]', json_encode( array( $label ) ), '[]', json_encode( array( 'to_sign' => array( $label ), 'signed' => array() ) ) );
+  $doc = '{"to_sign": [], "signed": [{"' . $label . '": {"Comment": "Looks fine", "Decision": "Approve", "timeDate": "2026-12-01 10:11:12"}}]}';
+  $db = connect();
+  list( $g, $p ) = person( 'analyst' );
+  $db->query( 'SET @US3_ACTING_ID = 3' );
+  $sets = multi( $db, "CALL update_gmp_review_record_by_esigner( '$g', '$p', $id, $run, " . sql_literal( $db, $doc ) . ", 'YES' )" );
+  assert_eq( config_code( 'NOTPERMITTED' ), (int) $sets[0][0]['status'], 'the declared signer is ignored' );
+  assert_true( s4_esign_row( $id )['eSignStatusAll'] !== 'YES', 'nothing was signed' );
+}
+
+function test_s4_the_old_signing_procedure_needs_a_confirmed_password_for_a_token()
+{
+  s4_setup();
+  $run = s4_run();
+  $label = '3. Rev, Two';
+  $id = s4_esign( $run, '[]', json_encode( array( $label ) ), '[]', json_encode( array( 'to_sign' => array( $label ), 'signed' => array() ) ) );
+  $doc = '{"to_sign": [], "signed": [{"' . $label . '": {"Comment": "Looks fine", "Decision": "Approve", "timeDate": "2026-12-01 10:11:12"}}]}';
+  $db = connect();
+  list( $g, $p ) = person( 'analyst2' );
+  $t = tok_hex();
+  assert_eq( 0, (int) multi( $db, "CALL create_session( '$g', '$p', '$t', 600 )" )[0][0]['status'], 'signed in' );
+  $sign = "CALL update_gmp_review_record_by_esigner( '$g', '$t', $id, $run, " . sql_literal( $db, $doc ) . ", 'YES' )";
+  assert_eq( config_code( 'NOTPERMITTED' ), (int) multi( $db, $sign )[0][0]['status'], 'a token alone does not sign' );
+  assert_eq( 0, (int) multi( $db, "CALL confirm_password( '$g', '$t', '$p' )" )[0][0]['status'], 'confirmed' );
+  assert_eq( config_code( 'OK' ), (int) multi( $db, $sign )[0][0]['status'], 'the confirmed signature is made' );
   assert_eq( 'YES', s4_esign_row( $id )['eSignStatusAll'], 'complete' );
 }
 
@@ -520,7 +553,7 @@ function test_s4_the_signing_service_copies_a_fully_signed_record_to_history_for
   $label = '3. Rev, Two';
   $id = s4_esign( $run, '[]', json_encode( array( $label ) ), '[]', json_encode( array( 'to_sign' => array( $label ), 'signed' => array() ) ) );
   $doc = '{"to_sign": [], "signed": [{"' . $label . '": {"Comment": "Looks fine", "Decision": "Approve", "timeDate": "2026-12-01 10:11:12"}}]}';
-  $db = connect();
+  $db = tok_conn( 'issuer' );
   list( $g, $p ) = person( 'analyst' );
   $db->query( 'SET @US3_ACTING_ID = 3' );
   $signed = multi( $db, "CALL update_gmp_review_record_by_esigner( '$g', '$p', $id, $run, " . sql_literal( $db, $doc ) . ", 'YES' )" );
