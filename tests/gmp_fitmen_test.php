@@ -20,6 +20,10 @@ function fm_people()
   $root->select_db( cfg( 'db' ) );
   make_person( $root, FM_SERVICE, 2 );
   make_person( $root, FM_STRANGER, 2 );
+  // The service's database account, registered so it may declare the person it acts for
+  $root->query( "CREATE USER IF NOT EXISTS 'us3t_fm_service'@'%' IDENTIFIED BY 'fm-pw'" );
+  $root->query( "GRANT SELECT, EXECUTE ON `" . cfg( 'db' ) . "`.* TO 'us3t_fm_service'@'%'" );
+  $root->query( "INSERT IGNORE INTO authSessionIssuer ( dbUser ) VALUES ( 'us3t_fm_service' )" );
   $done = true;
 }
 
@@ -76,10 +80,16 @@ function fm_seed( $gmp = 'YES' )
   return $ids;
 }
 
+function fm_conn()
+{
+  fm_people();
+  return new mysqli( cfg( 'host' ), 'us3t_fm_service', 'fm-pw', cfg( 'db' ), cfg( 'port' ) );
+}
+
 // A connection set up as a unit of work for the acting person, through the service person
 function fm_unit( $acting, $begin = true )
 {
-  $db = connect( 'secure' );
+  $db = fm_conn();
   $db->query( "SET @US3_ACTING_ID = $acting, @US3_COORDINATED = 1" );
   if ( $begin )
     $db->query( 'START TRANSACTION' );
@@ -155,12 +165,25 @@ function test_fm_writers_refuse_another_analyst_and_change_nothing()
   assert_eq( $before, fm_state( $ids ), 'nothing changed' );
 }
 
+function test_fm_an_unregistered_account_cannot_declare_the_owner()
+{
+  $ids = fm_seed();
+  $before = fm_state( $ids );
+  $db = connect( 'secure' );
+  $db->query( 'SET @US3_ACTING_ID = 2, @US3_COORDINATED = 1' );
+  $db->query( 'START TRANSACTION' );
+  assert_eq( config_code( 'NOTPERMITTED' ), fm_edit( $db, $ids['r260'], $ids['e260'], '<x/>' ), 'edit' );
+  assert_eq( config_code( 'NOTPERMITTED' ), fm_as( $db, 'fitmen_complete_stage', FM_SERVICE, array( $ids['r260'] ) ), 'stage' );
+  $db->query( 'COMMIT' );
+  assert_eq( $before, fm_state( $ids ), 'nothing changed' );
+}
+
 function test_fm_writers_run_only_inside_a_coordinated_transaction()
 {
   $ids = fm_seed();
   $before = fm_state( $ids );
 
-  $db = connect( 'secure' );
+  $db = fm_conn();
   $db->query( "SET @US3_ACTING_ID = 2" );
   $db->query( 'START TRANSACTION' );
   assert_eq( config_code( 'NOTPERMITTED' ), fm_edit( $db, $ids['r260'], $ids['e260'], '<x/>' ), 'not coordinated' );
