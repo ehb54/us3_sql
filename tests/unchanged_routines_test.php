@@ -70,6 +70,8 @@ function changed_routines()
     'take_signing_grant', 'server_capabilities',
     // A session token signs only with a signing grant
     'us3_signature_confirmed',
+    // A listed desktop procedure that did not check its caller
+    'set_autoflowAnalysis_auto_increment',
     // Atomic investigator save
     'investigator_save_core', 'save_investigator', 'save_investigator_in_import', 'get_investigator',
     'investigator_save_capabilities', 'verify_person_edit_permission', 'new_person',

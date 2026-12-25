@@ -4952,7 +4952,7 @@ CREATE PROCEDURE set_autoflowAnalysis_auto_increment ( p_personGUID CHAR(36),
 -- RETURNS INT
   MODIFIES SQL DATA
   
-BEGIN
+set_ai: BEGIN
   DECLARE exit handler for sqlexception
    BEGIN
       -- ERROR
@@ -4969,6 +4969,11 @@ BEGIN
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
+
+  IF ( verify_user( p_personGUID, p_password ) <> @OK ) THEN
+    SELECT @US3_LAST_ERRNO AS status;
+    LEAVE set_ai;
+  END IF;
 
   SET @db_name            = p_current_db;
 

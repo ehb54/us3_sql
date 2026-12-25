@@ -1,0 +1,4 @@
+# Procedures a person's own PAM database account may call: making a sign-in session after its
+# PAM login and confirming a signature. tools/desktop_grants.sh grants them to the us3_pam role.
+create_session_pam
+confirm_pam_signature
