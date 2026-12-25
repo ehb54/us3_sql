@@ -252,7 +252,9 @@ function test_tok_a_token_does_not_confirm_a_signature()
 function tok_edit( $conn, $as, $secret, $id, $newpw )
 {
   $g = tok_guid( $as );
-  $s = multi( $conn, "CALL update_person( '$g', '$secret', $id, 'F', 'L', 'a', 'c', 'ST', '1', '2', 'e$id@example.org', 'o', '$newpw' )" );
+  // An administrator may change another person's contact fields but not the email, so keep the stored one
+  $email = $as === 'admin' ? tok_person_row( $id )['email'] : "e$id@example.org";
+  $s = multi( $conn, "CALL update_person( '$g', '$secret', $id, 'F', 'L', 'a', 'c', 'ST', '1', '2', '$email', 'o', '$newpw' )" );
   return (int) $s[0][0]['status'];
 }
 
@@ -279,6 +281,15 @@ function test_tok_update_person_self_edit_sets_the_password_and_an_admin_edit_ke
   assert_eq( 0, tok_edit( connect( 'app' ), 'analyst', 'analyst-pw', 2, 'self-chosen' ), 'self edit' );
   assert_eq( md5( 'self-chosen' ), tok_person_row( 2 )['password'], 'self edit sets the password' );
   tok_root_exec( "UPDATE people SET password = MD5( 'analyst-pw' ) WHERE personID = 2" );
+}
+
+function test_tok_update_person_self_edit_records_the_login_and_keeps_the_password_on_an_empty_new_one()
+{
+  tok_root_exec( "UPDATE people SET authenticatePAM = 0, activated = 1, account_enabled = 1, password = MD5( 'analyst-pw' ), lastLogin = '2020-01-01 00:00:00' WHERE personID = 2" );
+  assert_eq( 0, tok_edit( connect( 'app' ), 'analyst', 'analyst-pw', 2, '' ), 'self edit with an empty new password' );
+  $r = tok_person_row( 2 );
+  assert_eq( md5( 'analyst-pw' ), $r['password'], 'an empty new password keeps the stored one' );
+  assert_true( $r['lastLogin'] > '2021-01-01 00:00:00', 'the self edit records the login time' );
 }
 
 function test_tok_update_person_keeps_a_pam_accounts_password_and_state()

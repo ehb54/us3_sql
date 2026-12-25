@@ -5,8 +5,9 @@
 function new_run( $db = null )
 {
   $db = $db ?: connect( 'app' );
-  $db->query( "INSERT INTO autoflow ( protName, runName, status, corrRadii, expAborted, gmpRun, devRecord, expType )
-               VALUES ( 'claims-test', 'claims-test', 'LIVE_UPDATE', 'YES', 'NO', 'YES', 'NO', 'VELOCITY' )" );
+  // Owned by the first analyst, operated by the second: the run writers refuse anyone else
+  $db->query( "INSERT INTO autoflow ( protName, runName, status, corrRadii, expAborted, gmpRun, devRecord, expType, invID, operatorID )
+               VALUES ( 'claims-test', 'claims-test', 'LIVE_UPDATE', 'YES', 'NO', 'YES', 'NO', 'VELOCITY', 2, 3 )" );
   $run = $db->insert_id;
   $db->query( "INSERT INTO autoflowStages ( autoflowID ) VALUES ( $run )" );
   $db->query( "INSERT INTO autoflowAnalysisABDEStages ( autoflowID ) VALUES ( $run )" );

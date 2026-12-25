@@ -76,6 +76,30 @@ BEGIN
 
 END$$
 
+-- As verify_noise_permission, and a record of an experiment bound to an accepted run is not deleted
+DROP FUNCTION IF EXISTS verify_noise_delete_permission$$
+CREATE FUNCTION verify_noise_delete_permission( p_personGUID  CHAR(36),
+                                         p_password    VARCHAR(80),
+                                         p_noiseID     INT )
+  RETURNS INT
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_status INT;
+  DECLARE l_experimentID INT DEFAULT NULL;
+
+  SET l_status = verify_noise_permission( p_personGUID, p_password, p_noiseID );
+  SET l_experimentID = us3_noise_experiment( p_noiseID );
+
+  IF ( l_status = @OK AND l_experimentID IS NOT NULL AND us3_experiment_bound( l_experimentID ) = 1 ) THEN
+    SET @US3_LAST_ERRNO = @NOTPERMITTED;
+    SET @US3_LAST_ERROR = 'MySQL: this record belongs to an experiment bound to an accepted run and cannot be deleted';
+    RETURN( @NOTPERMITTED );
+  END IF;
+
+  RETURN( l_status );
+END$$
+
 -- Returns the count of noise files associated with p_ID
 --  If p_ID = 0, retrieves count of all noise files in db
 --  Regular user can only get count of his own noise files
@@ -202,6 +226,7 @@ CREATE PROCEDURE new_noise ( p_personGUID    CHAR(36),
 
 BEGIN
   DECLARE l_editID          INT;
+  DECLARE l_refused         TINYINT DEFAULT 0;
   DECLARE l_modelID         INT;
   DECLARE l_modelID_count   INT;
   DECLARE l_modelGUID       CHAR(36);
@@ -223,8 +248,13 @@ BEGIN
  
   -- Verify that the editedDataID exists, and we have permissions
   SET l_editID = 1;         -- default to special "unassigned" record
+  SET l_refused = 0;
   IF ( verify_editData_permission( p_personGUID, p_password, p_editedDataID ) = @OK ) THEN
     SET l_editID = p_editedDataID;
+
+  ELSEIF ( @US3_LAST_ERRNO = @NOTPERMITTED ) THEN
+    -- An edit profile of someone else's experiment is refused, not replaced by the placeholder
+    SET l_refused = 1;
 
   END IF;
 
@@ -266,6 +296,16 @@ BEGIN
   END IF;
 
   IF ( verify_model_permission( p_personGUID, p_password, l_modelID ) != @OK ) THEN
+    SELECT @US3_LAST_ERRNO AS status;
+
+  ELSEIF ( l_refused = 1 ) THEN
+    SET @US3_LAST_ERRNO = @NOTPERMITTED;
+    SET @US3_LAST_ERROR = 'MySQL: you do not have permission to use that edit profile';
+
+    SELECT @US3_LAST_ERRNO AS status;
+
+  ELSEIF ( us3_bound_write_ok( p_personGUID, p_password, us3_edit_experiment( l_editID ) ) = 0 OR
+           us3_bound_write_ok( p_personGUID, p_password, us3_model_experiment( l_modelID ) ) = 0 ) THEN
     SELECT @US3_LAST_ERRNO AS status;
 
   ELSEIF ( l_modelGUID_count = 0 && l_modelID_count = 0 ) THEN
@@ -320,6 +360,7 @@ CREATE PROCEDURE update_noise ( p_personGUID    CHAR(36),
 
 BEGIN
   DECLARE l_editID          INT;
+  DECLARE l_refused         TINYINT DEFAULT 0;
   DECLARE l_modelID         INT;
   DECLARE l_modelID_count   INT;
   DECLARE l_modelGUID       CHAR(36);
@@ -341,8 +382,13 @@ BEGIN
  
   -- Verify that the editedDataID exists, and we have permissions
   SET l_editID = 1;         -- default to special "unassigned" record
+  SET l_refused = 0;
   IF ( verify_editData_permission( p_personGUID, p_password, p_editedDataID ) = @OK ) THEN
     SET l_editID = p_editedDataID;
+
+  ELSEIF ( @US3_LAST_ERRNO = @NOTPERMITTED ) THEN
+    -- An edit profile of someone else's experiment is refused, not replaced by the placeholder
+    SET l_refused = 1;
 
   END IF;
 
@@ -384,6 +430,20 @@ BEGIN
   END IF;
 
   IF ( verify_model_permission( p_personGUID, p_password, l_modelID ) != @OK ) THEN
+    SELECT @US3_LAST_ERRNO AS status;
+
+  ELSEIF ( l_refused = 1 ) THEN
+    SET @US3_LAST_ERRNO = @NOTPERMITTED;
+    SET @US3_LAST_ERROR = 'MySQL: you do not have permission to use that edit profile';
+
+    SELECT @US3_LAST_ERRNO AS status;
+
+  ELSEIF ( us3_bound_write_ok( p_personGUID, p_password, us3_edit_experiment( l_editID ) ) = 0 OR
+           us3_bound_write_ok( p_personGUID, p_password, us3_model_experiment( l_modelID ) ) = 0 ) THEN
+    SELECT @US3_LAST_ERRNO AS status;
+
+  ELSEIF ( verify_noise_permission( p_personGUID, p_password, p_noiseID ) != @OK OR
+           us3_bound_write_ok( p_personGUID, p_password, us3_noise_experiment( p_noiseID ) ) = 0 ) THEN
     SELECT @US3_LAST_ERRNO AS status;
 
   ELSEIF ( l_modelGUID_count = 0 && l_modelID_count = 0 ) THEN
@@ -727,7 +787,7 @@ BEGIN
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  IF ( verify_noise_permission( p_personGUID, p_password, p_noiseID ) = @OK ) THEN
+  IF ( verify_noise_delete_permission( p_personGUID, p_password, p_noiseID ) = @OK ) THEN
 
     DELETE FROM noise
     WHERE noiseID = p_noiseID;
