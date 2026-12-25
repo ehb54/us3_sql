@@ -68,6 +68,8 @@ function changed_routines()
     'end_session', 'renew_session', 'check_user_password_as', 'session_hard_seconds', 'caller_is_session_issuer',
     'session_start', 'pam_login_is_proven', 'create_session_pam', 'signing_grant_record', 'confirm_pam_signature',
     'take_signing_grant', 'server_capabilities',
+    // A session token signs only with a signing grant
+    'us3_signature_confirmed',
     // Atomic investigator save
     'investigator_save_core', 'save_investigator', 'save_investigator_in_import', 'get_investigator',
     'investigator_save_capabilities', 'verify_person_edit_permission', 'new_person',

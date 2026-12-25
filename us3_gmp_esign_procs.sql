@@ -7,6 +7,26 @@ SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 DELIMITER $$
 
+-- Whether a signature by this caller is confirmed. A session token alone never
+-- signs: its session must hold a signing grant from confirm_password or
+-- confirm_pam_signature, which this uses up. A password is its own
+-- confirmation, as for 4.2 desktops, and a registered signing service has
+-- confirmed the signer itself.
+DROP FUNCTION IF EXISTS us3_signature_confirmed$$
+CREATE FUNCTION us3_signature_confirmed( p_person_guid CHAR(36), p_credential VARCHAR(80) )
+  RETURNS TINYINT
+  MODIFIES SQL DATA
+BEGIN
+  IF ( caller_is_session_issuer() ) THEN
+    RETURN 1;
+  END IF;
+  IF ( EXISTS( SELECT 1 FROM authSession s JOIN people p ON p.personID = s.personID
+               WHERE p.personGUID = p_person_guid AND s.tokenHash = SHA2( p_credential, 256 ) ) ) THEN
+    RETURN take_signing_grant( p_person_guid, p_credential ) IS NOT NULL;
+  END IF;
+  RETURN 1;
+END$$
+
 -- Person ID at the head of to_sign ("12. Lname, Fname" gives 12), or NULL when there is none
 DROP FUNCTION IF EXISTS gmp_esign_head_id$$
 CREATE FUNCTION gmp_esign_head_id( p_json LONGTEXT CHARACTER SET utf8mb4 )
@@ -364,6 +384,11 @@ main: BEGIN
     IF ( l_cur_rev <> p_expected_revision ) THEN
       SET l_outcome = 'STALE_REVISION';
       SET @US3_LAST_ERROR = 'the e-signature record changed since expected_revision';
+      LEAVE body;
+    END IF;
+    IF ( us3_signature_confirmed( p_person_guid, p_credential ) = 0 ) THEN
+      SET l_outcome = 'NOT_PERMITTED';
+      SET @US3_LAST_ERROR = 'a signature needs the signer''s password confirmed just before it';
       LEAVE body;
     END IF;
 
