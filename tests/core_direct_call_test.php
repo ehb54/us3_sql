@@ -487,6 +487,10 @@ function test_cd_armed_expdel_core()
     assert_true( cd_expdel_as( $db, $c[0], $c[1], 'experiment', 10, 0, null, 'delete_experiment', 'NULL' ) !== 0, "$label is refused (armed, not coordinated)" );
     assert_eq( $before, cd_dd_state(), "$label changed nothing (armed, not coordinated)" );
   }
+  // The wrong and empty passwords above locked alice's password sign-in; this part is about the audit row
+  $f = dd_connect( 'fixture' );
+  $f->query( 'DELETE FROM authPasswordFailure' );
+  $f->close();
   // An allowed delete is audited for alice, whatever person the variables name
   $adm = (int) $pp['admin'][2];
   assert_eq( 0, cd_expdel_as( $db, $a[0], $a[1], 'experiment', 10, 0, null, 'delete_experiment', 'NULL' ), 'armed legacy experiment delete by alice' );
