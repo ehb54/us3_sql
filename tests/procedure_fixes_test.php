@@ -295,7 +295,7 @@ function test_moves_to_history_report_a_missing_row()
   $app->query( "INSERT INTO autoflowGMPReportEsign ( autoflowID, autoflowName, eSignStatusJson, eSignStatusAll )
                 VALUES ( 515151, 'pf-esign', '{\"to_sign\":[]}', 'NO' )" );
   $id = $app->insert_id;
-  assert_eq( config_code( 'OK' ), (int) call_proc( $db, 'new_gmp_review_history_record', 'analyst', array( $id ) )[0][0]['status'], 'copied' );
+  assert_eq( config_code( 'OK' ), (int) call_proc( $db, 'new_gmp_review_history_record', 'admin', array( $id ) )[0][0]['status'], 'copied' );
   $live = q( $app, "SELECT ID, autoflowID, autoflowName, eSignStatusJson, eSignStatusAll, rowVersion FROM autoflowGMPReportEsign WHERE ID = $id" )[0];
   $hist = q( $app, "SELECT ID, autoflowID, autoflowName, eSignStatusJson, eSignStatusAll, rowVersion FROM autoflowGMPReportEsignHistory WHERE ID = $id" )[0];
   assert_true( $hist['rowVersion'] > $live['rowVersion'], 'history row has its own version' );
