@@ -731,7 +731,10 @@ function test_the_runtime_account_cannot_read_or_write_the_sign_in_table()
   $rt = runtime_db();
   foreach ( array( 'SELECT * FROM authSession', "DELETE FROM authSession", 'SELECT * FROM authSessionIssuer',
                    "INSERT INTO authSession ( tokenHash, personID, method, created, expires, hardExpires, idleSeconds ) VALUES ( 'x', 101, 'web', NOW(), NOW(), NOW(), 1 )",
-                   "INSERT INTO authSessionIssuer ( dbUser ) VALUES ( 'us3t_owner_web' )" ) as $sql )
+                   "INSERT INTO authSessionIssuer ( dbUser ) VALUES ( 'us3t_owner_web' )",
+                   "INSERT INTO authSigningGrant ( personID, tokenHash, expires ) VALUES ( 101, 'x', NOW() )",
+                   'DELETE FROM authPasswordFailure',
+                   "INSERT INTO authSetting ( name, value ) VALUES ( 'procedure_only', '0' )" ) as $sql )
   {
     $err = try_sql( $rt, $sql );
     assert_true( $err !== null && preg_match( '/denied/i', $err ), "$sql: " . var_export( $err, true ) );
