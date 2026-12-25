@@ -4952,7 +4952,7 @@ CREATE PROCEDURE set_autoflowAnalysis_auto_increment ( p_personGUID CHAR(36),
 -- RETURNS INT
   MODIFIES SQL DATA
   
-BEGIN
+set_ai: BEGIN
   DECLARE exit handler for sqlexception
    BEGIN
       -- ERROR
@@ -4969,6 +4969,11 @@ BEGIN
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
+
+  IF ( verify_user( p_personGUID, p_password ) <> @OK ) THEN
+    SELECT @US3_LAST_ERRNO AS status;
+    LEAVE set_ai;
+  END IF;
 
   SET @db_name            = p_current_db;
 
@@ -6335,6 +6340,8 @@ update_gmp_review_record_by_esigner: BEGIN
         SET l_why = 'the decision is Approve or Reject';
       ELSEIF ( UPPER( COALESCE( p_eSignAll, '' ) ) <> IF( l_new_to = 0, 'YES', 'NO' ) ) THEN
         SET l_why = 'the all-signed flag does not match the queue';
+      ELSEIF ( us3_signature_confirmed( p_personGUID, p_password ) = 0 ) THEN
+        SET l_why = 'a signature needs the signer''s password confirmed just before it';
       ELSE
         -- The queue is the old queue less this person
         SET i = 0;
@@ -6675,7 +6682,9 @@ END$$
 -- Run authority: a run's owner is autoflow.invID, its operator is autoflow.operatorID, an administrator is a
 -- person whose effective level is 3 or above. A selected or delegated investigator is never the owner. The guards
 -- below take the person from @US3_ACTING_ID when a program declares one (us_gmp_sign names the signer) and from
--- the verified caller otherwise. They only refuse; nothing here changes a stored row.
+-- the verified caller otherwise. check_user clears a declared signer unless the caller is a registered issuer,
+-- and a signature made with a session token needs a signing grant (us3_signature_confirmed). They only refuse;
+-- nothing here changes a stored row.
 --
 -- Evidence triggers: the history table and the signed entries of a live e-sign row are append-only, whoever
 -- connects, and the triggers do not depend on @US3_ACTOR_ID.
@@ -7438,7 +7447,7 @@ BEGIN
   END IF;
 END$$
 
--- An operation record of a GMP signature or reassignment is never changed, except that the receipt of a
+-- An operation record of a GMP signature, reassignment or meniscus fit is never changed, except that the receipt of a
 -- record written without one is completed once.
 DROP TRIGGER IF EXISTS operationRecord_au_evidence$$
 CREATE TRIGGER operationRecord_au_evidence AFTER UPDATE ON operationRecord FOR EACH ROW

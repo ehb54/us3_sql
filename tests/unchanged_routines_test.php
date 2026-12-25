@@ -45,6 +45,9 @@ function changed_routines()
     'update_autoflowAnalysisVelMwl_channel_decision',
     // Atomic GMP run creation and failed-run reset
     'save_gmp_run', 'reset_gmp_run', 'gmp_run_capabilities',
+    // Coordinated GMP fit meniscus decision
+    'gmp_fitmen_guard', 'gmp_fitmen_edit_in_request', 'gmp_fitmen_edit_of_triple',
+    'fitmen_update_editData', 'fitmen_delete_model', 'fitmen_complete_stage', 'gmp_fitmen_capabilities',
     // Atomic solution save and the constituent deletes that share its locks
     'solution_save_core', 'save_solution', 'save_solution_in_import', 'solution_save_capabilities',
     'delete_buffer', 'delete_analyte', 'get_solution_revision',
@@ -65,7 +68,13 @@ function changed_routines()
     'delete_protocol_atomic', 'delete_aprofile_atomic', 'protocol_write_capabilities', 'get_protocol_revision', 'get_aprofile_revision',
     // Sign-in session tokens and the person edit that verifies before comparing
     'update_person', 'check_user_password', 'confirm_password', 'create_session', 'create_session_for',
-    'end_session', 'renew_session',
+    'end_session', 'renew_session', 'check_user_password_as', 'session_hard_seconds', 'caller_is_session_issuer',
+    'session_start', 'pam_login_is_proven', 'create_session_pam', 'signing_grant_record', 'confirm_pam_signature',
+    'take_signing_grant', 'server_capabilities',
+    // A session token signs only with a signing grant
+    'us3_signature_confirmed',
+    // A listed desktop procedure that did not check its caller
+    'set_autoflowAnalysis_auto_increment',
     // Atomic investigator save
     'investigator_save_core', 'save_investigator', 'save_investigator_in_import', 'get_investigator',
     'investigator_save_capabilities', 'verify_person_edit_permission', 'new_person',
