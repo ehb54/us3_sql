@@ -107,6 +107,33 @@ function test_admin_name_edits_advance_the_version_without_changing_login_fields
   }
 }
 
+// An administrator's edit of another ordinary account keeps its password and login state, whatever
+// new password the caller sends. The desktop may send an empty one, which must not be stored.
+function test_admin_edit_with_an_empty_password_keeps_the_other_persons_password()
+{
+  $db = connect();
+  $db->begin_transaction();
+  try
+  {
+    $db->query( "UPDATE people SET authenticatePAM = 0, activated = 0, lastLogin = NULL WHERE personID = 3" );
+    $login = "SELECT password, activated, lastLogin FROM people WHERE personID = 3";
+    $original = q( $db, $login );
+    foreach ( array( '', 'administrator-own-password' ) as $sent )
+    {
+      $name = $sent === '' ? 'Empty' : 'Sent';
+      $args = array( 3, $name, 'Test', '', '', '', '', '', 'analyst2@example.org', '', $sent );
+      $r = call_proc( $db, 'update_person', 'admin', $args );
+      assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'admin edit' );
+      assert_eq( $name, q1( $db, 'SELECT fname FROM people WHERE personID = 3' ), 'stored name' );
+      assert_eq( $original, q( $db, $login ), 'other person keeps login fields' );
+    }
+  }
+  finally
+  {
+    $db->rollback();
+  }
+}
+
 // MariaDB 10.5 and later check a missing value after BEFORE INSERT triggers, so in strict mode a
 // NOT NULL enum with no default no longer takes its first value. Every such enum has that default.
 function test_enums_on_versioned_tables_keep_their_first_value_default()
