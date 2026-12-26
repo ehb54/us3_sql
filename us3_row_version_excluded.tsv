@@ -43,3 +43,6 @@ authSessionIssuer	registered issuer database accounts, set when the instance is 
 authPasswordFailure	failed-password counts, written by the password check
 authSigningGrant	one-use signature confirmations, written by the confirmation procedures
 authSetting	instance sign-in settings, set when the instance is provisioned or cut over
+optimaArtifact	Desktop import published artifacts, written once with the workflow advance and never changed
+optimaArtifactFile	Desktop import published files, written once with the artifact
+optimaArtifactChunk	Desktop import published file content, written once with the artifact
