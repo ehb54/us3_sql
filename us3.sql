@@ -583,6 +583,7 @@ CREATE TABLE autoflowAnalysisVelMwlStages (
 -- -----------------------------------------------------
 -- Table instrument
 -- -----------------------------------------------------
+DROP TABLE IF EXISTS instrumentChromaticProfile;
 DROP TABLE IF EXISTS instrument ;
 
 CREATE  TABLE IF NOT EXISTS instrument (
@@ -613,6 +614,8 @@ CREATE  TABLE IF NOT EXISTS instrument (
     ON UPDATE NO ACTION)
 ENGINE = InnoDB;
 
+
+SOURCE us3_chromatic_profile.sql
 
 -- -----------------------------------------------------
 -- Table abstractRotor
