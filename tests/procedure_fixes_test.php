@@ -36,6 +36,35 @@ function test_coordinated_calls_neither_write_nor_lock_last_login()
   assert_true( last_login( $id ) > '2001-01-01 00:00:00', 'lastLogin written outside coordinated work' );
 }
 
+function test_a_read_only_report_session_writes_nothing_at_login()
+{
+  $id  = person( 'analyst2' )[2];
+  $app = connect( 'app' );
+  $app->query( "UPDATE people SET lastLogin = '2001-01-01 00:00:00' WHERE personID = $id" );
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  $root->query( "REPLACE INTO authPasswordFailure ( personID, failures, firstFailure ) VALUES ( $id, 1, UTC_TIMESTAMP() )" );
+  $failures = "SELECT COUNT(*) FROM authPasswordFailure WHERE personID = $id";
+
+  $db = connect();
+  $db->query( 'SET @US3_NO_LOGIN_UPDATE = 1' );
+  list( $guid, $pw ) = person( 'analyst2' );
+  $r = call_proc( $db, 'get_person_info', 'analyst2', array( $id ) );
+  assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'by GUID' );
+  $r = multi( $db, "CALL validate_user( '', 'analyst2@example.org', '$pw' )" );
+  assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'by email' );
+  // The report program refuses a session whose reads wrote any row.
+  $writes = $db->query( "SHOW SESSION STATUS WHERE Variable_name IN ( 'Handler_write', 'Handler_update', 'Handler_delete' )" )->fetch_all();
+  assert_eq( 0, (int) array_sum( array_column( $writes, 1 ) ), 'rows written' );
+  assert_eq( '2001-01-01 00:00:00', last_login( $id ), 'lastLogin untouched' );
+  assert_eq( 1, (int) q1( $root, $failures ), 'the failure count is kept' );
+
+  $db->query( 'SET @US3_NO_LOGIN_UPDATE = NULL' );
+  call_proc( $db, 'get_person_info', 'analyst2', array( $id ) );
+  assert_true( last_login( $id ) > '2001-01-01 00:00:00', 'lastLogin written by an ordinary session' );
+  assert_eq( 0, (int) q1( $root, $failures ), 'and the failure count cleared' );
+}
+
 function test_delete_aprofile_deletes_the_profile_and_its_reports_for_the_protocol_owner()
 {
   $db  = connect();
