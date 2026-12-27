@@ -341,6 +341,10 @@ BEGIN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
 
+    ELSEIF ( us3_gmp_dev_refused( p_ID ) = 1 ) THEN
+      SET @US3_LAST_ERRNO = @DATA_IN_USE;
+      SET @US3_LAST_ERROR = 'A development run cannot be made from a signed run';
+
     ELSE
       UPDATE   autoflowHistory
       SET      devRecord = 'Processed'
@@ -6933,6 +6937,49 @@ CREATE FUNCTION us3_gmp_completed( p_autoflowID INT )
 
 BEGIN
   RETURN EXISTS ( SELECT 1 FROM autoflowGMPReportEsignHistory WHERE autoflowID = p_autoflowID );
+END$$
+
+-- 1 when the run has a signature, or its signing is complete
+DROP FUNCTION IF EXISTS us3_gmp_run_signed$$
+CREATE FUNCTION us3_gmp_run_signed( p_autoflowID INT )
+  RETURNS TINYINT
+  NOT DETERMINISTIC
+  READS SQL DATA
+
+BEGIN
+  RETURN us3_gmp_completed( p_autoflowID ) = 1
+      OR EXISTS ( SELECT 1 FROM autoflowGMPReportEsign
+                  WHERE  autoflowID = p_autoflowID AND us3_gmp_signed_count( eSignStatusJson ) > 0 );
+END$$
+
+-- 1 when a development run may not be made from this finished run: it is signed, and making one deletes its data.
+-- A run from disk data keeps its data, so it is not refused.
+DROP FUNCTION IF EXISTS us3_gmp_dev_refused$$
+CREATE FUNCTION us3_gmp_dev_refused( p_autoflowID INT )
+  RETURNS TINYINT
+  NOT DETERMINISTIC
+  READS SQL DATA
+
+BEGIN
+  RETURN us3_gmp_run_signed( p_autoflowID ) = 1
+     AND EXISTS ( SELECT 1 FROM autoflowHistory
+                  WHERE  ID = p_autoflowID AND COALESCE( dataSource, '' ) NOT LIKE 'dataDiskAUC%' );
+END$$
+
+-- 1 when the data of a run ID belongs to a signed run. filename holds one run ID, or two separated by a comma.
+-- A finished instrument run marked Processed gave its data up to a development run and no longer counts.
+DROP FUNCTION IF EXISTS us3_gmp_data_signed$$
+CREATE FUNCTION us3_gmp_data_signed( p_runID VARCHAR(80) )
+  RETURNS TINYINT
+  NOT DETERMINISTIC
+  READS SQL DATA
+
+BEGIN
+  RETURN EXISTS ( SELECT 1 FROM autoflow
+                  WHERE  FIND_IN_SET( p_runID, filename ) > 0 AND us3_gmp_run_signed( ID ) = 1 )
+      OR EXISTS ( SELECT 1 FROM autoflowHistory
+                  WHERE  FIND_IN_SET( p_runID, filename ) > 0 AND us3_gmp_run_signed( ID ) = 1
+                    AND  NOT ( COALESCE( devRecord, '' ) = 'Processed' AND COALESCE( dataSource, '' ) NOT LIKE 'dataDiskAUC%' ) );
 END$$
 
 -- The number of entries in the signed array of an e-sign status document (0 for anything else)

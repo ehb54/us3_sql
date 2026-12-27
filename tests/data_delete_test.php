@@ -444,6 +444,41 @@ function test_dd_c1_a_run_a_gmp_run_names_is_refused_by_the_checked_entries_only
   assert_eq( 0, dd_call( $db, 'delete_experiment', 'alice', array( 30 ) ), 'legacy delete' );
 }
 
+// The clear is refused for the data of a signed run, whichever way it was signed, and only for that
+function test_dd_c4_the_data_of_a_signed_run_is_not_cleared()
+{
+  $signed = '{\"to_sign\":[],\"signed\":[{\"2. Test, alice\":{\"Comment\":\"ok\"}}]}';
+  $cases = array(
+    'assigned, not signed'      => array( 0,   'Esign',        '{\"to_sign\":[\"2. Test, alice\"],\"signed\":[]}', 'RUNH', 'NO', 'INSTRUMENT' ),
+    'no signing status yet'     => array( 0,   'Esign',        null,    'RUNH',      'NO',        'INSTRUMENT' ),
+    'one signature'             => array( 564, 'Esign',        $signed, 'RUNH',      'NO',        'INSTRUMENT' ),
+    'signing complete'          => array( 564, 'EsignHistory', $signed, 'RUNH',      'NO',        'INSTRUMENT' ),
+    'second of two run IDs'     => array( 564, 'EsignHistory', $signed, 'RUNZ,RUNH', 'NO',        'INSTRUMENT' ),
+    'another run of like name'  => array( 0,   'EsignHistory', $signed, 'RUNH2',     'NO',        'INSTRUMENT' ),
+    'data given up before'      => array( 0,   'EsignHistory', $signed, 'RUNH',      'Processed', 'INSTRUMENT' ),
+    'disk data stays its own'   => array( 564, 'EsignHistory', $signed, 'RUNH',      'Processed', 'dataDiskAUC:Absorbance' ) );
+  foreach ( $cases as $what => list( $want, $table, $status, $file, $dev, $source ) )
+  {
+    dd_seed();
+    $f = dd_connect( 'fixture' );
+    foreach ( array( 'autoflowGMPReportEsign', 'autoflowGMPReportEsignHistory' ) as $t )
+      $f->query( "TRUNCATE TABLE $t" );
+    $f->query( "UPDATE autoflowHistory SET filename = '$file', devRecord = '$dev', dataSource = '$source' WHERE ID = 1" );
+    $f->query( "INSERT INTO autoflowGMPReport$table SET ID = 1, autoflowID = 1, eSignStatusJson = " . ( $status === null ? 'NULL' : "'$status'" ) );
+    // The live run 1 shares the ID in this fixture, so it must not be the one that is found
+    $f->query( 'DELETE FROM autoflow WHERE ID = 1' );
+    $db = dd_connect();
+    $before = dd_state();
+    assert_eq( $want, dd_call( $db, 'clear_data_for_experiment', 'alice', array( 60 ) ), $what );
+    if ( $want !== 0 )
+      assert_eq( $before, dd_state(), "$what: nothing changed" );
+    else
+      assert_eq( 0, dd_count( 'SELECT COUNT(*) FROM experiment WHERE experimentID = 60' ), "$what: cleared" );
+    foreach ( array( 'autoflowGMPReportEsign', 'autoflowGMPReportEsignHistory' ) as $t )
+      $f->query( "TRUNCATE TABLE $t" );
+  }
+}
+
 function test_dd_c2_a_model_the_gmp_framework_made_is_refused()
 {
   dd_seed();

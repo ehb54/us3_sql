@@ -199,6 +199,13 @@ BEGIN
     END IF;
 
     -- What the GMP framework needs, as the Manage Data tool refuses it
+    -- The clear is how a development run replaces a finished run's data; signed data is evidence
+    IF ( l_go = 1 AND p_caller = 'clear_data_for_experiment' AND us3_gmp_data_signed( l_runID ) = 1 ) THEN
+      SET @US3_LAST_ERRNO = @DATA_IN_USE;
+      SET @US3_LAST_ERROR = CONCAT( 'The data of run ', l_runID, ' belongs to a signed GMP run and cannot be cleared' );
+      SET l_go = 0;
+    END IF;
+
     IF ( l_go = 1 AND p_enforce = 1 ) THEN
       SET l_template = CONCAT( '%', l_runID, '%' );
 

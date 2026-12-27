@@ -355,6 +355,11 @@ main: BEGIN
         SET @US3_LAST_ERROR = 'the parent run does not exist';
         LEAVE body;
       END IF;
+      IF ( us3_gmp_dev_refused( l_history_id ) = 1 ) THEN
+        SET l_outcome = 'NOT_PERMITTED';
+        SET @US3_LAST_ERROR = 'MySQL: a development run cannot be made from a signed run';
+        LEAVE body;
+      END IF;
     END IF;
 
     SET @gr_stage = 'autoflow';

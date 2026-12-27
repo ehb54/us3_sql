@@ -28,7 +28,7 @@ function changed_routines()
     'us3_gmp_signed_field', 'us3_gmp_signed_key', 'us3_gmp_signed_preserved', 'us3_gmp_stored_level',
     'us3_gmp_to_sign_count', 'us3_report_guard', 'us3_report_run_id', 'us3_request_run_id', 'us3_run_authority',
     'us3_run_exists', 'us3_run_guard', 'us3_run_id', 'us3_run_signer', 'us3_stage_guard', 'us3_stage_recover_audit',
-    'us3_stage_reset_guard',
+    'us3_stage_reset_guard', 'mark_autoflowHistoryDevRun_Processed', 'us3_gmp_run_signed', 'us3_gmp_dev_refused', 'us3_gmp_data_signed',
     // Claims and the run lock
     'claim_lifetime_seconds', 'claim_clock_utc', 'claim_stage_valid', 'claim_is_free', 'claim_is_owned', 'claim_is_expired',
     'claim_owner', 'claim_person', 'claim_read_for_update', 'claim_write', 'claim_action', 'claim_take', 'claim_takeover',

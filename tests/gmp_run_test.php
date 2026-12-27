@@ -476,6 +476,36 @@ function test_gr_protdev_needs_its_parent_and_marks_it()
   assert_eq( 'Processed', q1( gr_connect( 'reader' ), 'SELECT devRecord FROM autoflowHistory WHERE ID = 100' ), 'parent marked' );
 }
 
+function test_gr_a_signed_run_is_not_developed()
+{
+  $signed = '{"to_sign":[],"signed":[{"2. Test, alice":{"Comment":"ok"}}]}';
+  foreach ( array( 'one signature'    => array( 'autoflowGMPReportEsign',        $signed, 'INSTRUMENT',  'NOT_PERMITTED' ),
+                   'signing complete' => array( 'autoflowGMPReportEsignHistory', $signed, 'INSTRUMENT',  'NOT_PERMITTED' ),
+                   'only assigned'    => array( 'autoflowGMPReportEsign', '{"to_sign":["2. Test, alice"],"signed":[]}', 'INSTRUMENT', 'SAVED' ),
+                   'disk data'        => array( 'autoflowGMPReportEsignHistory', $signed, 'dataDiskAUC', 'SAVED' ) )
+            as $what => list( $table, $status, $source, $want ) )
+  {
+    gr_seed();
+    gr_seed_history();
+    $f = gr_connect( 'fixture' );
+    $f->query( 'TRUNCATE TABLE autoflowGMPReportEsignHistory' );
+    $f->query( "UPDATE autoflowHistory SET dataSource = '$source' WHERE ID = 100" );
+    $f->query( "INSERT INTO $table SET ID = 100, autoflowID = 100, eSignStatusJson = '$status'" );
+    $before = q1( $f, 'SELECT devRecord FROM autoflowHistory WHERE ID = 100' );
+    assert_eq( $want, gr_create( gr_connect(), 'alice', uuid(), gr_shape( 'protdev', 'VELOCITY', true ) )['outcome'], $what );
+    if ( $want !== 'SAVED' )
+    {
+      assert_eq( 0, gr_count( 'SELECT COUNT(*) FROM autoflow' ), "$what: no run" );
+      // The separate procedure an older program calls does not mark it either
+      $p = gr_people()['alice'];
+      $sets = multi( gr_connect( 'legacy' ), "CALL mark_autoflowHistoryDevRun_Processed( '{$p[0]}', '{$p[1]}', 100 )" );
+      assert_eq( 564, (int) $sets[0][0]['status'], "$what: mark refused" );
+      assert_eq( $before, q1( $f, 'SELECT devRecord FROM autoflowHistory WHERE ID = 100' ), "$what: parent not marked" );
+    }
+    $f->query( 'TRUNCATE TABLE autoflowGMPReportEsignHistory' );
+  }
+}
+
 function test_gr_the_standalone_entries_refuse_an_active_transaction()
 {
   gr_seed();
