@@ -441,13 +441,15 @@ BEGIN
     ELSE
       -- Successful login. Inside a coordinated unit of work lastLogin is not
       -- written, so the caller's people row is not locked out of order.
-      IF ( COALESCE( @US3_COORDINATED, 0 ) <> 1 ) THEN
+      -- A read-only report session sets @US3_NO_LOGIN_UPDATE and writes nothing here.
+      IF ( COALESCE( @US3_COORDINATED, 0 ) <> 1 AND @US3_NO_LOGIN_UPDATE IS NULL ) THEN
         UPDATE people
         SET    lastLogin = NOW()
         WHERE  personID = @US3_ID;
       END IF;
 
-      IF ( EXISTS( SELECT 1 FROM authPasswordFailure WHERE personID = @US3_ID ) ) THEN
+      IF ( @US3_NO_LOGIN_UPDATE IS NULL
+           AND EXISTS( SELECT 1 FROM authPasswordFailure WHERE personID = @US3_ID ) ) THEN
         DELETE FROM authPasswordFailure WHERE personID = @US3_ID;
       END IF;
 
@@ -619,7 +621,8 @@ BEGIN
     ELSE
       -- Successful login. Inside a coordinated unit of work lastLogin is not
       -- written, so the caller's people row is not locked out of order.
-      IF ( COALESCE( @US3_COORDINATED, 0 ) <> 1 ) THEN
+      -- A read-only report session sets @US3_NO_LOGIN_UPDATE and writes nothing here.
+      IF ( COALESCE( @US3_COORDINATED, 0 ) <> 1 AND @US3_NO_LOGIN_UPDATE IS NULL ) THEN
         UPDATE people
         SET    lastLogin = NOW()
         WHERE  personID  = @US3_ID;
