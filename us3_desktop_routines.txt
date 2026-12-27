@@ -37,6 +37,7 @@ autoflow_stages_revert
 autoflow_velmwl_analysis_status
 autoflow_velmwl_analysis_status_revert
 buffer_save_capabilities
+check_run_data_clear
 clear_autoflowGMPReportRecord
 clear_data_for_experiment
 clear_referenceScanRecord
