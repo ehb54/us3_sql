@@ -232,3 +232,91 @@ function test_another_user_cannot_use_a_claim_owner_id()
   assert_eq( $a, json_decode( stage_value( 'esigning', $run ), true )['owner'], 'still held' );
   assert_eq( config_code( 'OK' ), claim( $db, 'claim_release', 'analyst', 'esigning', $run, $a )['status'], 'the holder releases' );
 }
+
+// Session settings a caller can change, each with the zone they leave in place.
+function clock_sessions()
+{
+  return array( "SET time_zone = 'SYSTEM'", "SET time_zone = '+00:00'", "SET time_zone = '+13:00'",
+                "SET time_zone = '-12:00'", "SET time_zone = 'America/New_York'",
+                "SET time_zone = 'Europe/London'", "SET time_zone = 'Australia/Lord_Howe'",
+                "SET time_zone = 'Asia/Kolkata'" );
+}
+
+function test_claim_clock_ignores_session_time_zone_and_timestamp()
+{
+  $db = connect();
+  foreach ( clock_sessions() as $set )
+  {
+    $db->query( $set );
+    $zone = q1( $db, 'SELECT @@session.time_zone' );
+    foreach ( array( 'DEFAULT', 'UNIX_TIMESTAMP( \'2000-01-01 00:00:00\' )', 'UNIX_TIMESTAMP( \'2100-01-01 00:00:00\' )' ) as $ts )
+    {
+      $db->query( 'SET timestamp = DEFAULT' );
+      $db->query( "SET time_zone = '+00:00'" );
+      $real = q1( $db, 'SELECT SYSDATE()' );
+      $db->query( $set );
+      $db->query( "SET timestamp = $ts" );
+      $clock = q1( $db, 'SELECT claim_clock_utc()' );
+      assert_true( abs( strtotime( $clock . ' UTC' ) - strtotime( $real . ' UTC' ) ) <= 2, "$set / $ts: $clock is not the real UTC time $real" );
+      assert_eq( $zone, q1( $db, 'SELECT @@session.time_zone' ), "$set / $ts: the caller's zone is put back" );
+    }
+    $db->query( 'SET timestamp = DEFAULT' );
+  }
+}
+
+function test_claims_are_issued_and_expire_on_the_real_clock_whatever_the_session_says()
+{
+  foreach ( clock_sessions() as $n => $set )
+  {
+    $db = connect();
+    list( $run ) = new_run();
+    $owner = uuid();
+    $db->query( $set );
+    // A clock set far into the past or future must not change the issued times.
+    $db->query( 'SET timestamp = UNIX_TIMESTAMP( ' . ( $n % 2 ? "'2000-01-01 00:00:00'" : "'2100-01-01 00:00:00'" ) . ' )' );
+    assert_eq( config_code( 'OK' ), claim( $db, 'claim_take', 'analyst', 'import', $run, $owner )['status'], "$set take" );
+    $v    = json_decode( stage_value( 'import', $run ), true );
+    $real = strtotime( q1( connect(), 'SELECT claim_clock_utc()' ) . ' UTC' );
+    assert_true( abs( strtotime( $v['since'] . ' UTC' ) - $real ) <= 2, "$set: issued time is the real UTC time" );
+    assert_true( abs( strtotime( $v['expires'] . ' UTC' ) - $real - 300 ) <= 2, "$set: expiry is the lifetime after the real time" );
+
+    // Renewal moves expiry from the real clock too.
+    assert_eq( config_code( 'OK' ), claim( $db, 'claim_renew', 'analyst', 'import', $run, $owner )['status'], "$set renew" );
+    $v = json_decode( stage_value( 'import', $run ), true );
+    assert_true( abs( strtotime( $v['expires'] . ' UTC' ) - $real - 300 ) <= 3, "$set: renewed expiry" );
+
+    // Moving the caller's clock a day ahead does not expire it for another caller.
+    $db->query( 'SET timestamp = UNIX_TIMESTAMP() + 86400' );
+    assert_eq( config_code( 'CLAIM_BUSY' ), claim( $db, 'claim_takeover', 'analyst2', 'import', $run, uuid() )['status'], "$set: a clock moved ahead does not expire a live claim" );
+
+    // Moving it a day back does not revive an expired one.
+    expire_claim( 'import', $run );
+    $db->query( 'SET timestamp = UNIX_TIMESTAMP() - 86400' );
+    assert_eq( config_code( 'CLAIM_EXPIRED' ), claim( $db, 'claim_take', 'analyst2', 'import', $run, uuid() )['status'], "$set: a clock moved back does not revive an expired claim" );
+    $db->close();
+  }
+}
+
+function test_claim_expiry_boundary_is_exact()
+{
+  $db = connect();
+  list( $run ) = new_run();
+  $a = uuid();
+  claim( $db, 'claim_take', 'analyst', 'import', $run, $a );
+  $set = function ( $offset ) use ( $run )
+  {
+    $app = connect( 'app' );
+    $v   = json_decode( stage_value( 'import', $run ), true );
+    $v['expires'] = q1( $app, "SELECT DATE_FORMAT( claim_clock_utc() + INTERVAL $offset SECOND, '%Y-%m-%d %H:%i:%s' )" );
+    $val = $app->real_escape_string( json_encode( $v ) );
+    $app->query( "UPDATE autoflowStages SET `import` = '$val' WHERE autoflowID = $run" );
+  };
+  // One second after the clock: live.  The clock itself, or earlier: expired.
+  $set( 2 );
+  assert_eq( 1, (int) q1( $db, "SELECT NOT claim_is_expired( ( SELECT `import` FROM autoflowStages WHERE autoflowID = $run ) )" ), 'two seconds ahead is live' );
+  $set( 0 );
+  usleep( 1100000 );
+  assert_eq( 1, (int) q1( $db, "SELECT claim_is_expired( ( SELECT `import` FROM autoflowStages WHERE autoflowID = $run ) )" ), 'the clock reading at or past expires is expired' );
+  $set( -1 );
+  assert_eq( 1, (int) q1( $db, "SELECT claim_is_expired( ( SELECT `import` FROM autoflowStages WHERE autoflowID = $run ) )" ), 'one second behind is expired' );
+}
