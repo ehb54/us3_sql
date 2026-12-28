@@ -277,6 +277,13 @@ BEGIN
       SET @US3_LAST_ERRNO = @NOROWS;
       SET @US3_LAST_ERROR = 'MySQL: the specified analysis profile does not exist';
 
+    ELSEIF EXISTS ( SELECT 1 FROM autoflowReport r
+                    JOIN autoflowReportRunState s ON s.reportID = r.reportID
+                    WHERE r.aprofileID = p_aprofileID ) THEN
+      -- Refuse before removing any report items from the profile.
+      SET @US3_LAST_ERRNO = @PROTOCOL_IN_USE;
+      SET @US3_LAST_ERROR = 'The analysis profile has reports in use by a run';
+
     ELSE
       -- The profile's reports go with it
       DELETE i

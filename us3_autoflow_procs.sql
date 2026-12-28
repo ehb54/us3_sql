@@ -549,7 +549,7 @@ CREATE PROCEDURE delete_autoflow_record_by_id ( p_personGUID    CHAR(36),
                 			      p_ID            INT )
   MODIFIES SQL DATA
 
-BEGIN
+delete_run: BEGIN
   DECLARE count_records INT;	
   DECLARE count_records_stages INT;	
 
@@ -574,6 +574,14 @@ BEGIN
     IF ( count_records = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'Record cannot be deleted as it does not exist for current experiment run';   
+
+    ELSEIF NOT EXISTS ( SELECT 1 FROM autoflowHistory WHERE ID = p_ID )
+           AND EXISTS ( SELECT 1 FROM autoflowReportRunState WHERE autoflowID = p_ID ) THEN
+      -- The stage lock cannot be removed while report state depends on it.
+      SET @US3_LAST_ERRNO = @ERROR;
+      SET @US3_LAST_ERROR = 'The run still has report state';
+      SELECT @US3_LAST_ERRNO AS status;
+      LEAVE delete_run;
 
     ELSE
       DELETE FROM autoflow
