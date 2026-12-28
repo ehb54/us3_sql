@@ -24,6 +24,7 @@ function changed_routines()
     'gmp_evidence_verify', 'gmp_signing_summary', 'us3_delete_guard', 'us3_esign_run_id', 'us3_gmp_actor',
     'us3_gmp_assignee_ok', 'us3_gmp_completed', 'us3_gmp_complete_role_changed', 'us3_gmp_entry_id',
     'us3_gmp_label_signed', 'us3_gmp_lists_equal', 'us3_gmp_lists_problem', 'us3_gmp_list_has', 'us3_gmp_refuse',
+    'us3_gmp_reassigned_lists_problem',
     'us3_gmp_report_reader', 'us3_gmp_roles_kept', 'us3_gmp_run_protected', 'us3_gmp_signed_count',
     'us3_gmp_signed_field', 'us3_gmp_signed_key', 'us3_gmp_signed_preserved', 'us3_gmp_stored_level',
     'us3_gmp_to_sign_count', 'us3_report_guard', 'us3_report_run_id', 'us3_request_run_id', 'us3_run_authority',

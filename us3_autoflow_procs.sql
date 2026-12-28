@@ -6111,8 +6111,8 @@ update_gmp_review_record_by_admin: BEGIN
       SET l_why = 'the signing of this run is complete';
 
     ELSE
-      -- The new parties can hold their roles, once each
-      SET l_why = us3_gmp_lists_problem( p_operListJson, p_revListJson, p_apprListJson );
+      -- The new parties can hold their roles, once each. Who signed stays, also after losing the role.
+      SET l_why = us3_gmp_reassigned_lists_problem( l_status, l_ops, l_revs, l_apps, p_operListJson, p_revListJson, p_apprListJson );
 
       -- Everyone who signed stays in their role, and a role that has fully signed is left as it is
       IF ( l_why = '' AND us3_gmp_roles_kept( l_status, l_ops, l_revs, l_apps, p_operListJson, p_revListJson, p_apprListJson ) = 0 ) THEN
@@ -7070,10 +7070,14 @@ BEGIN
 END$$
 
 -- Why a set of three role lists cannot be assigned, or '' when it can: each entry names a person who
--- may hold the role, and nobody is named twice. A list that is not valid JSON is left to the column's own check.
-DROP FUNCTION IF EXISTS us3_gmp_lists_problem$$
-CREATE FUNCTION us3_gmp_lists_problem( p_ops LONGTEXT CHARACTER SET utf8mb4, p_revs LONGTEXT CHARACTER SET utf8mb4,
-                                       p_apps LONGTEXT CHARACTER SET utf8mb4 )
+-- may hold the role or signed in it already (p_doc and the p_old lists are what is stored), and nobody
+-- is named twice. A list that is not valid JSON is left to the column's own check.
+DROP FUNCTION IF EXISTS us3_gmp_reassigned_lists_problem$$
+CREATE FUNCTION us3_gmp_reassigned_lists_problem( p_doc LONGTEXT CHARACTER SET utf8mb4,
+                                                  p_old_ops LONGTEXT CHARACTER SET utf8mb4, p_old_revs LONGTEXT CHARACTER SET utf8mb4,
+                                                  p_old_apps LONGTEXT CHARACTER SET utf8mb4,
+                                                  p_ops LONGTEXT CHARACTER SET utf8mb4, p_revs LONGTEXT CHARACTER SET utf8mb4,
+                                                  p_apps LONGTEXT CHARACTER SET utf8mb4 )
   RETURNS VARCHAR(120)
   NOT DETERMINISTIC
   READS SQL DATA
@@ -7084,12 +7088,15 @@ BEGIN
   DECLARE n INT DEFAULT 0;
   DECLARE l_role VARCHAR(12);
   DECLARE l_list LONGTEXT CHARACTER SET utf8mb4;
+  DECLARE l_old LONGTEXT CHARACTER SET utf8mb4;
+  DECLARE l_label TEXT CHARACTER SET utf8mb4;
   DECLARE l_id INT;
   DECLARE l_seen VARCHAR(4000) DEFAULT ',';
 
   WHILE ( r < 3 ) DO
     SET l_role = ELT( r + 1, 'operators', 'reviewers', 'approvers' );
     SET l_list = ELT( r + 1, p_ops, p_revs, p_apps );
+    SET l_old  = ELT( r + 1, p_old_ops, p_old_revs, p_old_apps );
     IF ( l_list IS NOT NULL AND JSON_VALID( l_list ) ) THEN
       IF ( JSON_TYPE( l_list ) <> 'ARRAY' ) THEN
         RETURN CONCAT( l_role, ' is not a list' );
@@ -7097,10 +7104,13 @@ BEGIN
       SET i = 0;
       SET n = JSON_LENGTH( l_list );
       WHILE ( i < n ) DO
-        SET l_id = us3_gmp_entry_id( JSON_UNQUOTE( JSON_EXTRACT( l_list, CONCAT( '$[', i, ']' ) ) ) );
+        SET l_label = JSON_UNQUOTE( JSON_EXTRACT( l_list, CONCAT( '$[', i, ']' ) ) );
+        SET l_id    = us3_gmp_entry_id( l_label );
         IF ( l_id IS NULL ) THEN
           RETURN CONCAT( l_role, ' has an entry without a person ID' );
-        ELSEIF ( us3_gmp_assignee_ok( l_id, l_role ) = 0 ) THEN
+        ELSEIF ( us3_gmp_assignee_ok( l_id, l_role ) = 0
+                 AND NOT ( COALESCE( us3_gmp_label_signed( p_doc, l_label ), 0 ) = 1 AND COALESCE( JSON_VALID( l_old ), 0 ) = 1
+                           AND COALESCE( JSON_CONTAINS( l_old, JSON_QUOTE( l_label ) ), 0 ) = 1 ) ) THEN
           RETURN CONCAT( 'person ', l_id, ' cannot be assigned as ', l_role );
         ELSEIF ( LOCATE( CONCAT( ',', l_id, ',' ), l_seen ) > 0 ) THEN
           RETURN CONCAT( 'person ', l_id, ' is named twice' );
@@ -7112,6 +7122,18 @@ BEGIN
     SET r = r + 1;
   END WHILE;
   RETURN '';
+END$$
+
+-- The same for a run nobody has signed yet
+DROP FUNCTION IF EXISTS us3_gmp_lists_problem$$
+CREATE FUNCTION us3_gmp_lists_problem( p_ops LONGTEXT CHARACTER SET utf8mb4, p_revs LONGTEXT CHARACTER SET utf8mb4,
+                                       p_apps LONGTEXT CHARACTER SET utf8mb4 )
+  RETURNS VARCHAR(120)
+  NOT DETERMINISTIC
+  READS SQL DATA
+
+BEGIN
+  RETURN us3_gmp_reassigned_lists_problem( NULL, NULL, NULL, NULL, p_ops, p_revs, p_apps );
 END$$
 
 -- 1 when two JSON arrays hold the same strings in the same order (decoded), 0 otherwise; two missing lists are equal

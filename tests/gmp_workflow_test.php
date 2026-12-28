@@ -386,6 +386,34 @@ function test_s4_a_reassignment_that_carries_the_stored_signatures_is_stored_as_
   assert_eq( $payload, s4_esign_row( $id )['eSignStatusJson'], 'the stored text is the text sent, so a reader can read it back as written' );
 }
 
+function test_s4_a_signer_who_lost_the_role_stays_when_others_are_reassigned()
+{
+  s4_setup();
+  $np  = config_code( 'NOTPERMITTED' );
+  $run = s4_run();
+  $op  = '2. Last, First';
+  $rev = '3. Rev, Two';
+  $new = '103. Own, Er';
+  $signed = s4_doc( array( $new ), array( $op => array( 'Decision' => 'Approve' ), $rev => array( 'Decision' => 'Approve' ) ) );
+  $id   = s4_esign( $run, json_encode( array( $op ) ), json_encode( array( $rev ) ), json_encode( array( $new ) ), $signed );
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  $root->query( "UPDATE people SET gmpReviewerRole = 'APPROVER' WHERE personID = 103" );
+  $root->query( "UPDATE people SET gmpReviewerRole = 'NONE' WHERE personID = 3" );
+  $empty = s4_doc( array() );
+
+  // The signature gives no other role, and does not help someone who has not signed
+  assert_eq( $np, s4_reassign( 104, $id, $run, array( $op ), array(), array( $rev ), $empty ), 'the signer in another role' );
+  $root->query( "UPDATE people SET gmpReviewerRole = 'NONE' WHERE personID = 103" );
+  assert_eq( $np, s4_reassign( 104, $id, $run, array( $op, '104. Ad, Min' ), array( $rev ), array( $new ), s4_doc( array( '104. Ad, Min', $new ) ) ), 'an approver who has not signed' );
+  assert_eq( $signed, json_encode( json_decode( s4_esign_row( $id )['eSignStatusJson'], true ) ), 'status as stored' );
+
+  assert_eq( config_code( 'OK' ), s4_reassign( 104, $id, $run, array( $op ), array( $rev ), array(), $empty ), 'the approver is removed' );
+  $row = s4_esign_row( $id );
+  assert_eq( array( $rev ), json_decode( $row['reviewersListJson'], true ), 'the signer stays' );
+  assert_eq( 2, count( json_decode( $row['eSignStatusJson'], true )['signed'] ), 'both signatures stay' );
+}
+
 function test_s4_a_complete_signing_cannot_be_reassigned()
 {
   s4_setup();
