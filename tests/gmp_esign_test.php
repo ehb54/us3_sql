@@ -334,6 +334,28 @@ function test_ge_sign_moves_the_callers_entry_and_returns_the_revision()
   assert_eq( 'Reject', $j['signed'][1][ ge_names()[5] ]['Decision'] );
 }
 
+function test_ge_a_session_token_signs_only_after_the_password_is_confirmed()
+{
+  ge_seed();
+  $f = ge_connect( 'fixture' );
+  $p = ge_people()['first'];
+  $t = bin2hex( random_bytes( 32 ) );
+  assert_eq( 0, (int) multi( $f, "CALL create_session( '{$p[0]}', '{$p[1]}', '$t', 600 )" )[0][0]['status'], 'signed in' );
+  $db   = ge_connect( 'app' );
+  $sign = function () use ( $db, $p, $t ) {
+    $payload = ge_json( array( 'esign_id' => 11, 'autoflow_id' => 100, 'comment' => 'looks right',
+                               'decision' => 'Approve', 'time_date' => '12-11-2026 10:00:00 (UTC)' ) );
+    return multi( $db, "CALL sign_gmp_review_record( '{$p[0]}', '$t', 1, '" . uuid() . "', " . ge_rev() . ', '
+                       . sql_literal( $db, $payload ) . ' )' )[0][0];
+  };
+  $rev = ge_rev();
+  assert_eq( 'NOT_PERMITTED', $sign()['outcome'], 'a token alone does not sign' );
+  assert_eq( $rev, ge_rev(), 'nothing changed' );
+  assert_eq( 0, (int) multi( $f, "CALL confirm_password( '{$p[0]}', '$t', '{$p[1]}' )" )[0][0]['status'], 'password confirmed' );
+  assert_eq( 'SAVED', $sign()['outcome'], 'the confirmed signature is made' );
+  assert_eq( 0, (int) ge_one( 'SELECT COUNT(*) FROM authSigningGrant WHERE used IS NULL' ), 'and used its grant' );
+}
+
 function test_ge_sign_refusals()
 {
   ge_seed();

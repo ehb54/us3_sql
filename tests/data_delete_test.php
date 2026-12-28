@@ -89,7 +89,8 @@ function dd_seed( $base = false )
   $f->query( 'SET FOREIGN_KEY_CHECKS = 0' );
   foreach ( array( 'documentLink', 'reportDocument', 'reportTriple', 'reportPerson', 'report', 'pcsa_modelrecs', 'noise', 'modelPerson',
                    'model', 'editedData', 'rawData', 'speedstep', 'timestate', 'experimentPerson', 'experimentRunReservation',
-                   'experiment', 'autoflow', 'autoflowHistory', 'autoflowModelsLink', 'rotorCalibration', 'dd_obs', 'dd_fail' ) as $t )
+                   'experiment', 'autoflow', 'autoflowHistory', 'autoflowModelsLink', 'rotorCalibration', 'dd_obs', 'dd_fail',
+                   'authPasswordFailure' ) as $t )
     $f->query( "TRUNCATE TABLE `$t`" );
   $f->query( 'DELETE FROM editedData WHERE editedDataID <> 1' );
   $f->query( "INSERT IGNORE INTO editedData SET editedDataID = 1, rawDataID = NULL, editGUID = '00000000-0000-0000-0000-000000000000',

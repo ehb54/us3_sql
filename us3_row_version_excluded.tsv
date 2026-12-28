@@ -40,3 +40,6 @@ access_accepted_run	access administration state, written only by the access proc
 access_run_import	access administration state, written only by the access procedures and audited in access_audit
 authSession	sign-in sessions, made and ended by the session procedures and deleted when they expire
 authSessionIssuer	registered issuer database accounts, set when the instance is provisioned
+authPasswordFailure	failed-password counts, written by the password check
+authSigningGrant	one-use signature confirmations, written by the confirmation procedures
+authSetting	instance sign-in settings, set when the instance is provisioned or cut over
