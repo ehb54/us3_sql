@@ -2053,6 +2053,64 @@ BEGIN
 
 END$$
 
+-- Let a run's report be saved again after a save that stored nothing.
+-- Refused when the run has a report or is no longer live.
+DROP PROCEDURE IF EXISTS autoflow_report_status_revert$$
+CREATE PROCEDURE autoflow_report_status_revert ( p_personGUID CHAR(36),
+                                                 p_password   VARCHAR(80),
+                                                 p_id         INT )
+  MODIFIES SQL DATA
+
+BEGIN
+  DECLARE l_reports INT DEFAULT 0;
+  DECLARE l_live    INT DEFAULT 0;
+
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    ROLLBACK;
+    RESIGNAL;
+  END;
+
+  CALL config();
+  SET @US3_LAST_ERRNO = @OK;
+  SET @US3_LAST_ERROR = '';
+
+  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+    START TRANSACTION;
+
+    -- Waits for a save that is still being committed
+    SELECT COUNT(*) INTO l_reports
+    FROM   autoflowGMPReport
+    WHERE  autoflowHistoryID = p_id
+    FOR UPDATE;
+
+    SELECT COUNT(*) INTO l_live
+    FROM   autoflow
+    WHERE  ID = p_id;
+
+    IF ( l_reports > 0 ) THEN
+      SET @US3_LAST_ERRNO = @NOTPERMITTED;
+      SET @US3_LAST_ERROR = 'MySQL: the run already has a GMP report';
+
+    ELSEIF ( l_live = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
+      SET @US3_LAST_ERROR = 'MySQL: the run is not a live run';
+
+    ELSE
+      UPDATE autoflowStages
+      SET    reporting = DEFAULT
+      WHERE  autoflowID = p_id;
+
+    END IF;
+
+    COMMIT;
+
+  END IF;
+
+  SELECT @US3_LAST_ERRNO AS status;
+
+END$$
+
 
 
 
@@ -4719,7 +4777,8 @@ BEGIN
 	       stopOptima, timestamp2UTC( stopOptimats ), skipOptima, timestamp2UTC( skipOptimats ),
 	       analysisCancel, createdGMPrun, timestamp2UTC( createdGMPrunts ),
 	       analysisABDE, timestamp2UTC( analysisABDEts ),
-	       analysisVelMwl, timestamp2UTC( analysisVelMwlts )
+	       analysisVelMwl, timestamp2UTC( analysisVelMwlts ),
+	       GMPreport, timestamp2UTC( GMPreportts )
       FROM     autoflowStatus 
       WHERE    ID = p_ID;
 
@@ -5693,9 +5752,10 @@ BEGIN
     ELSE
       SELECT @OK AS status;
 
-      SELECT   ID, autoflowHistoryID, autoflowHistoryName, protocolName,
-      	       timeCreated, fileNamePdf
-      FROM     autoflowGMPReport;
+      SELECT   r.ID, r.autoflowHistoryID, r.autoflowHistoryName, r.protocolName,
+      	       r.timeCreated, r.fileNamePdf, h.label
+      FROM     autoflowGMPReport r
+      LEFT JOIN autoflowHistory h ON h.ID = r.autoflowHistoryID;
      
     END IF;
 
