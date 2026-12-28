@@ -227,6 +227,87 @@ function test_analysis_events_are_added_after_the_earlier_ones()
   }
 }
 
+// The second writer starts before the first event is committed. Its snapshot
+// still sees NULL, but appending must preserve the event already on disk.
+function check_concurrent_analysis( $name, $column, $legacy = false )
+{
+  $app = connect( 'app' );
+  list( list( $id, $run ) ) = status_rows( $app );
+  $first = audit_connect();
+  $second = audit_connect();
+  $second->query( 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ' );
+  $second->query( 'START TRANSACTION WITH CONSISTENT SNAPSHOT' );
+  try
+  {
+    foreach ( array( 'A' => $first, 'B' => $second ) as $cell => $writer )
+    {
+      $args = array( $id, $run );
+      if ( $legacy )
+        $args[] = json_encode( array( $cell => "action $cell" ) );
+      $args[] = $cell;
+      $args[] = "action $cell";
+      same( config_code( 'OK' ), call_status( $writer, $name, $args ), "$name writes $cell" );
+    }
+    $second->commit();
+  }
+  finally
+  {
+    $second->rollback();
+  }
+  $events = json_decode( q1( $app, "SELECT $column FROM autoflowStatus WHERE ID = $id" ), true );
+  same( 2, count( $events ), "$name preserves both committed events" );
+  foreach ( array( 'A', 'B' ) as $i => $cell )
+  {
+    same( array( $cell ), array_keys( $events[$i] ), "$name entry $i" );
+    same( "action $cell", explode( '; ', $events[$i][$cell] )[0], "$name action $i" );
+  }
+}
+
+function test_concurrent_meniscus_events()
+{
+  check_concurrent_analysis( 'update_autoflowStatusAnalysisFitmen_record', 'analysis' );
+}
+
+function test_concurrent_cancellation_events()
+{
+  check_concurrent_analysis( 'update_autoflowStatusAnalysisCancel_record', 'analysisCancel' );
+}
+
+function test_concurrent_legacy_meniscus_events()
+{
+  check_concurrent_analysis( 'update_autoflowStatusAnalysisFitmen_record_old', 'analysis', true );
+}
+
+// The run has a replacement status record by the time this client writes.
+// It must not report success or attach the event to the new record.
+function test_concurrent_replacement_rejects_the_old_status_id()
+{
+  $app = connect( 'app' );
+  $db = audit_connect();
+  foreach ( array( 'update_autoflowStatusAnalysisFitmen_record' => array( 'A', 'fit' ),
+                   'update_autoflowStatusAnalysisCancel_record' => array( 'A', 'cancel' ),
+                   'update_autoflowStatusAnalysisFitmen_record_old' => array( '{"A":"fit"}', 'A', 'fit' ) ) as $name => $event )
+  {
+    list( list( $id, $run ) ) = status_rows( $app );
+    $db->query( 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ' );
+    $db->query( 'START TRANSACTION WITH CONSISTENT SNAPSHOT' );
+    try
+    {
+      $app->query( "DELETE FROM autoflowStatus WHERE ID = $id" );
+      $app->query( "INSERT INTO autoflowStatus SET autoflowID = $run" );
+      $before = audit_snapshot();
+      $code = call_status( $db, $name, array_merge( array( $id, $run ), $event ) );
+      $db->commit();
+      same( array(), audit_changes( $before, audit_snapshot() ), "$name leaves replacement untouched" );
+      same( config_code( 'NO_AUTOFLOW_RECORD' ), $code, "$name refuses a stale ID" );
+    }
+    finally
+    {
+      $db->rollback();
+    }
+  }
+}
+
 function test_the_earlier_meniscus_procedure_adds_entries_too()
 {
   $db   = audit_connect();
