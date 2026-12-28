@@ -535,3 +535,27 @@ function test_the_credential_column_is_still_returned_to_an_analyst()
   assert_eq( 's3cret', array_values( array_filter( $row, function ( $k ) { return strpos( $k, 'DECODE' ) === 0; }, ARRAY_FILTER_USE_KEY ) )[0], 'the credential is returned' );
   assert_eq( array(), hw_audit(), 'and no audit row is written for it' );
 }
+
+function test_a_null_password_keeps_the_stored_instrument_password()
+{
+  hw_fixture();
+  $secret = function () { return q1( connect( 'app' ), "SELECT DECODE( optimaDBpassw, 'secretOptimaDB' ) FROM instrument WHERE instrumentID = 9001" ); };
+  $args = function ( $pw ) { return array( 9001, 'inst 1', 'S1', 9001, 'optima.example.org', 5432, 'AUC_DATA_DB', 'optuser', $pw,
+                                           'UV/visible', 'Rayleigh Interference', '(not installed)', 250, '', 8827 ); };
+  assert_eq( 0, hw_status( hw( 'update_instrument_new', 104, $args( null ) ) ) );
+  assert_eq( 's3cret', $secret(), 'NULL keeps the stored password' );
+  assert_eq( 0, json_decode( hw_audit_by( 'INSTRUMENT_UPDATE' )[0]['new_values'], true )['optimaDBpasswordChanged'], 'recorded as unchanged' );
+  assert_eq( 'AUC_DATA_DB', q1( connect( 'app' ), 'SELECT optimaDBname FROM instrument WHERE instrumentID = 9001' ), 'the other columns are written' );
+
+  assert_eq( 0, hw_status( hw( 'update_instrument_new', 104, $args( 'n3w-pw' ) ) ) );
+  assert_eq( 'n3w-pw', $secret(), 'a value replaces it' );
+  assert_eq( 1, json_decode( hw_audit_by( 'INSTRUMENT_UPDATE' )[1]['new_values'], true )['optimaDBpasswordChanged'], 'recorded as changed' );
+
+  assert_eq( 0, hw_status( hw( 'update_instrument_new', 104, $args( 'n3w-pw' ) ) ) );
+  assert_eq( 0, json_decode( hw_audit_by( 'INSTRUMENT_UPDATE' )[2]['new_values'], true )['optimaDBpasswordChanged'], 'the same value is no change' );
+
+  assert_eq( 0, hw_status( hw( 'update_instrument_new', 104, $args( '' ) ) ) );
+  assert_eq( '', $secret(), 'an empty string is still stored, as the desktop sends it' );
+  foreach ( hw_audit() as $r )
+    assert_true( strpos( (string) $r['new_values'], 'n3w-pw' ) === false && strpos( (string) $r['old_values'], 'n3w-pw' ) === false, 'no password in the audit trail' );
+}
