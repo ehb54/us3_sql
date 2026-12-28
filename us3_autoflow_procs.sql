@@ -450,8 +450,6 @@ BEGIN
              opticsFailedType, filenameProtDevDataDisk
       FROM   autoflow WHERE ID = p_ID;
     SET copied = ROW_COUNT();
-    
-    SET @LAST_INSERT_ID = LAST_INSERT_ID();
 
     -- The run's stages row stays for the run's whole life as its run lock.
     -- A run in history has finished reporting.
@@ -460,6 +458,7 @@ BEGIN
       SET @US3_LAST_ERROR = 'MySQL: no autoflow record was copied to history';
 
     ELSE
+      SET @LAST_INSERT_ID = p_ID;
       INSERT INTO autoflowStages ( autoflowID, reporting ) VALUES ( p_ID, 'COMPLETED' )
         ON DUPLICATE KEY UPDATE reporting = 'COMPLETED';
     END IF;
@@ -5930,9 +5929,10 @@ BEGIN
     IF ( ROW_COUNT() = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no e-signature record was copied to history';
+    ELSE
+      -- This insert copies an explicit ID and does not generate a session ID.
+      SET @LAST_INSERT_ID = p_ID;
     END IF;
-    
-    SET @LAST_INSERT_ID = LAST_INSERT_ID();
 
   END IF;
 

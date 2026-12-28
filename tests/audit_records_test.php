@@ -349,7 +349,13 @@ function test_a_run_moves_to_history_with_every_column()
 
   refuses_wrong_login( $db, 'new_autoflow_history_record', array( $run ) );
   $before = audit_snapshot();
+  q1( $db, 'SELECT LAST_INSERT_ID(987654)' );
+  same( config_code( 'NO_AUTOFLOW_RECORD' ), call_status( $db, 'new_autoflow_history_record', array( 999999 ) ), 'missing run' );
+  same( '0', (string)q1( $db, 'SELECT @LAST_INSERT_ID' ), 'missing run returns no ID' );
+  same( array(), audit_changes( $before, audit_snapshot() ), 'missing run copies nothing' );
+  q1( $db, 'SELECT LAST_INSERT_ID(987654)' );
   same( config_code( 'OK' ), call_status( $db, 'new_autoflow_history_record', array( $run ) ), 'status' );
+  same( (string)$run, (string)q1( $db, 'SELECT @LAST_INSERT_ID' ), 'history returns the copied run ID' );
   same( array( "autoflowHistory#$run" ), audit_changes( $before, audit_snapshot() ), 'copies one run' );
   same( $live, plain_row( $app, 'autoflowHistory', $run ), 'every column' );
   same( 'COMPLETED', q1( $app, "SELECT reporting FROM autoflowStages WHERE autoflowID = $run" ), 'reporting is completed' );
@@ -469,7 +475,14 @@ function test_the_signature_record_keeps_what_was_written()
   $app->query( "UPDATE autoflowGMPReportEsign SET data = " . sql_literal( $app, $file ) . " WHERE ID = $id" );
   refuses_wrong_login( $db, 'new_gmp_review_history_record', array( $id ) );
   $before = audit_snapshot();
+  // A previous insert on the same connection must never supply the history ID.
+  q1( $db, 'SELECT LAST_INSERT_ID(987654)' );
+  same( config_code( 'NO_AUTOFLOW_RECORD' ), call_status( $db, 'new_gmp_review_history_record', array( 999999 ) ), 'missing source' );
+  same( '0', (string)q1( $db, 'SELECT @LAST_INSERT_ID' ), 'missing source returns no ID' );
+  same( array(), audit_changes( $before, audit_snapshot() ), 'missing source copies nothing' );
+  q1( $db, 'SELECT LAST_INSERT_ID(987654)' );
   same( config_code( 'OK' ), call_status( $db, 'new_gmp_review_history_record', array( $id ) ), 'history' );
+  same( (string)$id, (string)q1( $db, 'SELECT @LAST_INSERT_ID' ), 'history returns the copied ID' );
   same( array( "autoflowGMPReportEsignHistory#$id" ), audit_changes( $before, audit_snapshot() ), 'copies one record' );
   $live = plain_row( $app, 'autoflowGMPReportEsign', $id );
   foreach ( $live as $column => $value )
