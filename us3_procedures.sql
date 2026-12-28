@@ -82,6 +82,7 @@ BEGIN
   SET @REPORT_LINKED_ELSEWHERE = 562;  -- a report the profile names is linked to another profile
   SET @DATA_IN_USE       = 564;  -- the data is required by a GMP run
   SET @STALE_REVISION    = 565;  -- the record changed since the caller read it
+  SET @LAB_IN_USE        = 566;  -- the lab still has instruments, rotors or experiments
   SET @CLAIM_BUSY        = 567;  -- the stage is held by another owner's unexpired claim
   SET @CLAIM_EXPIRED     = 568;  -- the stage is held by an expired claim
   SET @CLAIM_LEGACY      = 569;  -- the stage holds a value with no owner, such as STARTED
@@ -196,6 +197,7 @@ BEGIN
   AND    s.tokenHash   = SHA2( p_password, 256 )
   AND    s.expires     > claim_clock_utc()
   AND    s.hardExpires > claim_clock_utc()
+  AND    s.method NOT IN ( 'web', 'webpam' )
   AND    p.userlevel  >= 2
   AND    COALESCE( p.activated, 0 ) = 1
   AND    COALESCE( p.account_enabled, 0 ) = 1;
@@ -275,6 +277,9 @@ BEGIN
 
     SET @personGUID   = p_personGUID;
 
+    -- Groups raise the working level while the access entitlement is valid
+    SET @USERLEVEL    = us3_effective_level( @US3_ID, @USERLEVEL );
+
     IF ( @USERLEVEL < 2 ) THEN
       -- disallow userlevel < 2
       SET @US3_LAST_ERRNO = @BADPASS;
@@ -309,7 +314,8 @@ BEGIN
 
     END IF;
 
-    IF ( @authenticatePAM != 1 AND l_password != md5_pw ) THEN
+    -- A NULL password makes md5_pw NULL, which would skip the comparison, so it is refused here
+    IF ( COALESCE( @authenticatePAM, 0 ) != 1 AND ( p_password IS NULL OR l_password != md5_pw ) ) THEN
       -- only check user email password if not authenticatePAM
       SET @US3_LAST_ERRNO = @BADPASS;
       SET @US3_LAST_ERROR = 'MySQL: Invalid password';
@@ -326,7 +332,7 @@ BEGIN
 
     ELSEIF ( COALESCE(l_activated, 0) = 0 ) THEN
       SET @US3_LAST_ERRNO = @INACTIVE;
-      IF ( @authenticatePAM != 1 ) THEN
+      IF ( COALESCE( @authenticatePAM, 0 ) != 1 ) THEN
          SET @US3_LAST_ERROR = CONCAT( 'MySQL: This account has not been activated yet. ',
                                        'Please activate your account first. ',
                                        'The activation code was sent to your e-mail address: ',
@@ -445,6 +451,9 @@ BEGIN
 
     SET @EMAIL        = p_email;
 
+    -- Groups raise the working level while the access entitlement is valid
+    SET @USERLEVEL    = us3_effective_level( @US3_ID, @USERLEVEL );
+
     IF ( @USERLEVEL < 2 ) THEN
       -- disallow userlevel < 2
       SET @US3_LAST_ERRNO = @BADPASS;
@@ -479,7 +488,8 @@ BEGIN
 
     END IF;
 
-    IF ( @authenticatePAM != 1 AND l_password != md5_pw ) THEN
+    -- A NULL password makes md5_pw NULL, which would skip the comparison, so it is refused here
+    IF ( COALESCE( @authenticatePAM, 0 ) != 1 AND ( p_password IS NULL OR l_password != md5_pw ) ) THEN
       -- only check user email password if not authenticatePAM
       SET @US3_LAST_ERRNO = @BADPASS;
       SET @US3_LAST_ERROR = 'MySQL: Invalid password';
@@ -496,7 +506,7 @@ BEGIN
 
     ELSEIF ( COALESCE(l_activated, 0) = 0 ) THEN
       SET @US3_LAST_ERRNO = @INACTIVE;
-      IF ( @authenticatePAM != 1 ) THEN
+      IF ( COALESCE( @authenticatePAM, 0 ) != 1 ) THEN
          SET @US3_LAST_ERROR = CONCAT( 'MySQL: This account has not been activated yet. ',
                                        'Please activate your account first. ',
                                        'The activation code was sent to your e-mail address: ',
@@ -753,6 +763,7 @@ END$$
 -- Atomic procedures return one row whose first column is the outcome: SAVED, DELETED, REPLACED, REPLAYED, NOT_PERMITTED, NOT_FOUND,
 -- INVALID_PAYLOAD, INCOMPATIBLE_CONTRACT, STALE_REVISION, KEY_CONFLICT, IN_USE, DUPLICATE_GUID, DUPLICATE_NAME, TRANSACTION_ACTIVE, TRANSACTION_REQUIRED, TRANSACTION_LOST, WRITE_FAILED.
 SOURCE us3_people_procs.sql
+SOURCE us3_access_procs.sql
 SOURCE us3_investigator_save_procs.sql
 SOURCE us3_buffer_procs.sql
 SOURCE us3_analyte_procs.sql

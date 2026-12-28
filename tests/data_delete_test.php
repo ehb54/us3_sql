@@ -527,7 +527,7 @@ function test_dd_d3_capabilities_and_grants()
   $denied = 0;
   try
   {
-    $db->query( "CALL expdel_core( '" . dd_people()['alice'][0] . "', 'analyst-pw', 'edit', 201, 0, NULL )" );
+    $db->query( "CALL expdel_core( '" . dd_people()['alice'][0] . "', 'analyst-pw', 'edit', 201, 0, NULL, 'x' )" );
   }
   catch ( mysqli_sql_exception $e )
   {

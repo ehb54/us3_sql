@@ -94,6 +94,7 @@ function mw_seed()
                    'mw_obs', 'mw_fail' ) as $t )
     $f->query( "TRUNCATE TABLE `$t`" );
   $f->query( 'DELETE FROM editedData WHERE editedDataID > 1' );
+  $f->query( 'DELETE FROM access_run_import' );
 
   $f->query( "INSERT INTO experiment ( experimentID, runID, instrumentID, dateBegin ) VALUES ( 5, 'run-a', 1, '2026-01-01' ), ( 6, 'run-c', 1, '2026-01-02' )" );
   $f->query( 'INSERT INTO experimentPerson ( experimentID, personID ) VALUES ( 5, 2 ), ( 6, 3 )' );
@@ -242,6 +243,7 @@ function mw_disarm()
 
 function mw_without_claim_trigger( callable $fn )
 {
+  mw_boot();
   tl_without_claim_trigger( 'mw', $fn );
 }
 
@@ -338,15 +340,23 @@ function test_mw_the_stored_columns_equal_the_legacy_procedures()
   assert_eq( mw_model_cols( "modelID = $lid" ), mw_model_cols( "modelGUID = '$g'" ), 'unknown edit GUID on update equals the legacy path' );
   assert_eq( 3, (int) mw_model_cols( "modelGUID = '$g'" )['editedDataID'], 'the stored edit was kept' );
 
-  // Noise: the edit is the caller's own or the unassigned one
+  // Noise: the edit is the caller's own or the unassigned one; another person's edit is refused, as new_noise refuses it
   foreach ( array( 'own edit' => 2, 'other person edit' => 3, 'no such edit' => 77, 'unassigned' => 1 ) as $name => $edit )
   {
     $n1 = uuid();
     $n2 = uuid();
     $nb = mw_noise_body( 'create', $n2, array( 'edit_id' => $edit ) );
     $sets = mw_call( $legacy, 'new_noise', 'alice', array( $n1, $edit, 1, $ids['M1'], 'ri_noise', $nb['description'], $nb['xml'] ) );
-    assert_eq( 0, (int) $sets[0][0]['status'], "new_noise $name" );
     $nb['noise_type'] = 'ri_noise';
+    if ( $edit === 3 )
+    {
+      assert_eq( 201, (int) $sets[0][0]['status'], "new_noise $name is refused" );
+      $before = mw_state();
+      assert_eq( 'NOT_PERMITTED', mw_save_noise( $db, 'alice', uuid(), null, $nb )['outcome'], "save noise $name is refused" );
+      assert_eq( $before, mw_state(), "save noise $name changes nothing" );
+      continue;
+    }
+    assert_eq( 0, (int) $sets[0][0]['status'], "new_noise $name" );
     assert_eq( 'SAVED', mw_save_noise( $db, 'alice', uuid(), null, $nb )['outcome'], "save noise $name" );
     assert_eq( mw_noise_cols( "noiseGUID = '$n1'" ), mw_noise_cols( "noiseGUID = '$n2'" ), "noise columns equal the legacy path: $name" );
   }
@@ -370,6 +380,119 @@ function test_mw_the_stored_columns_equal_the_legacy_procedures()
   $r  = mw_save_noise( $db, 'alice', uuid(), mw_rev( 1 ), mw_noise_body( 'edit', $n2, array( 'edit_id' => 2, 'noise_type' => 'ri_noise', 'description' => 'upd', 'xml' => '<u/>' ) ) );
   assert_eq( 'SAVED', $r['outcome'], 'save noise edit' );
   assert_eq( mw_noise_cols( "noiseID = $nid" ), mw_noise_cols( "noiseGUID = '$n2'" ), 'updated noise columns equal the legacy path' );
+}
+
+// Binds experiments to an accepted run, with no delegate: only an administrator may write to them
+function mw_bind( $experiments )
+{
+  $f = mw_connect( 'fixture' );
+  $f->query( 'DELETE FROM access_run_import' );
+  foreach ( $experiments as $e )
+    $f->query( "INSERT INTO access_run_import ( acceptID, experimentID, operatorID, investigatorID, imported_at_utc ) VALUES ( $e, $e, 99, 99, NOW() )" );
+  $f->close();
+}
+
+// The legacy refusal rules of the model and noise writers: another person's edit profile, and an edit profile, model or noise file
+// of an experiment bound to an accepted run. The atomic saves refuse exactly where the legacy procedures do, and change nothing.
+function test_mw_the_edit_ownership_and_experiment_binding_rules_equal_the_legacy_procedures()
+{
+  $ids   = mw_ids();
+  $n4    = '00000000-0000-4000-8000-0000000b0004';
+  $setup = "INSERT INTO noise ( noiseID, noiseGUID, editedDataID, modelID, modelGUID, noiseType, description, xml ) VALUES ( 4, '$n4', 2, 3, '{$ids['M3']}', 'ti_noise', 'N4', '<n4/>' )";
+  $nsave = function ( $m, $e ) use ( $ids ) {
+    return array( 'save_noise', null, mw_noise_body( 'create', uuid(), array( 'model_id' => $m, 'model_guid' => $m === 99 ? uuid() : $ids[ 'M' . $m ], 'edit_id' => $e, 'description' => 'd', 'xml' => '<n/>' ) ) );
+  };
+  $nleg = function ( $m, $e ) use ( $ids ) {
+    return array( 'new_noise', array( uuid(), $e, $m, $ids[ 'M' . $m ], 'ti_noise', 'd', '<n/>' ) );
+  };
+  $nupd = function ( $nid, $ng, $m, $e ) use ( $ids ) {
+    return array( 'update_noise', array( $nid, $ng, $e, $m, $ids[ 'M' . $m ], 'ti_noise', 'd', '<u/>' ) );
+  };
+  $nupa = function ( $ng, $m, $e ) use ( $ids ) {
+    return array( 'save_noise', $m, mw_noise_body( 'edit', $ng, array( 'model_id' => $m, 'model_guid' => $ids[ 'M' . $m ], 'edit_id' => $e, 'description' => 'd', 'xml' => '<u/>' ) ) );
+  };
+  $mnew = function ( $eg ) {
+    return array( array( 'new_model', array( uuid(), 'd', '<x/>', 1, 2, $eg, 2 ) ),
+                  array( 'save_model', null, mw_model_body( 'create', uuid(), array( 'description' => 'd', 'xml' => '<x/>', 'variance' => 1, 'meniscus' => 2, 'edit_guid' => $eg ) ) ) );
+  };
+  $mupd = function ( $m, $eg ) use ( $ids ) {
+    return array( array( 'update_model', array( $m, 'd', '<x/>', 1, 2, $eg ) ),
+                  array( 'save_model', $m, mw_model_body( 'edit', $ids[ 'M' . $m ], array( 'description' => 'd', 'xml' => '<x/>', 'variance' => 1, 'meniscus' => 2, 'edit_guid' => $eg ) ) ) );
+  };
+
+  // label => array( bound experiments, setup SQL, legacy call, atomic call ); an atomic call is kind, revision (model ID, or null), payload
+  $cases = array();
+  $cases['new model, own edit'] = array_merge( array( array(), '' ), $mnew( $ids['E2'] ) );
+  $cases['new model, own edit, its experiment bound'] = array_merge( array( array( 5 ), '' ), $mnew( $ids['E2'] ) );
+  $cases['new model, another person edit, bound'] = array_merge( array( array( 6 ), '' ), $mnew( $ids['E3'] ) );
+  $cases['new model, unassigned edit, bound'] = array_merge( array( array( 5, 6 ), '' ), $mnew( '' ) );
+  $cases['update model, edit not bound'] = array_merge( array( array(), '' ), $mupd( 1, $ids['E2'] ) );
+  $cases['update model, the model bound'] = array_merge( array( array( 5 ), '' ), $mupd( 1, '' ) );
+  $cases['update model, the new edit bound'] = array_merge( array( array( 5 ), '' ), $mupd( 3, $ids['E2'] ) );
+  $cases['update model, the new edit not bound'] = array_merge( array( array( 6 ), '' ), $mupd( 3, $ids['E2'] ) );
+  $cases['update model, another person edit'] = array_merge( array( array(), '' ), $mupd( 1, $ids['E3'] ) );
+  $cases['update model, the model of another person bound'] = array_merge( array( array( 6 ), '' ), $mupd( 2, '' ) );
+  foreach ( array( 'new noise, own edit' => array( array(), 3, 2 ),
+                   'new noise, own edit, bound' => array( array( 5 ), 3, 2 ),
+                   'new noise, unassigned edit, model bound' => array( array( 5 ), 1, 1 ),
+                   'new noise, unassigned edit, model not bound' => array( array(), 1, 1 ),
+                   'new noise, another person edit' => array( array(), 3, 3 ),
+                   'new noise, another person edit, bound' => array( array( 6 ), 2, 3 ),
+                   'new noise, no such edit' => array( array( 5 ), 3, 77 ),
+                   'new noise, unassigned edit' => array( array( 5, 6 ), 3, 1 ) ) as $label => $c )
+    $cases[ $label ] = array( $c[0], '', $nleg( $c[1], $c[2] ), $nsave( $c[1], $c[2] ) );
+  foreach ( array( 'update noise, nothing bound' => array( array(), 4, 3, 1 ),
+                   'update noise, the noise file bound by its own edit' => array( array( 5 ), 4, 3, 1 ),
+                   'update noise, the new edit bound' => array( array( 5 ), 4, 3, 2 ),
+                   'update noise, the model bound' => array( array( 5 ), 1, 1, 1 ),
+                   'update noise, another person edit' => array( array(), 1, 1, 3 ),
+                   'update noise, own edit' => array( array(), 1, 1, 2 ),
+                   'update noise of another person, bound' => array( array( 6 ), 3, 2, 1 ) ) as $label => $c )
+  {
+    $ng = array( 1 => $ids['N1'], 3 => $ids['N3'], 4 => $n4 )[ $c[1] ];
+    $cases[ $label ] = array( $c[0], $setup, $nupd( $c[1], $ng, $c[2], $c[3] ), $nupa( $ng, $c[2], $c[3] ) );
+  }
+
+  $seen = array();
+  $n    = 0;
+  foreach ( $cases as $label => $case )
+  {
+    foreach ( array( 'alice', 'carol', 'admin', 'zero' ) as $actor )
+    {
+      $p = mw_people()[ $actor ];
+      $prep = function () use ( $case ) {
+        mw_seed();
+        $f = mw_connect( 'fixture' );
+        if ( $case[1] !== '' )
+          $f->query( $case[1] );
+        $f->close();
+        mw_bind( $case[0] );
+      };
+      $prep();
+      $legacy = mw_connect( 'legacy' );
+      $sets   = multi( $legacy, 'CALL ' . $case[2][0] . '(' . implode( ', ', array_map( function ( $v ) use ( $legacy ) { return sql_literal( $legacy, $v ); },
+                                                                                        array_merge( array( $p[0], $p[1] ), $case[2][1] ) ) ) . ')' );
+      $legacy->close();
+      $status = (int) $sets[0][0]['status'];
+      $expect = $status === 0 ? 'SAVED' : 'NOT_PERMITTED';
+
+      $prep();
+      $db     = mw_connect();
+      $before = mw_state();
+      $call   = $case[3];
+      $rev    = $call[1] === null ? null : mw_rev( $call[1] );
+      $row    = $call[0] === 'save_model' ? mw_save_model( $db, $actor, uuid(), $rev, $call[2] ) : mw_save_noise( $db, $actor, uuid(), $rev, $call[2] );
+      $db->close();
+      assert_eq( $expect, $row['outcome'], "$label: $actor, legacy status $status" );
+      if ( $expect !== 'SAVED' )
+        assert_eq( $before, mw_state(), "$label: $actor is refused and nothing changes" );
+      $seen[ $expect . ( $status === 201 ? '201' : '' ) ] = true;
+      $n++;
+    }
+  }
+  mw_bind( array() );
+  assert_true( $n >= 100, 'the matrix is large enough' );
+  assert_true( isset( $seen['SAVED'] ) && isset( $seen['NOT_PERMITTED'] ) && isset( $seen['NOT_PERMITTED201'] ), 'the matrix holds saved, refused and the edit-ownership refusal' );
 }
 
 function mw_plain( $state )

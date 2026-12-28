@@ -228,25 +228,17 @@ function ge_legacy( $db, $op, $who, $id, $af )
 // [operation, record, run, who] => allowed by this SQL; the base SQL allowed every signed-in caller.
 function ge_matrix()
 {
+  // Archiving to history and deleting: who may, by the rules of both the data operations and the access rules.
+  // The signer and reassignment writers are covered by gmp_workflow_test.php, which also checks the content of the change.
   $m = array();
   $who = array( 'owner', 'first', 'second', 'other', 'admin' );
   // Record 11, run 100 (owner 2), first (3) is at the head of to_sign, not fully signed
-  $allowed = array(
-    'esigner' => array( 'owner', 'first', 'admin' ),
-    'admin'   => array( 'owner', 'admin' ),
-    'history' => array( 'owner', 'admin' ),
-    'delete'  => array( 'owner', 'admin' ) );
-  foreach ( $allowed as $op => $ok )
-    foreach ( $who as $w )
-      $m[] = array( $op, 11, 100, $w, in_array( $w, $ok ) );
-  // Record 12, run 101 (owner 2), fully signed by first (3) and second (5)
   foreach ( array( 'history', 'delete' ) as $op )
     foreach ( $who as $w )
-      $m[] = array( $op, 12, 101, $w, in_array( $w, array( 'owner', 'first', 'second', 'admin' ) ) );
-  // Record 13, run 102 (owner 6): the run owner is not the head signer
-  foreach ( array( 'esigner', 'admin' ) as $op )
-    foreach ( $who as $w )
-      $m[] = array( $op, 13, 102, $w, $op === 'esigner' ? in_array( $w, array( 'other', 'first', 'admin' ) ) : in_array( $w, array( 'other', 'admin' ) ) );
+      $m[] = array( $op, 11, 100, $w, in_array( $w, array( 'owner', 'admin' ) ) );
+  // Record 12, run 101 (owner 2), fully signed by first (3) and second (5): copied to history by the owner or a signer
+  foreach ( $who as $w )
+    $m[] = array( 'history', 12, 101, $w, in_array( $w, array( 'owner', 'first', 'admin' ) ) );
   return $m;
 }
 

@@ -26,5 +26,17 @@ people_audit	append-only audit trail
 operationRecord	append-only record of coordinated submissions
 experimentRunReservation	uniqueness record for run IDs, written only inside experiment saves
 personal_access_tokens	API login tokens, outside the instance's data
+access_entitlement	access administration state, written only by the access procedures and audited in access_audit
+access_group	access administration state, written only by the access procedures and audited in access_audit
+access_group_member	access administration state, written only by the access procedures and audited in access_audit
+access_policy_baseline	access administration state, written only by the access procedures and audited in access_audit
+access_policy_revision	access administration state, written only by the access procedures and audited in access_audit
+access_policy_override	access administration state, written only by the access procedures and audited in access_audit
+protocol_run_grant	access administration state, written only by the access procedures and audited in access_audit
+run_delegation	access administration state, written only by the access procedures and audited in access_audit
+component_reuse_grant	access administration state, written only by the access procedures and audited in access_audit
+access_audit	access administration state, written only by the access procedures and audited in access_audit
+access_accepted_run	access administration state, written only by the access procedures and audited in access_audit
+access_run_import	access administration state, written only by the access procedures and audited in access_audit
 authSession	sign-in sessions, made and ended by the session procedures and deleted when they expire
 authSessionIssuer	registered issuer database accounts, set when the instance is provisioned

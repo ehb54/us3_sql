@@ -224,6 +224,10 @@ function test_gmp_roles_need_an_administrator()
   $db  = connect();
   $app = connect( 'app' );
   $app->query( "UPDATE people SET gmpReviewerRole = 'NONE' WHERE personID = 3" );
+  // Eligibility is set by the levels that manage accounts (4 and 5); a level 3 administrator is refused
+  $r = call_proc( $db, 'set_person_gappr_status', 'admin', array( 3 ) );
+  assert_eq( config_code( 'NOTPERMITTED' ), (int) $r[0][0]['status'], 'a level 3 administrator is refused' );
+  $app->query( "UPDATE people SET userlevel = 4 WHERE personID = 4" );
   foreach ( array( 'set_person_grev_status', 'set_person_gappr_status' ) as $proc )
   {
     $r = call_proc( $db, $proc, 'analyst', array( 3 ) );
@@ -233,6 +237,70 @@ function test_gmp_roles_need_an_administrator()
   $r = call_proc( $db, 'set_person_gappr_status', 'admin', array( 3 ) );
   assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'by an administrator' );
   assert_eq( 'APPROVER', q1( $app, 'SELECT gmpReviewerRole FROM people WHERE personID = 3' ), 'set' );
+  $app->query( 'UPDATE people SET userlevel = 3 WHERE personID = 4' );
+}
+
+function test_update_person_keeps_the_password_when_the_new_one_is_null_or_empty()
+{
+  $db  = connect();
+  $app = connect( 'app' );
+  $fields = array( 3, 'analyst2', 'Test', '', '', '', '', '', 'analyst2@example.org', '' );
+  $stored = q1( $app, 'SELECT password FROM people WHERE personID = 3' );
+  foreach ( array( null, '' ) as $new )
+  {
+    $r = call_proc( $db, 'update_person', 'admin', array_merge( $fields, array( $new ) ) );
+    assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'update by an administrator' );
+    assert_eq( $stored, q1( $app, 'SELECT password FROM people WHERE personID = 3' ), 'password kept for ' . var_export( $new, true ) );
+  }
+  // Another account's password is not changed by an administrator; the owner changes their own
+  call_proc( $db, 'update_person', 'admin', array_merge( $fields, array( 'new-pw' ) ) );
+  assert_eq( $stored, q1( $app, 'SELECT password FROM people WHERE personID = 3' ), 'an administrator leaves it' );
+  call_proc( $db, 'update_person', 'analyst2', array_merge( $fields, array( 'new-pw' ) ) );
+  assert_eq( md5( 'new-pw' ), q1( $app, 'SELECT password FROM people WHERE personID = 3' ), 'the owner sets a new password' );
+  $app->query( "UPDATE people SET password = '$stored' WHERE personID = 3" );
+}
+
+// A password outside ASCII is hashed from its UTF-8 bytes, as the web pages store it, so it signs in
+// from the desktop and a new one set there signs in on the web.
+function test_a_password_outside_ascii_is_hashed_as_the_web_hashes_it()
+{
+  $db = connect();
+  $db->set_charset( 'utf8mb4' );
+  $app = connect( 'app' );
+  list( $guid ) = person( 'analyst2' );
+  $stored = q1( $app, 'SELECT password FROM people WHERE personID = 3' );
+  $pw  = "p\u{00E4}ss caf\u{00E9}";
+  $new = "n\u{00EB}w \u{00FC}";
+  $app->query( "UPDATE people SET password = '" . md5( $pw ) . "' WHERE personID = 3" );
+  try
+  {
+    $r = multi( $db, "CALL validate_user( '$guid', '', " . sql_literal( $db, $pw ) . ' )' );
+    assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'by GUID' );
+    $r = multi( $db, "CALL validate_user( '', 'analyst2@example.org', " . sql_literal( $db, $pw ) . ' )' );
+    assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'by email' );
+
+    $args = array( $guid, $pw, 3, 'analyst2', 'Test', '', '', '', '', '', 'analyst2@example.org', '', $new );
+    $r = multi( $db, 'CALL update_person( ' . implode( ', ', array_map( function ( $v ) use ( $db ) { return sql_literal( $db, $v ); }, $args ) ) . ' )' );
+    assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'update_person' );
+    assert_eq( md5( $new ), q1( $app, 'SELECT password FROM people WHERE personID = 3' ), 'new password hashed as the web hashes it' );
+
+    $email = 'pf-wide-' . getmypid() . '@example.org';
+    // Creating an account needs the highest level
+    $level = q1( $app, 'SELECT userlevel FROM people WHERE personID = 4' );
+    $app->query( 'UPDATE people SET userlevel = 4 WHERE personID = 4' );
+    $r = multi( $db, 'CALL new_person( ' . implode( ', ', array_map( function ( $v ) use ( $db ) { return sql_literal( $db, $v ); },
+                array_merge( array_slice( person( 'admin' ), 0, 2 ), array( 'Wide', 'Password', '', '', '', '', '', $email, uuid(), '', $pw ) ) ) ) . ' )' );
+    assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'new_person: ' . q1( $db, 'SELECT @US3_LAST_ERROR' ) );
+    assert_eq( md5( $pw ), q1( $app, "SELECT password FROM people WHERE email = '$email'" ), 'new account hashed as the web hashes it' );
+  }
+  finally
+  {
+    if ( isset( $email ) )
+      $app->query( "DELETE FROM people WHERE email = '$email'" );
+    if ( isset( $level ) )
+      $app->query( 'UPDATE people SET userlevel = ' . (int) $level . ' WHERE personID = 4' );
+    $app->query( "UPDATE people SET password = '$stored' WHERE personID = 3" );
+  }
 }
 
 function test_procedures_that_returned_nothing_return_a_status()
@@ -254,7 +322,8 @@ function test_procedures_that_returned_nothing_return_a_status()
   );
   foreach ( $calls as $c )
   {
-    $sets = call_proc( $db, $c[0], 'analyst', $c[1] );
+    // A run that has not failed is started over by an administrator only
+    $sets = call_proc( $db, $c[0], $c[0] === 'autoflow_stages_revert' ? 'admin' : 'analyst', $c[1] );
     assert_eq( 1, count( $sets ), "{$c[0]} returns a result" );
     assert_eq( config_code( 'OK' ), (int) $sets[0][0]['status'], "{$c[0]} status" );
   }
@@ -505,49 +574,152 @@ function test_records_for_another_investigator_need_an_administrator_or_an_opera
 
 function test_esign_json_keeps_characters_outside_latin1()
 {
-  $db = connect();
-  $db->set_charset( 'utf8mb4' );
-  $text = "{\"comment\":\"\u{65E5}\u{672C} \u{1F600} \u{00E4}\"}";
-  $json = array_fill( 0, 5, $text );
-  $r = call_proc( $db, 'new_gmp_review_record', 'admin', array_merge( array( 525252, 'pf-utf8' ), $json ) );
-  assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'new record' );
-  $id = (int) q1( $db, "SELECT ID FROM autoflowGMPReportEsign WHERE autoflowID = 525252" );
-  $cols = "operatorListJson, reviewersListJson, approversListJson, smeListJson, eSignStatusJson, createUpdateLogJson";
-  $r = call_proc( $db, 'update_gmp_review_record_by_admin', 'admin', array_merge( array( $id, 525252 ), array_fill( 0, 6, $text ) ) );
-  assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'admin update' );
-  assert_eq( array_fill( 0, 6, $text ), array_values( q( $db, "SELECT $cols FROM autoflowGMPReportEsign WHERE ID = $id" )[0] ), 'admin update' );
-  $signed = str_replace( 'comment', 'signed', $text );
-  $r = call_proc( $db, 'update_gmp_review_record_by_esigner', 'admin', array( $id, 525252, $signed, 'NO' ) );
-  assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'signer update' );
-  assert_eq( $signed, q1( $db, "SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = $id" ), 'signer update' );
+  pf_esign_round_trip( 525252 );
 }
 
-// A password outside ASCII is hashed from its UTF-8 bytes, as the web pages store it, so it signs in
-// from the desktop and a new one set there signs in on the web.
-function test_a_password_outside_ascii_is_hashed_as_the_web_hashes_it()
+// Routines take their literals' collation from the connection that loads them; a load over a unicode_ci
+// connection still checks a signer's decision.
+function test_esign_decision_check_works_when_the_routines_were_loaded_over_a_unicode_ci_connection()
 {
-  $db = connect();
-  $db->set_charset( 'utf8mb4' );
-  $app = connect( 'app' );
-  list( $guid ) = person( 'analyst2' );
-  $stored = q1( $app, 'SELECT password FROM people WHERE personID = 3' );
-  $pw  = "p\u{00E4}ss caf\u{00E9}";
-  $new = "n\u{00EB}w \u{00FC}";
-  $app->query( "UPDATE people SET password = '" . md5( $pw ) . "' WHERE personID = 3" );
+  $file = cfg( 'sqldir' ) . '/us3_autoflow_procs.sql';
+  $tmp  = tempnam( sys_get_temp_dir(), 'us3cl' );
+  file_put_contents( $tmp, "SET collation_connection = utf8mb4_unicode_ci;\n" . file_get_contents( $file ) );
   try
   {
-    $r = multi( $db, "CALL validate_user( '$guid', '', " . sql_literal( $db, $pw ) . ' )' );
-    assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'by GUID' );
-    $r = multi( $db, "CALL validate_user( '', 'analyst2@example.org', " . sql_literal( $db, $pw ) . ' )' );
-    assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'by email' );
-
-    $args = array( $guid, $pw, 3, 'analyst2', 'Test', '', '', '', '', '', 'analyst2@example.org', '', $new );
-    $r = multi( $db, 'CALL update_person( ' . implode( ', ', array_map( function ( $v ) use ( $db ) { return sql_literal( $db, $v ); }, $args ) ) . ' )' );
-    assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'update_person' );
-    assert_eq( md5( $new ), q1( $app, 'SELECT password FROM people WHERE personID = 3' ), 'new password hashed as the web hashes it' );
+    mysql_cli( '--default-character-set=utf8mb4 ' . cfg( 'db' ), $tmp );
+    pf_esign_round_trip( 525253 );
   }
   finally
   {
-    $app->query( "UPDATE people SET password = '$stored' WHERE personID = 3" );
+    unlink( $tmp );
+    // As load_instance loads them
+    mysql_cli( cfg( 'db' ), $file );
+  }
+}
+
+// A review record with characters outside latin1, through the administrator and signer updates.
+function pf_esign_round_trip( $autoflow )
+{
+  $db = connect();
+  $db->set_charset( 'utf8mb4' );
+  $text  = "{\"comment\":\"\u{65E5}\u{672C} \u{1F600} \u{00E4}\"}";
+  $ops   = '["3. Analyst, Two"]';
+  $queue = json_encode( array( 'to_sign' => array( '3. Analyst, Two' ), 'signed' => array() ) );
+  // The role lists are label lists; the free-text columns carry the characters
+  $r = call_proc( $db, 'new_gmp_review_record', 'admin', array( $autoflow, 'pf-utf8', $ops, '[]', '[]', $text, $text ) );
+  assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'new record' );
+  $id = (int) q1( $db, "SELECT ID FROM autoflowGMPReportEsign WHERE autoflowID = $autoflow" );
+  $r = call_proc( $db, 'update_gmp_review_record_by_admin', 'admin', array( $id, $autoflow, $ops, '[]', '[]', $text, $queue, $text ) );
+  assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'admin update' );
+  assert_eq( array( $text, $text ), array_values( q( $db, "SELECT smeListJson, createUpdateLogJson FROM autoflowGMPReportEsign WHERE ID = $id" )[0] ), 'admin update' );
+  $signed = json_encode( array( 'to_sign' => array(),
+                                'signed' => array( array( '3. Analyst, Two' => array( 'Comment' => "\u{65E5}\u{672C} \u{1F600} \u{00E4}", 'Decision' => 'Approve', 'timeDate' => '2026-01-01 00:00:00' ) ) ) ),
+                         JSON_UNESCAPED_UNICODE );
+  $r = call_proc( $db, 'update_gmp_review_record_by_esigner', 'analyst2', array( $id, $autoflow, $signed, 'YES' ) );
+  assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'signer update' );
+  assert_eq( json_decode( $signed, true ), json_decode( q1( $db, "SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = $id" ), true ), 'signer update' );
+  return $id;
+}
+
+// A signed comment changed only by case, an accent or a trailing space is still a changed signature.
+function test_esign_evidence_refuses_a_signed_comment_changed_only_by_case_accent_or_spacing()
+{
+  $id   = pf_esign_round_trip( 525254 );
+  $root = connect( 'root' );
+  $root->select_db( cfg( 'db' ) );
+  $root->set_charset( 'utf8mb4' );
+  $orig = q1( $root, "SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = $id" );
+  foreach ( array( "\u{65E5}\u{672C} \u{1F600} \u{00C4}", "\u{65E5}\u{672C} \u{1F600} a", "\u{65E5}\u{672C} \u{1F600} \u{00E4} " ) as $comment )
+  {
+    $j = json_decode( $orig, true );
+    $j['signed'][0]['3. Analyst, Two']['Comment'] = $comment;
+    $refused = false;
+    try
+    {
+      $root->query( 'UPDATE autoflowGMPReportEsign SET eSignStatusJson = '
+                    . sql_literal( $root, json_encode( $j, JSON_UNESCAPED_UNICODE ) ) . " WHERE ID = $id" );
+    }
+    catch ( mysqli_sql_exception $e )
+    {
+      $refused = strpos( $e->getMessage(), 'a signature cannot be changed' ) !== false;
+    }
+    assert_true( $refused, "comment changed to '$comment'" );
+  }
+  assert_eq( json_decode( $orig, true ), json_decode( q1( $root, "SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = $id" ), true ), 'record unchanged' );
+}
+
+// Makes real experiments 1 and 2 owned by the first analyst, replacing any rows an earlier test left there.
+function pf_real_experiments_1_and_2()
+{
+  $app = connect( 'app' );
+  // A source row outside IDs 1 and 2, which are about to be replaced.
+  do
+  {
+    list( $status, $src ) = new_experiment_call( connect(), 'analyst', 'pf-id1-src-' . uniqid(), 2 );
+    assert_eq( config_code( 'OK' ), $status, 'source experiment' );
+  }
+  while ( $src <= 2 );
+  $app->query( 'SET FOREIGN_KEY_CHECKS = 0' );
+  foreach ( array( 1, 2 ) as $id )
+  {
+    $app->query( "DELETE FROM experiment WHERE experimentID = $id" );
+    $app->query( "DELETE FROM experimentPerson WHERE experimentID = $id" );
+    $app->query( "INSERT INTO experiment ( experimentID, projectID, runID, labID, instrumentID, operatorID, experimentGUID, type, runType, runTemp, label, comment, centrifugeProtocol, dateBegin )
+                  SELECT $id, projectID, CONCAT( 'pf-id$id-', UUID() ), labID, instrumentID, operatorID, UUID(), type, runType, runTemp, label, comment, centrifugeProtocol, dateBegin
+                  FROM experiment WHERE experimentID = $src" );
+    $app->query( "INSERT INTO experimentPerson ( experimentID, personID ) VALUES ( $id, 2 )" );
+  }
+  $app->query( 'SET FOREIGN_KEY_CHECKS = 1' );
+}
+
+function pf_timestate_status( $db, $who, $exp )
+{
+  $r = call_proc( $db, 'new_timestate', $who, array( $exp, 'pf.tmst', '<x/>' ) );
+  return (int) $r[0][0]['status'];
+}
+
+function test_real_experiments_1_and_2_get_identical_ownership_checks()
+{
+  $db = connect();
+  pf_real_experiments_1_and_2();
+  foreach ( array( 1, 2 ) as $exp )
+  {
+    assert_eq( config_code( 'NOTPERMITTED' ), pf_timestate_status( $db, 'analyst2', $exp ), "experiment $exp by a non-owner" );
+    assert_eq( config_code( 'OK' ), pf_timestate_status( $db, 'analyst', $exp ), "experiment $exp by the owner" );
+    assert_eq( config_code( 'OK' ), pf_timestate_status( $db, 'admin', $exp ), "experiment $exp by an administrator" );
+  }
+}
+
+function test_an_absent_experiment_1_is_an_ordinary_missing_record()
+{
+  $db  = connect();
+  $app = connect( 'app' );
+  pf_real_experiments_1_and_2();
+  $app->query( 'SET FOREIGN_KEY_CHECKS = 0' );
+  $app->query( 'DELETE FROM timestate WHERE experimentID = 1' );
+  $app->query( 'DELETE FROM experiment WHERE experimentID = 1' );
+  $app->query( 'DELETE FROM experimentPerson WHERE experimentID = 1' );
+  $app->query( 'SET FOREIGN_KEY_CHECKS = 1' );
+
+  foreach ( array( 'analyst', 'analyst2', 'admin' ) as $who )
+    assert_eq( config_code( 'NO_EXPERIMENT' ), pf_timestate_status( $db, $who, 1 ), "absent experiment 1 for $who" );
+  assert_eq( 0, (int) q1( $app, 'SELECT COUNT(*) FROM timestate WHERE experimentID = 1' ), 'nothing written against experiment 1' );
+}
+
+function test_a_solution_is_created_without_any_experiment()
+{
+  $db  = connect();
+  $app = connect( 'app' );
+  $app->query( 'SET FOREIGN_KEY_CHECKS = 0' );
+  $app->query( 'DELETE FROM experiment WHERE experimentID IN ( 1, 2 )' );
+  $app->query( 'SET FOREIGN_KEY_CHECKS = 1' );
+
+  // The experiment and channel arguments are accepted and unused; 1 is what older desktops send.
+  foreach ( array( 1, 0 ) as $exp )
+  {
+    $guid = uuid();
+    $r    = call_proc( $db, 'new_solution', 'analyst', array( $guid, "pf-solution-$exp", 0.72, 20.0, '', $exp, 1, 2 ) );
+    assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], "new_solution with experiment argument $exp" );
+    assert_eq( 1, (int) q1( $app, "SELECT COUNT(*) FROM solution WHERE solutionGUID = '$guid'" ), 'solution row created' );
   }
 }
