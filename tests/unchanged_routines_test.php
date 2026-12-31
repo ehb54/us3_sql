@@ -94,7 +94,7 @@ function changed_routines()
     'autoflow_esigning_status_revert', 'autoflow_stages_revert', 'fitmen_autoflow_analysis_status_revert',
     'autoflow_abde_analysis_status_revert', 'autoflow_velmwl_analysis_status_revert', 'new_gmp_review_history_record',
     'upload_referenceScanData', 'upload_gmpReportData', 'upload_gmpReportData_html', 'upload_gmpReportEsignData',
-    'new_timestate', 'update_editedData', 'delete_eprofile', 'new_solutionBuffer', 'set_autoflow_auto_increment',
+    'new_timestate', 'update_editedData', 'delete_eprofile', 'us3_eprofile_permission', 'new_eprofile', 'update_eprofile', 'get_eprofile', 'count_eprofile', 'new_solutionBuffer', 'set_autoflow_auto_increment',
     'delete_report_rows', 'delete_report', 'delete_rawData', 'delete_editedData', 'expdel_core', 'delete_rawData_record',
     'delete_editedData_checked', 'data_delete_capabilities', 'update_instrument_select_by_id',
     'verify_owner_permission', 'new_report', 'new_project2', 'new_protocol',
