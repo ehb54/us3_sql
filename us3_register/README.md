@@ -25,3 +25,8 @@ out of reporting. Schedule deletion of expired challenges even on idle sites
 with `DELETE FROM us3_register.registration_challenge WHERE expires_at <= UNIX_TIMESTAMP()`.
 Verified reports use people and license, including the selected academic or
 commercial license type. Older incomplete profiles are completed at renewal.
+
+For earlier development installs, deploy the matching website while the writers
+are paused. The migration removes the unused manual pairing column from
+registration_device. Existing email requests retain their internal identifiers.
+Do not resume a website build that inserts the removed column.

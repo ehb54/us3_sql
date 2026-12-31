@@ -26,10 +26,15 @@ for fixture in absent empty populated interrupted; do
     sql < ../us3_register.sql
     [[ $(run_sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND engine='InnoDB'") == 5 ]]
     [[ $(run_sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_collation='utf8mb4_unicode_ci' AND table_name IN ('people','license')") == 2 ]]
-    run_sql "ALTER TABLE registration_challenge DROP COLUMN pending_profile;
+    run_sql "ALTER TABLE registration_device ADD COLUMN user_code CHAR(10) NOT NULL UNIQUE;
+        INSERT INTO registration_device(device_hash,user_code,expires_at,next_poll)
+          VALUES(UNHEX(REPEAT('03',32)),'0123456789',600,5);
+        ALTER TABLE registration_challenge DROP COLUMN pending_profile;
         INSERT INTO registration_challenge VALUES (UNHEX(REPEAT('01',32)),'test@example.invalid',100,1,UNHEX(REPEAT('02',32)))"
     sql < ../us3_register.sql
     [[ $(run_sql 'SELECT COUNT(*) FROM registration_challenge WHERE pending_profile IS NULL') == 1 ]]
+    [[ -z $(run_sql "SHOW COLUMNS FROM registration_device LIKE 'user_code'") ]]
+    [[ $(run_sql "SELECT COUNT(*) FROM registration_device WHERE device_hash=UNHEX(REPEAT('03',32)) AND expires_at=600 AND next_poll=5") == 1 ]]
     upgraded=$(schema)
     sql < ../us3_register.sql
     [[ $(schema) == "$upgraded" ]]

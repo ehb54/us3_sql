@@ -109,7 +109,6 @@ ALTER TABLE registration_challenge
 
 CREATE TABLE IF NOT EXISTS registration_device (
     device_hash BINARY(32) PRIMARY KEY,
-    user_code CHAR(10) NOT NULL UNIQUE,
     expires_at BIGINT NOT NULL,
     next_poll BIGINT NOT NULL,
     poll_interval INT NOT NULL DEFAULT 5,
@@ -118,3 +117,6 @@ CREATE TABLE IF NOT EXISTS registration_device (
     access_until BIGINT,
     KEY(expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=ascii;
+
+-- Preserve active desktop requests when upgrading the earlier pairing preview.
+ALTER TABLE registration_device DROP COLUMN IF EXISTS user_code;
