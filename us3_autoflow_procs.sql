@@ -2053,6 +2053,64 @@ BEGIN
 
 END$$
 
+-- Let a run's report be saved again after a save that stored nothing.
+-- Refused when the run has a report or is no longer live.
+DROP PROCEDURE IF EXISTS autoflow_report_status_revert$$
+CREATE PROCEDURE autoflow_report_status_revert ( p_personGUID CHAR(36),
+                                                 p_password   VARCHAR(80),
+                                                 p_id         INT )
+  MODIFIES SQL DATA
+
+BEGIN
+  DECLARE l_reports INT DEFAULT 0;
+  DECLARE l_live    INT DEFAULT 0;
+
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    ROLLBACK;
+    RESIGNAL;
+  END;
+
+  CALL config();
+  SET @US3_LAST_ERRNO = @OK;
+  SET @US3_LAST_ERROR = '';
+
+  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+    START TRANSACTION;
+
+    -- Waits for a save that is still being committed
+    SELECT COUNT(*) INTO l_reports
+    FROM   autoflowGMPReport
+    WHERE  autoflowHistoryID = p_id
+    FOR UPDATE;
+
+    SELECT COUNT(*) INTO l_live
+    FROM   autoflow
+    WHERE  ID = p_id;
+
+    IF ( l_reports > 0 ) THEN
+      SET @US3_LAST_ERRNO = @NOTPERMITTED;
+      SET @US3_LAST_ERROR = 'MySQL: the run already has a GMP report';
+
+    ELSEIF ( l_live = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
+      SET @US3_LAST_ERROR = 'MySQL: the run is not a live run';
+
+    ELSE
+      UPDATE autoflowStages
+      SET    reporting = DEFAULT
+      WHERE  autoflowID = p_id;
+
+    END IF;
+
+    COMMIT;
+
+  END IF;
+
+  SELECT @US3_LAST_ERRNO AS status;
+
+END$$
+
 
 
 
@@ -4719,7 +4777,8 @@ BEGIN
 	       stopOptima, timestamp2UTC( stopOptimats ), skipOptima, timestamp2UTC( skipOptimats ),
 	       analysisCancel, createdGMPrun, timestamp2UTC( createdGMPrunts ),
 	       analysisABDE, timestamp2UTC( analysisABDEts ),
-	       analysisVelMwl, timestamp2UTC( analysisVelMwlts )
+	       analysisVelMwl, timestamp2UTC( analysisVelMwlts ),
+	       GMPreport, timestamp2UTC( GMPreportts )
       FROM     autoflowStatus 
       WHERE    ID = p_ID;
 
@@ -5469,6 +5528,107 @@ BEGIN
 
 END$$
 
+-- UPDATEs the results JSON of the autoflowGMPReport table, once
+DROP PROCEDURE IF EXISTS upload_gmpReportData_results$$
+CREATE PROCEDURE upload_gmpReportData_results( p_personGUID   CHAR(36),
+                                               p_password     VARCHAR(80),
+                                               p_gmpReportID  INT,
+                                               p_resultsData  LONGBLOB,
+                                               p_checksum     CHAR(33) )
+  MODIFIES SQL DATA
+
+BEGIN
+  DECLARE l_checksum     CHAR(33);
+  DECLARE l_count        INT;
+
+  CALL config();
+  SET @US3_LAST_ERRNO = @OK;
+  SET @US3_LAST_ERROR = '';
+
+  SET l_checksum = MD5( p_resultsData );
+
+  SELECT COUNT(*)
+  INTO   l_count
+  FROM   autoflowGMPReport
+  WHERE  ID = p_gmpReportID;
+
+  IF ( l_checksum != p_checksum ) THEN
+    SET @US3_LAST_ERRNO = @BAD_CHECKSUM;
+    SET @US3_LAST_ERROR = "MySQL: Transmission error, bad checksum";
+
+  ELSEIF ( verify_userlevel( p_personGUID, p_password, @US3_ANALYST ) = @OK ) THEN
+
+    IF ( l_count != 1 ) THEN
+      SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
+      SET @US3_LAST_ERROR = "MySQL: No GMP Report data with that ID exists";
+
+    ELSEIF ( p_resultsData IS NULL
+             OR CONVERT( CONVERT( p_resultsData USING utf8mb4 ) USING binary ) != p_resultsData
+             OR JSON_VALID( CONVERT( p_resultsData USING utf8mb4 ) ) = 0 ) THEN
+      SET @US3_LAST_ERRNO = @CONSTRAINT_FAILED;
+      SET @US3_LAST_ERROR = "MySQL: The results are not valid UTF-8 JSON";
+
+    ELSE
+      -- The results belong to the signed report and are written once
+      UPDATE autoflowGMPReport SET
+        results = CONVERT( p_resultsData USING utf8mb4 )
+      WHERE  ID = p_gmpReportID
+      AND    results IS NULL;
+
+      IF ( ROW_COUNT() != 1 ) THEN
+        SET @US3_LAST_ERRNO = @NOTPERMITTED;
+        SET @US3_LAST_ERROR = "MySQL: The results of this GMP report are already stored";
+      END IF;
+
+    END IF;
+
+  END IF;
+
+  SELECT @US3_LAST_ERRNO AS status;
+
+END$$
+
+-- SELECTs the results JSON of the autoflowGMPReport table
+DROP PROCEDURE IF EXISTS download_gmpReportData_results$$
+CREATE PROCEDURE download_gmpReportData_results ( p_personGUID   CHAR(36),
+                                                  p_password     VARCHAR(80),
+                                                  p_gmpReportID  INT )
+  READS SQL DATA
+
+BEGIN
+  DECLARE l_count INT;
+
+  CALL config();
+  SET @US3_LAST_ERRNO = @OK;
+  SET @US3_LAST_ERROR = '';
+
+  SELECT COUNT(*)
+  INTO   l_count
+  FROM   autoflowGMPReport
+  WHERE  ID = p_gmpReportID;
+
+  IF ( l_count != 1 ) THEN
+    SET @US3_LAST_ERRNO = @NOROWS;
+    SET @US3_LAST_ERROR = 'MySQL: no rows exist with that ID (or too many rows)';
+
+    SELECT @NOROWS AS status;
+
+  ELSEIF ( verify_userlevel( p_personGUID, p_password, @US3_ANALYST ) != @OK ) THEN
+
+    SELECT @US3_LAST_ERRNO AS status;
+
+  ELSE
+
+    SELECT @OK AS status;
+
+    SELECT CONVERT( results USING binary ), MD5( results ), SHA2( results, 256 )
+    FROM   autoflowGMPReport
+    WHERE  ID = p_gmpReportID;
+
+  END IF;
+
+END$$
+
 -- SELECTs the blob html_s of the autoflowGMPReport table
 DROP PROCEDURE IF EXISTS download_gmpReportData_html$$
 CREATE PROCEDURE download_gmpReportData_html ( p_personGUID   CHAR(36),
@@ -5592,9 +5752,10 @@ BEGIN
     ELSE
       SELECT @OK AS status;
 
-      SELECT   ID, autoflowHistoryID, autoflowHistoryName, protocolName,
-      	       timeCreated, fileNamePdf
-      FROM     autoflowGMPReport;
+      SELECT   r.ID, r.autoflowHistoryID, r.autoflowHistoryName, r.protocolName,
+      	       r.timeCreated, r.fileNamePdf, h.label
+      FROM     autoflowGMPReport r
+      LEFT JOIN autoflowHistory h ON h.ID = r.autoflowHistoryID;
      
     END IF;
 
