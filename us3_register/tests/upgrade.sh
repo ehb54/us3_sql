@@ -26,6 +26,10 @@ for fixture in absent empty populated interrupted; do
     sql < ../us3_register.sql
     [[ $(run_sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND engine='InnoDB'") == 5 ]]
     [[ $(run_sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_collation='utf8mb4_unicode_ci' AND table_name IN ('people','license')") == 2 ]]
+    run_sql "ALTER TABLE registration_challenge DROP COLUMN pending_profile;
+        INSERT INTO registration_challenge VALUES (UNHEX(REPEAT('01',32)),'test@example.invalid',100,1,UNHEX(REPEAT('02',32)))"
+    sql < ../us3_register.sql
+    [[ $(run_sql 'SELECT COUNT(*) FROM registration_challenge WHERE pending_profile IS NULL') == 1 ]]
     upgraded=$(schema)
     sql < ../us3_register.sql
     [[ $(schema) == "$upgraded" ]]

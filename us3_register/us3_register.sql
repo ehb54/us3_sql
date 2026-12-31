@@ -102,6 +102,11 @@ CREATE TABLE IF NOT EXISTS registration_challenge (
     KEY (email,created_at), KEY (source_hash,created_at), KEY(expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Retain pending desktop details only for the lifetime of the email challenge.
+-- Existing browser challenges remain valid without a profile.
+ALTER TABLE registration_challenge
+    ADD COLUMN IF NOT EXISTS pending_profile TEXT DEFAULT NULL;
+
 CREATE TABLE IF NOT EXISTS registration_device (
     device_hash BINARY(32) PRIMARY KEY,
     user_code CHAR(10) NOT NULL UNIQUE,

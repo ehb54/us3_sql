@@ -15,3 +15,13 @@ Skip the dump only on a verified fresh installation. Check the dump exit status 
 Before reopening writes restore the verified dump into a **clean** isolated replacement database server with the original permissions and settings using `mariadb < "$BACKUP"`. Verify the old schema and records with the legacy handlers and switch back. Never import onto the upgraded schema as that leaves additional tables. After new writes, disable v1 and retain the compatible database and web handlers. A snapshot restore would lose newer registrations. Reconcile all subsequent writes before switching. Never feed a production backup to tests.
 
 Run `tests/upgrade.sh` from this directory for a disposable Docker rehearsal. The synthetic post-upgrade record is deliberately discarded in the isolated restore to prove the rollback boundary.
+
+## Desktop confirmation
+
+Run the upgrade before deploying the profile-aware website. Existing challenge
+rows retain a null pending profile. The new nullable column holds unverified
+registration details until confirmation or expiry cleanup. Keep this table
+out of reporting. Schedule deletion of expired challenges even on idle sites
+with `DELETE FROM us3_register.registration_challenge WHERE expires_at <= UNIX_TIMESTAMP()`.
+Verified reports use people and license, including the selected academic or
+commercial license type. Older incomplete profiles are completed at renewal.
