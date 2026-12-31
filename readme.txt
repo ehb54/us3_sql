@@ -41,7 +41,14 @@ existing database, since it drops and recreates the tables.
    CREATE TABLE IF NOT EXISTS buffercosedLink (...) ENGINE = InnoDB;
    Leave out the DROP TABLE IF EXISTS buffercosedLink ; line before it.
 
-3. Reload the stored procedures:
+3. Follow the dbutils 4.3.0 upgrade instructions. In uslims_upgrade.php,
+   step 9 checks the instance schema before loading stored procedures.
+   It adds instrumentChromaticProfile only when that is the sole missing
+   table. If both tables are missing, complete steps 1 and 2 first.
+   Stop if the schema check fails.
+
+4. Step 9 reloads changed procedures. If loading procedures manually,
+   use the instance account only after both tables are present:
 
    mysql -u user -p database <us3_procedures.sql
 
@@ -53,3 +60,40 @@ that back.
 A development database already at version 4.3.0 needs these steps too.
 In-place upgrades of such a database stop until buffercosedLink exists.
 
+Optima chromatic calibration history
+------------------------------------
+Fresh installs and the dbutils instance upgrade use us3_chromatic_profile.sql.
+Load the table before the hardware procedures. Existing instrument settings
+remain undated and independent. The upgrade does not backfill calibration dates.
+
+After the usual person GUID and password, add_instrument_chromatic_profile
+takes instrument ID, effective UTC time, reference wavelength and chromaticAB.
+Administrators supply the same validated, referenced 611-entry text as the
+instrument editor. Pass SQL NULL for both reference and profile to mark optical
+service. Text-only callers can call record_instrument_optical_service with
+the credentials, instrument ID and effective UTC time. A duplicate start returns 402 without changing history.
+
+get_instrument_chromatic_profile takes the same credentials, instrument ID and
+experiment start in UTC. Convert both times to UTC at the caller. DATETIME(6)
+does not convert them based on the database session time zone. Status 301 means
+the start is missing or no entry covers it. On status 0 the second result set
+contains effectiveFromUTC, RadCalWvl and chromaticAB for the latest entry at or
+before the start. Two NULLs mean a service gap. An all-zero profile is data.
+
+list_instrument_chromatic_profiles takes the same credentials and an instrument
+ID. On status 0 it returns all dated entries newest first, including service
+and future entries. Columns are effectiveFromUTC, RadCalWvl, chromaticAB and
+period (scheduled, current or past at query time in UTC). An empty result
+means no dated history. A current service row means no active calibration.
+Use get_instrument_chromatic_profile for experiment-specific selection.
+
+LIMS version
+------------
+get_lims_version takes the usual person GUID and password. On status 0 the
+second result set has the version, such as 4.3.0. Clients use it to choose
+between procedures of different releases. A LIMS without this procedure is 4.2
+or older, and the call fails there with server error 1305. The version
+bump workflow keeps us3_version.sql the same as VERSION.
+
+Run bash test/chromatic_profile.sh NEW_DATABASE [mysql client options] against
+a test server. The script creates and drops its own database.
