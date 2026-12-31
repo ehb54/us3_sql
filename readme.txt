@@ -53,3 +53,10 @@ that back.
 A development database already at version 4.3.0 needs these steps too.
 In-place upgrades of such a database stop until buffercosedLink exists.
 
+UltraScan III registration
+--------------------------
+us3_register/us3_register.sql contains the schema for the separate website
+registration database. It is independent of the per-institution us3.sql.
+
+The registration script creates or upgrades only us3_register. See
+us3_register/README.md for mandatory backup, migration and rollback steps.
