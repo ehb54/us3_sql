@@ -198,6 +198,13 @@ BEGIN
       END IF;
     END IF;
 
+    -- The data of a signed run is what its report was made from. Clearing it is how a development run replaces it.
+    IF ( l_go = 1 AND p_level IN ( 'experiment', 'rawset' ) AND us3_gmp_data_signed( l_runID ) = 1 ) THEN
+      SET @US3_LAST_ERRNO = @DATA_IN_USE;
+      SET @US3_LAST_ERROR = CONCAT( 'The data of run ', l_runID, ' belongs to a signed GMP run and cannot be deleted' );
+      SET l_go = 0;
+    END IF;
+
     -- What the GMP framework needs, as the Manage Data tool refuses it
     IF ( l_go = 1 AND p_enforce = 1 ) THEN
       SET l_template = CONCAT( '%', l_runID, '%' );
@@ -352,6 +359,27 @@ CREATE PROCEDURE delete_editedData_checked ( p_personGUID       CHAR(36),
 
 BEGIN
   CALL expdel_core( p_personGUID, p_password, 'edit', p_editedDataID, 1, p_expected_version, 'delete_editedData_checked' );
+  SELECT @US3_LAST_ERRNO AS status;
+
+END$$
+
+-- Whether the data of a run ID may be cleared: status 0, or 564 when it belongs to a signed GMP run. The desktop asks
+-- before it removes the links that are deleted ahead of the data. Nothing is written.
+DROP PROCEDURE IF EXISTS check_run_data_clear$$
+CREATE PROCEDURE check_run_data_clear( p_personGUID CHAR(36),
+                                       p_password   VARCHAR(80),
+                                       p_runID      VARCHAR(80) )
+  READS SQL DATA
+
+BEGIN
+  CALL config();
+  SET @US3_LAST_ERRNO = @OK;
+  SET @US3_LAST_ERROR = '';
+
+  IF ( verify_user( p_personGUID, p_password ) = @OK AND us3_gmp_data_signed( p_runID ) = 1 ) THEN
+    SET @US3_LAST_ERRNO = @DATA_IN_USE;
+    SET @US3_LAST_ERROR = CONCAT( 'The data of run ', p_runID, ' belongs to a signed GMP run and cannot be deleted' );
+  END IF;
   SELECT @US3_LAST_ERRNO AS status;
 
 END$$

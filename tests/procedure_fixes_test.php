@@ -469,6 +469,58 @@ function test_delete_eprofile_needs_component_permission()
   assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'delete_eprofile by the owner' );
 }
 
+// A profile is written by those who may change its record, and read by those who may read it
+function test_eprofile_procedures_follow_the_record_permission()
+{
+  $db   = connect();
+  $app  = connect( 'app' );
+  $no   = config_code( 'NOTPERMITTED' );
+  $one  = function ( $type, $id ) use ( $app ) { return q1( $app, "SELECT xml FROM extinctionProfile WHERE componentID = $id AND componentType = '$type'" ); };
+  $get  = function ( $who, $type, $id ) use ( $db ) { return call_proc( $db, 'get_eprofile', $who, array( $id, $type ) ); };
+  $make = function ( $type, $person ) use ( $app ) {
+    if ( $type === 'Buffer' && $person === 2 )
+      return pf_private_buffer();
+    $t = $type === 'Sample' ? 'solution' : strtolower( $type );
+    $app->query( "INSERT INTO $t ( {$t}GUID, description ) VALUES ( UUID(), 'pf-$t' )" );
+    $id = $app->insert_id;
+    $app->query( "INSERT INTO {$t}Person ( {$t}ID, personID ) VALUES ( $id, $person )" );
+    return $id;
+  };
+  foreach ( array( 'Buffer', 'Analyte', 'Sample' ) as $type )
+  {
+    $mine   = $make( $type, 2 );
+    $theirs = $make( $type, 3 );
+    $new = function ( $who, $xml ) use ( $db, $type, $mine ) {
+      return (int) call_proc( $db, 'new_eprofile', $who, array( $mine, $type, 'molarExtinction', $xml ) )[0][0]['status']; };
+    $upd = function ( $who, $pid, $id, $xml ) use ( $db, $type ) {
+      return (int) call_proc( $db, 'update_eprofile', $who, array( $pid, $id, $type, 'molarExtinction', $xml ) )[0][0]['status']; };
+
+    assert_eq( $no, $new( 'analyst2', '<theirs/>' ), "$type: someone else adds a profile" );
+    assert_eq( 0, (int) q1( $app, "SELECT COUNT(*) FROM extinctionProfile WHERE componentID = $mine AND componentType = '$type'" ), "$type: nothing stored" );
+    assert_eq( 0, $new( 'analyst', '<mine/>' ), "$type: the owner adds one" );
+    $pid = (int) q1( $app, "SELECT profileID FROM extinctionProfile WHERE componentID = $mine AND componentType = '$type'" );
+
+    assert_eq( $no, $upd( 'analyst2', $pid, $mine, '<theirs/>' ), "$type: someone else changes it" );
+    assert_eq( $no, $upd( 'analyst2', $pid, $theirs, '<theirs/>' ), "$type: someone else moves it to their record" );
+    assert_eq( '<mine/>', $one( $type, $mine ), "$type: unchanged" );
+    assert_eq( 0, $upd( 'analyst', $pid, $mine, '<mine2/>' ), "$type: the owner changes it" );
+    assert_eq( 0, $upd( 'admin', $pid, $mine, '<admin/>' ), "$type: an administrator changes it" );
+
+    assert_eq( '<admin/>', $get( 'analyst', $type, $mine )[1][0]['xml'], "$type: the owner reads it" );
+    assert_eq( '<admin/>', $get( 'admin', $type, $mine )[1][0]['xml'], "$type: an administrator reads it" );
+    $other = $get( 'analyst2', $type, $mine );
+    assert_eq( $no, (int) $other[0][0]['status'], "$type: someone else is refused" );
+    assert_eq( 1, count( $other ), "$type: and gets no rows" );
+    list( $guid, $pw ) = person( 'analyst2' );
+    assert_eq( 0, (int) q1( $db, "SELECT count_eprofile( '$guid', '$pw', $mine, '$type' )" ), "$type: nor a count" );
+  }
+  $public = pf_private_buffer();
+  $app->query( "UPDATE bufferPerson SET personID = 3, private = 0 WHERE bufferID = $public" );
+  $app->query( "INSERT INTO extinctionProfile ( componentID, componentType, valueType, xml ) VALUES ( $public, 'Buffer', 'molarExtinction', '<public/>' )" );
+  assert_eq( '<public/>', $get( 'analyst', 'Buffer', $public )[1][0]['xml'], 'anyone reads the profile of a public buffer' );
+  assert_eq( $no, (int) call_proc( $db, 'new_eprofile', 'analyst', array( $public, 'Buffer', 'molarExtinction', '<x/>' ) )[0][0]['status'], 'but not writes it' );
+}
+
 function test_new_solution_buffer_needs_a_readable_buffer()
 {
   $db  = connect();
