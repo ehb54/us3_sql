@@ -191,6 +191,8 @@ function test_move_to_history_keeps_the_stages_row_with_reporting_completed()
 {
   $db = connect();
   list( $run ) = new_run();
+  $report = new_report_row( $db );
+  $db->query( "INSERT INTO autoflowReportRunState (autoflowID, reportID) VALUES ($run, $report)" );
   $r = call_proc( $db, 'new_autoflow_history_record', 'analyst', array( $run ) );
   assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'history copy' );
   $r = call_proc( $db, 'delete_autoflow_record_by_id', 'analyst', array( $run ) );
@@ -200,6 +202,8 @@ function test_move_to_history_keeps_the_stages_row_with_reporting_completed()
   assert_eq( 1, q1( $db, "SELECT COUNT(*) FROM autoflowHistory WHERE ID = $run" ), 'history row' );
   assert_eq( 'COMPLETED', stage_value( 'reporting', $run ), 'stages row kept, reporting completed' );
   assert_eq( 'unknown', stage_value( 'esigning', $run ), 'esigning stays free' );
+
+  assert_eq( 1, q1( $db, "SELECT COUNT(*) FROM autoflowReportRunState WHERE autoflowID = $run AND reportID = $report" ), 'archived report state kept' );
 
   // Signing an archived run's report can take the claim under the kept run lock
   assert_eq( config_code( 'OK' ), claim( $db, 'claim_take', 'analyst', 'esigning', $run, uuid() )['status'], 'esigning claim on a history run' );

@@ -459,7 +459,9 @@ CREATE  TABLE IF NOT EXISTS autoflowReport (
   reportMaskJson json,
   aprofileID    int(11) NULL,
   PRIMARY KEY (reportID) ,
-  INDEX ndx_autoflowReport_aprofileID (aprofileID) )
+  INDEX ndx_autoflowReport_aprofileID (aprofileID) ,
+  CONSTRAINT fk_autoflowReport_aprofileID FOREIGN KEY (aprofileID)
+    REFERENCES analysisprofile (aprofileID) ON DELETE RESTRICT ON UPDATE RESTRICT )
 ENGINE = InnoDB;
 
 -- ---------------------------------------------------
@@ -496,7 +498,11 @@ CREATE TABLE autoflowReportRunState (
   reportID      int(11)  NOT NULL,
   tripleDropped longtext NULL,
   PRIMARY KEY (autoflowID, reportID) ,
-  INDEX ndx_autoflowReportRunState_reportID (reportID) )
+  INDEX ndx_autoflowReportRunState_reportID (reportID) ,
+  CONSTRAINT fk_autoflowReportRunState_reportID FOREIGN KEY (reportID)
+    REFERENCES autoflowReport (reportID) ON DELETE RESTRICT ON UPDATE RESTRICT ,
+  CONSTRAINT fk_autoflowReportRunState_autoflowID FOREIGN KEY (autoflowID)
+    REFERENCES autoflowStages (autoflowID) ON DELETE RESTRICT ON UPDATE RESTRICT )
 ENGINE = InnoDB;
 
 -- ---------------------------------------------------
@@ -1144,15 +1150,18 @@ ENGINE = InnoDB;
 
 -- -----------------------------------------------------
 -- Table experimentRunReservation
--- Run IDs each investigator has used, unique per investigator. It has no foreign key,
--- so experiments that already share a run ID share one reservation.
+-- One reservation per investigator and run ID, shared by legacy duplicate experiments.
+-- experimentPerson holds the investigator and experiment holds the run ID.
+-- Neither table alone supplies the pair for a foreign key.
 -- -----------------------------------------------------
 DROP TABLE IF EXISTS experimentRunReservation ;
 
 CREATE  TABLE IF NOT EXISTS experimentRunReservation (
   personID int(11) NOT NULL ,
   runID VARCHAR(80) NOT NULL ,
-  PRIMARY KEY (personID, runID) )
+  PRIMARY KEY (personID, runID) ,
+  CONSTRAINT fk_experimentRunReservation_personID FOREIGN KEY (personID)
+    REFERENCES people (personID) ON DELETE RESTRICT ON UPDATE RESTRICT )
 ENGINE = InnoDB;
 
 

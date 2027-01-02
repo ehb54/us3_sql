@@ -52,6 +52,15 @@ function test_delete_aprofile_deletes_the_profile_and_its_reports_for_the_protoc
   assert_eq( config_code( 'NOTPERMITTED' ), (int) $r[0][0]['status'], 'not the protocol owner' );
   assert_eq( 1, q1( $app, "SELECT COUNT(*) FROM analysisprofile WHERE aprofileID = $prof" ), 'kept' );
 
+  list( $run ) = new_run();
+  $app->query( "INSERT INTO autoflowReportRunState (autoflowID, reportID) VALUES ($run, $rep)" );
+  $r = call_proc( $db, 'delete_aprofile', 'analyst', array( $prof ) );
+  assert_eq( 554, (int) $r[0][0]['status'], 'report in use' );
+  assert_eq( 1, q1( $app, "SELECT COUNT(*) FROM autoflowReportItem WHERE reportID = $rep" ), 'report items intact' );
+  $r = call_proc( $db, 'delete_autoflow_record_by_id', 'analyst', array( $run ) );
+  assert_true( (int) $r[0][0]['status'] !== 0, 'run still in use' );
+  assert_eq( 1, q1( $app, "SELECT COUNT(*) FROM autoflow WHERE ID = $run" ), 'live run intact' );
+  $app->query( "DELETE FROM autoflowReportRunState WHERE autoflowID = $run" );
   $r = call_proc( $db, 'delete_aprofile', 'analyst', array( $prof ) );
   assert_eq( config_code( 'OK' ), (int) $r[0][0]['status'], 'owner deletes' );
   assert_eq( 0, q1( $app, "SELECT COUNT(*) FROM analysisprofile WHERE aprofileID = $prof" ), 'profile gone' );

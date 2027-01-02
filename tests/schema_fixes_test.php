@@ -270,3 +270,41 @@ function test_the_duplicate_run_id_check_is_the_investigators()
   list( $status ) = new_experiment_call( $db, 'analyst', 'sf-shared-name', 3 );
   assert_eq( config_code( 'OK' ), $status, 'operator, the same run ID for another investigator' );
 }
+
+function test_report_and_reservation_foreign_keys()
+{
+  $db = connect( 'app' );
+  list( $run ) = new_run();
+  $report = new_report_row( $db );
+  foreach ( array(
+    "UPDATE autoflowReport SET aprofileID = -1 WHERE reportID = $report",
+    "INSERT INTO autoflowReportRunState (autoflowID, reportID) VALUES (-1, $report)",
+    "INSERT INTO autoflowReportRunState (autoflowID, reportID) VALUES ($run, -1)",
+    "INSERT INTO experimentRunReservation (personID, runID) VALUES (-1, 'missing')"
+  ) as $sql )
+  {
+    try
+    {
+      $db->query( $sql );
+      throw new TestFailure( "accepted missing parent: $sql" );
+    }
+    catch ( mysqli_sql_exception $e )
+    {
+      assert_eq( 1452, $e->getCode(), $sql );
+    }
+  }
+}
+
+function test_reviewed_enum_defaults_and_overrides()
+{
+  $db = connect( 'app' );
+  $db->query( "SET SESSION sql_mode = 'STRICT_TRANS_TABLES'" );
+  $db->query( "INSERT INTO autoflow (protName) VALUES ('default-radius')" );
+  assert_eq( 'YES', q1( $db, "SELECT corrRadii FROM autoflow WHERE ID = {$db->insert_id}" ), 'implicit radius correction' );
+  $db->query( "INSERT INTO autoflow (protName, corrRadii) VALUES ('explicit-radius', 'NO')" );
+  assert_eq( 'NO', q1( $db, "SELECT corrRadii FROM autoflow WHERE ID = {$db->insert_id}" ), 'explicit radius correction' );
+  $db->query( "INSERT INTO spectrum (componentID, lambda, molarCoefficient) VALUES (1, 280, 1)" );
+  assert_eq( 'Buffer', q1( $db, "SELECT componentType FROM spectrum WHERE spectrumID = {$db->insert_id}" ), 'implicit spectrum type' );
+  $db->query( "INSERT INTO spectrum (componentID, lambda, molarCoefficient, componentType) VALUES (1, 280, 1, 'Analyte')" );
+  assert_eq( 'Analyte', q1( $db, "SELECT componentType FROM spectrum WHERE spectrumID = {$db->insert_id}" ), 'explicit spectrum type' );
+}

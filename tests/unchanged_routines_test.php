@@ -22,6 +22,9 @@ function changed_routines()
     // Schema fixes
     'release_run_reservations', 'new_experiment', 'update_experiment', 'delete_experiment', 'clear_data_for_experiment',
     'new_aprofile', 'create_buffer_component', 'update_autoflow_report_at_import_for_run', 'get_report_info_by_id_for_run',
+    // Append audit events against the current row even in an older transaction.
+    'update_autoflowStatusAnalysisFitmen_record', 'update_autoflowStatusAnalysisCancel_record',
+    'update_autoflowStatusAnalysisFitmen_record_old',
     // Procedure fixes
     'check_user', 'check_user_email', 'delete_aprofile', 'new_cell_experiment', 'new_speedstep', 'delete_run_pcsa_recs',
     'clear_autoflowGMPReportRecord', 'clear_referenceScanRecord', 'set_person_grev_status', 'unset_person_grev_status',

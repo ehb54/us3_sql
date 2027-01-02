@@ -450,8 +450,6 @@ BEGIN
              opticsFailedType, filenameProtDevDataDisk
       FROM   autoflow WHERE ID = p_ID;
     SET copied = ROW_COUNT();
-    
-    SET @LAST_INSERT_ID = LAST_INSERT_ID();
 
     -- The run's stages row stays for the run's whole life as its run lock.
     -- A run in history has finished reporting.
@@ -460,6 +458,7 @@ BEGIN
       SET @US3_LAST_ERROR = 'MySQL: no autoflow record was copied to history';
 
     ELSE
+      SET @LAST_INSERT_ID = p_ID;
       INSERT INTO autoflowStages ( autoflowID, reporting ) VALUES ( p_ID, 'COMPLETED' )
         ON DUPLICATE KEY UPDATE reporting = 'COMPLETED';
     END IF;
@@ -550,7 +549,7 @@ CREATE PROCEDURE delete_autoflow_record_by_id ( p_personGUID    CHAR(36),
                 			      p_ID            INT )
   MODIFIES SQL DATA
 
-BEGIN
+delete_run: BEGIN
   DECLARE count_records INT;	
   DECLARE count_records_stages INT;	
 
@@ -575,6 +574,14 @@ BEGIN
     IF ( count_records = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'Record cannot be deleted as it does not exist for current experiment run';   
+
+    ELSEIF NOT EXISTS ( SELECT 1 FROM autoflowHistory WHERE ID = p_ID )
+           AND EXISTS ( SELECT 1 FROM autoflowReportRunState WHERE autoflowID = p_ID ) THEN
+      -- The stage lock cannot be removed while report state depends on it.
+      SET @US3_LAST_ERRNO = @ERROR;
+      SET @US3_LAST_ERROR = 'The run still has report state';
+      SELECT @US3_LAST_ERRNO AS status;
+      LEAVE delete_run;
 
     ELSE
       DELETE FROM autoflow
@@ -4666,47 +4673,28 @@ CREATE PROCEDURE update_autoflowStatusAnalysisFitmen_record ( p_personGUID    CH
   MODIFIES SQL DATA  
 
 BEGIN
-  DECLARE count_records INT;
-  DECLARE analysis_json TEXT;
   DECLARE p_AnalysisAction_plus_date TEXT;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  SELECT     COUNT(*)
-  INTO       count_records
-  FROM       autoflowStatus
-  WHERE      ID = p_ID AND autoflowID = p_autoflowID;
-
-  SELECT     analysis
-  INTO       analysis_json
-  FROM       autoflowStatus
-  WHERE     ID = p_ID AND autoflowID = p_autoflowID;
-  
   SELECT concat( p_AnalysisAction, '; ', DATE_FORMAT(timestamp2UTC( NOW() ), '%Y-%m-%d %H:%i:%s'))
   INTO   p_AnalysisAction_plus_date;
 
   IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
-    IF ( count_records = 0 ) THEN
+    -- Use the current row for both the first event and later appends. A
+    -- separate snapshot read can miss another writer's first event.
+    UPDATE autoflowStatus
+    SET    analysis = IF( analysis IS NULL,
+                         JSON_OBJECT( p_AnalysisTriple, p_AnalysisAction_plus_date ),
+                         JSON_ARRAY_APPEND( analysis, '$', JSON_OBJECT( p_AnalysisTriple, p_AnalysisAction_plus_date ) ) )
+    WHERE  ID = p_ID AND autoflowID = p_autoflowID;
+
+    IF ( ROW_COUNT() = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
-
-    ELSE
-      IF ( analysis_json IS NULL ) THEN 
-        UPDATE   autoflowStatus
-        SET      analysis  = JSON_OBJECT(p_AnalysisTriple, p_AnalysisAction_plus_date )
-        WHERE    ID = p_ID AND autoflowID = p_autoflowID;
-
-      ELSE
-         UPDATE  autoflowStatus
-         SET     analysis = JSON_ARRAY_APPEND(analysis, '$', JSON_OBJECT(p_AnalysisTriple, p_AnalysisAction_plus_date))
-         WHERE   ID = p_ID AND autoflowID = p_autoflowID;
-
-      END IF;
-
     END IF;
-
   END IF;
 
   SELECT @US3_LAST_ERRNO AS status;
@@ -4727,47 +4715,28 @@ CREATE PROCEDURE update_autoflowStatusAnalysisCancel_record ( p_personGUID    CH
   MODIFIES SQL DATA  
 
 BEGIN
-  DECLARE count_records INT;
-  DECLARE analysisCancel_json TEXT;
   DECLARE p_CancelAction_plus_date TEXT;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  SELECT     COUNT(*)
-  INTO       count_records
-  FROM       autoflowStatus
-  WHERE      ID = p_ID AND autoflowID = p_autoflowID;
-
-  SELECT     analysisCancel
-  INTO       analysisCancel_json
-  FROM       autoflowStatus
-  WHERE     ID = p_ID AND autoflowID = p_autoflowID;
-  
   SELECT concat( p_CancelAction, '; ', DATE_FORMAT(timestamp2UTC( NOW() ), '%Y-%m-%d %H:%i:%s'))
   INTO   p_CancelAction_plus_date;
 
   IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
-    IF ( count_records = 0 ) THEN
+    -- Use the current row for both the first event and later appends. A
+    -- separate snapshot read can miss another writer's first event.
+    UPDATE autoflowStatus
+    SET    analysisCancel = IF( analysisCancel IS NULL,
+                         JSON_OBJECT( p_CancelTriples, p_CancelAction_plus_date ),
+                         JSON_ARRAY_APPEND( analysisCancel, '$', JSON_OBJECT( p_CancelTriples, p_CancelAction_plus_date ) ) )
+    WHERE  ID = p_ID AND autoflowID = p_autoflowID;
+
+    IF ( ROW_COUNT() = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
-
-    ELSE
-      IF ( analysisCancel_json IS NULL ) THEN 
-        UPDATE   autoflowStatus
-        SET      analysisCancel  = JSON_OBJECT(p_CancelTriples, p_CancelAction_plus_date )
-        WHERE    ID = p_ID AND autoflowID = p_autoflowID;
-
-      ELSE
-         UPDATE  autoflowStatus
-         SET     analysisCancel = JSON_ARRAY_APPEND(analysisCancel, '$', JSON_OBJECT(p_CancelTriples, p_CancelAction_plus_date ))
-         WHERE   ID = p_ID AND autoflowID = p_autoflowID;
-
-      END IF;
-
     END IF;
-
   END IF;
 
   SELECT @US3_LAST_ERRNO AS status;
@@ -4790,43 +4759,23 @@ CREATE PROCEDURE update_autoflowStatusAnalysisFitmen_record_old ( p_personGUID  
   MODIFIES SQL DATA  
 
 BEGIN
-  DECLARE count_records INT;
-  DECLARE analysis_json TEXT;
-
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  SELECT     COUNT(*)
-  INTO       count_records
-  FROM       autoflowStatus
-  WHERE      ID = p_ID AND autoflowID = p_autoflowID;
-
-  SELECT     analysis
-  INTO       analysis_json
-  FROM       autoflowStatus
-  WHERE     ID = p_ID AND autoflowID = p_autoflowID;
-  
   IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
-    IF ( count_records = 0 ) THEN
+    -- Use the current row for both the first event and later appends. A
+    -- separate snapshot read can miss another writer's first event.
+    UPDATE autoflowStatus
+    SET    analysis = IF( analysis IS NULL,
+                         p_AnalysisJson,
+                         JSON_ARRAY_APPEND( analysis, '$', JSON_OBJECT( p_AnalysisTriple, p_AnalysisAction ) ) )
+    WHERE  ID = p_ID AND autoflowID = p_autoflowID;
+
+    IF ( ROW_COUNT() = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
-
-    ELSE
-      IF ( analysis_json IS NULL ) THEN 
-        UPDATE   autoflowStatus
-        SET      analysis  = p_AnalysisJson
-        WHERE    ID = p_ID AND autoflowID = p_autoflowID;
-
-      ELSE
-         UPDATE  autoflowStatus
-         SET     analysis = JSON_ARRAY_APPEND(analysis, '$', JSON_OBJECT(p_AnalysisTriple, p_AnalysisAction))
-         WHERE   ID = p_ID AND autoflowID = p_autoflowID;
-
-      END IF;
-
     END IF;
-
   END IF;
 
   SELECT @US3_LAST_ERRNO AS status;
@@ -5930,9 +5879,10 @@ BEGIN
     IF ( ROW_COUNT() = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no e-signature record was copied to history';
+    ELSE
+      -- This insert copies an explicit ID and does not generate a session ID.
+      SET @LAST_INSERT_ID = p_ID;
     END IF;
-    
-    SET @LAST_INSERT_ID = LAST_INSERT_ID();
 
   END IF;
 
