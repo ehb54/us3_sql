@@ -194,6 +194,15 @@ function test_run_ids_are_reserved_per_investigator()
   list( $status ) = new_experiment_call( $db, 'admin', 'sf-run-1', 2 );
   assert_eq( 403, $status, 'refused for the investigator, whoever creates it' );
 
+  // The same spelling for another person must not make either lookup ambiguous.
+  list( $status, $other ) = new_experiment_call( $db, 'admin', 'SF-RUN-1', 3 );
+  assert_eq( 0, $status, 'another investigator may use that run ID' );
+  foreach ( array( 2 => $e1, 3 => $other ) as $person => $expected )
+  {
+    $r = call_proc( $db, 'get_experiment_info_by_runID', 'admin', array( 'sf-run-1', $person ) );
+    assert_eq( $expected, (int) $r[1][0]['experimentID'], 'lookup scoped to the investigator' );
+  }
+
   // Rename frees the old run ID and reserves the new one
   list( $lab, $inst ) = experiment_setup();
   $guid = q1( $db, "SELECT experimentGUID FROM experiment WHERE experimentID = $e1" );
@@ -222,10 +231,18 @@ function test_existing_duplicate_run_ids_share_one_reservation()
   $e2 = $app->insert_id;
   $app->query( "INSERT INTO experimentPerson ( experimentID, personID ) VALUES ( $e2, 2 )" );
 
+  foreach ( array( 'admin', 'analyst' ) as $who )
+  {
+    $r = call_proc( $db, 'get_experiment_info_by_runID', $who, array( 'SF-DUP', 2 ) );
+    assert_eq( 403, (int) $r[0][0]['status'], "reject ambiguous run for $who" );
+    assert_eq( 1, count( $r ), 'no arbitrary experiment returned' );
+  }
   call_proc( $db, 'delete_experiment', 'analyst', array( $e1 ) );
   assert_eq( 1, reservations( 2, 'sf-dup' ), 'kept while another experiment uses it' );
   call_proc( $db, 'delete_experiment', 'analyst', array( $e2 ) );
   assert_eq( 0, reservations( 2, 'sf-dup' ), 'released with the last one' );
+  $r = call_proc( $db, 'get_experiment_info_by_runID', 'analyst', array( 'sf-dup', 2 ) );
+  assert_eq( 301, (int) $r[0][0]['status'], 'no match still returns NOROWS' );
 }
 
 function test_a_failed_experiment_save_leaves_no_reservation()
@@ -307,4 +324,54 @@ function test_reviewed_enum_defaults_and_overrides()
   assert_eq( 'Buffer', q1( $db, "SELECT componentType FROM spectrum WHERE spectrumID = {$db->insert_id}" ), 'implicit spectrum type' );
   $db->query( "INSERT INTO spectrum (componentID, lambda, molarCoefficient, componentType) VALUES (1, 280, 1, 'Analyte')" );
   assert_eq( 'Analyte', q1( $db, "SELECT componentType FROM spectrum WHERE spectrumID = {$db->insert_id}" ), 'explicit spectrum type' );
+}
+
+function test_run_identity_is_stable_across_case_and_legacy_duplicates()
+{
+  $db = connect();
+  $app = connect( 'app' );
+  list( $lab, $inst ) = experiment_setup();
+  list( $status, $id ) = new_experiment_call( $db, 'analyst', 'Identity-A', 2 );
+  assert_eq( 0, $status, 'create' );
+  $guid = q1( $db, "SELECT experimentGUID FROM experiment WHERE experimentID = $id" );
+  $save = function ( $input, $name ) use ( $db, $id, $lab, $inst ) {
+    $r = call_proc( $db, 'update_experiment', 'analyst', array( $id, $input, null, $name, $lab, $inst, 2,
+                  null, null, 'velocity', 'RA', '', 20.0, 'sf', '', '' ) );
+    return (int) $r[0][0]['status'];
+  };
+  assert_eq( 403, new_experiment_call( $db, 'analyst', 'identity-a', 2 )[0], 'case variant is taken' );
+  assert_eq( 204, $save( uuid(), 'identity-b' ), 'reject a different GUID' );
+  assert_eq( 204, $save( null, 'identity-b' ), 'reject missing GUID' );
+  assert_eq( 0, reservations( 2, 'identity-b' ), 'failed update did not reserve a new name' );
+  assert_eq( 'Identity-A', q1( $db, "SELECT runID FROM experiment WHERE experimentID = $id" ), 'original name' );
+  assert_eq( 0, $save( strtoupper( $guid ), 'identity-a' ), 'case-only rename' );
+  assert_eq( $guid, q1( $db, "SELECT experimentGUID FROM experiment WHERE experimentID = $id" ), 'original GUID' );
+  assert_eq( 'identity-a', q1( $db, "SELECT runID FROM experimentRunReservation WHERE personID = 2 AND runID = 'Identity-A'" ), 'reservation spelling' );
+  $app->query( "UPDATE experiment SET experimentGUID = NULL WHERE experimentID = $id" );
+  assert_eq( 0, $save( $guid, 'identity-a' ), 'fill a missing legacy GUID once' );
+  assert_eq( 204, $save( uuid(), 'identity-a' ), 'assigned GUID is protected' );
+  foreach ( array( 'analyst', 'admin' ) as $who )
+  {
+    $r = call_proc( $db, 'get_experiment_info_by_runID', $who, array( 'IDENTITY-A', 2 ) );
+    assert_eq( $id, (int) $r[1][0]['experimentID'], "unambiguous lookup for $who" );
+  }
+}
+
+function test_reservations_follow_account_deletion_and_rollback()
+{
+  $db = connect( 'app' );
+  list( $status, $id ) = new_experiment_call( connect(), 'analyst', 'sf-remove-account', 3 );
+  assert_eq( 0, $status, 'create experiment for second investigator' );
+  $db->begin_transaction();
+  try
+  {
+    $db->query( 'DELETE FROM people WHERE personID = 3' );
+    assert_eq( 0, (int) q1( $db, 'SELECT COUNT(*) FROM experimentRunReservation WHERE personID = 3' ), 'reservations removed' );
+    assert_eq( 1, (int) q1( $db, "SELECT COUNT(*) FROM experiment WHERE experimentID = $id" ), 'experiment retained' );
+  }
+  finally
+  {
+    $db->rollback();
+  }
+  assert_eq( 1, reservations( 3, 'sf-remove-account' ), 'rollback restores reservation' );
 }

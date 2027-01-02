@@ -354,7 +354,7 @@ CREATE PROCEDURE update_experiment ( p_personGUID   CHAR(36),
                                      p_centrifugeProtocol TEXT )
   MODIFIES SQL DATA
 
-BEGIN
+save_experiment: BEGIN
   DECLARE l_count_runID  INT;
   DECLARE l_expGUID      CHAR(36);
   DECLARE l_oldRunID     VARCHAR(80);
@@ -392,11 +392,19 @@ BEGIN
     AND    p.personID IN ( SELECT personID FROM experimentPerson WHERE experimentID = p_experimentID );
 
     -- A changed run ID is reserved for each investigator before the rename
-    SELECT runID
-    INTO   l_oldRunID
+    SELECT runID, experimentGUID
+    INTO   l_oldRunID, l_expGUID
     FROM   experiment
     WHERE  experimentID = p_experimentID
     FOR UPDATE;
+
+    -- A name match does not authorize replacing the identity of a saved experiment.
+    IF p_expGUID IS NULL OR ( NULLIF( l_expGUID, '' ) IS NOT NULL AND l_expGUID <> p_expGUID ) THEN
+      SET @US3_LAST_ERRNO = @BADGUID;
+      SET @US3_LAST_ERROR = 'MySQL: experiment GUID does not match the saved experiment';
+      SELECT @US3_LAST_ERRNO AS status;
+      LEAVE save_experiment;
+    END IF;
 
     IF ( l_count_runID = 0 AND NOT ( l_oldRunID = p_runID ) ) THEN
       SET l_renamed = 1;
@@ -416,62 +424,41 @@ BEGIN
       SET @US3_LAST_ERROR = "MySQL: Duplicate runID in experiment table";
 
     ELSE
-      -- Keep MySQL from having trouble with duplicate GUID's
-      SELECT experimentGUID
-      INTO   l_expGUID
-      FROM   experiment
-      WHERE  experimentID = p_experimentID;
-
       IF ( p_runType != 'RI' ) THEN
         SET p_RIProfile = '';
       END IF;
 
-      IF ( STRCMP( l_expGUID, p_expGUID ) = 0 ) THEN
-        UPDATE experiment SET
-          -- don't update experimentGUID here
-          projectID          = p_projectID,
-          runID              = p_runID,
-          labID              = p_labID,
-          instrumentID       = p_instrumentID,
-          operatorID         = p_operatorID,
-          rotorID            = p_rotorID,
-          rotorCalibrationID = p_calibrationID,
-          type               = p_type,
-          runType            = p_runType,
-          RIProfile          = p_RIProfile,
-          runTemp            = p_runTemp,
-          label              = p_label,
-          comment            = p_comment,
-          centrifugeProtocol = p_centrifugeProtocol,
-          dateUpdated        = NOW()
-        WHERE experimentID   = p_experimentID;
+      UPDATE experiment SET
+        experimentGUID     = COALESCE( NULLIF( experimentGUID, '' ), p_expGUID ),
+        projectID          = p_projectID,
+        runID              = p_runID,
+        labID              = p_labID,
+        instrumentID       = p_instrumentID,
+        operatorID         = p_operatorID,
+        rotorID            = p_rotorID,
+        rotorCalibrationID = p_calibrationID,
+        type               = p_type,
+        runType            = p_runType,
+        RIProfile          = p_RIProfile,
+        runTemp            = p_runTemp,
+        label              = p_label,
+        comment            = p_comment,
+        centrifugeProtocol = p_centrifugeProtocol,
+        dateUpdated        = NOW()
+      WHERE experimentID   = p_experimentID;
 
-      ELSE
-        UPDATE experiment SET
-          experimentGUID     = p_expGUID,
-          projectID          = p_projectID,
-          runID              = p_runID,
-          labID              = p_labID,
-          instrumentID       = p_instrumentID,
-          operatorID         = p_operatorID,
-          rotorID            = p_rotorID,
-          rotorCalibrationID = p_calibrationID,
-          type               = p_type,
-          runType            = p_runType,
-          RIProfile          = p_RIProfile,
-          runTemp            = p_runTemp,
-          label              = p_label,
-          comment            = p_comment,
-          centrifugeProtocol = p_centrifugeProtocol,
-          dateUpdated        = NOW()
-        WHERE experimentID   = p_experimentID;
+      IF ( duplicate_key = 1 ) THEN
+        SET @US3_LAST_ERRNO = @INSERTDUP;
+        SET @US3_LAST_ERROR = "MySQL: Duplicate entry for experimentGUID field";
 
-        IF ( duplicate_key = 1 ) THEN
-          SET @US3_LAST_ERRNO = @INSERTDUP;
-          SET @US3_LAST_ERROR = "MySQL: Duplicate entry for experimentGUID field";
-    
-        END IF;
+      END IF;
 
+      IF l_renamed = 0 AND BINARY l_oldRunID <> BINARY p_runID AND @US3_LAST_ERRNO = @OK THEN
+        -- Same key under the database collation, different spelling.
+        UPDATE experimentRunReservation r
+        JOIN experimentPerson ep ON ep.personID = r.personID AND ep.experimentID = p_experimentID
+        SET r.runID = p_runID
+        WHERE r.runID = l_oldRunID;
       END IF;
 
       IF ( l_renamed = 1 AND @US3_LAST_ERRNO = @OK ) THEN
@@ -620,6 +607,7 @@ CREATE PROCEDURE get_experiment_info_by_runID ( p_personGUID CHAR(36),
 
 BEGIN
   DECLARE count_experiments INT;
+  DECLARE matched_id INT;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -627,8 +615,8 @@ BEGIN
 
   IF ( verify_userlevel( p_personGUID, p_password, @US3_ADMIN ) = @OK ) THEN
     -- This is an admin; he can get more info
-    SELECT COUNT(*)
-    INTO   count_experiments
+    SELECT COUNT(*), MIN(exp.experimentID)
+    INTO   count_experiments, matched_id
     FROM   experiment exp, experimentPerson ep
     WHERE  exp.experimentID = ep.experimentID
     AND    ep.personID      = p_ID
@@ -648,32 +636,9 @@ BEGIN
 
       SELECT @US3_LAST_ERRNO AS status;
 
-    ELSE
-      SELECT @OK AS status;
-
-      SELECT projectID, ep.experimentID, experimentGUID, labID, instrumentID, 
-             operatorID, rotorID, rotorCalibrationID, type, runTemp, label, comment, 
-             centrifugeProtocol, timestamp2UTC( dateUpdated ) AS UTC_dateUpdated, 
-             personID, runType, RIProfile
-      FROM   experiment exp, experimentPerson ep
-      WHERE  exp.experimentID   = ep.experimentID
-      AND    ep.personID        = p_ID
-      AND    runID              = p_runID;
-
-    END IF;
-
-  ELSEIF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
-    SELECT COUNT(*)
-    INTO   count_experiments
-    FROM   experiment exp, experimentPerson ep
-    WHERE  exp.experimentID = ep.experimentID
-    AND    ep.personID      = @US3_ID
-    AND    runID            = p_runID;
-
-    IF ( count_experiments = 0 ) THEN
-      SET @US3_LAST_ERRNO = @NOROWS;
-      SET @US3_LAST_ERROR = 'MySQL: no rows returned';
-
+    ELSEIF count_experiments > 1 THEN
+      SET @US3_LAST_ERRNO = @DUPFIELD;
+      SET @US3_LAST_ERROR = 'MySQL: multiple experiments match this investigator and run ID';
       SELECT @US3_LAST_ERRNO AS status;
 
     ELSE
@@ -685,6 +650,41 @@ BEGIN
              personID, runType, RIProfile
       FROM   experiment exp, experimentPerson ep
       WHERE  exp.experimentID   = ep.experimentID
+      AND    exp.experimentID   = matched_id
+      AND    ep.personID        = p_ID
+      AND    runID              = p_runID;
+
+    END IF;
+
+  ELSEIF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+    SELECT COUNT(*), MIN(exp.experimentID)
+    INTO   count_experiments, matched_id
+    FROM   experiment exp, experimentPerson ep
+    WHERE  exp.experimentID = ep.experimentID
+    AND    ep.personID      = @US3_ID
+    AND    runID            = p_runID;
+
+    IF ( count_experiments = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NOROWS;
+      SET @US3_LAST_ERROR = 'MySQL: no rows returned';
+
+      SELECT @US3_LAST_ERRNO AS status;
+
+    ELSEIF count_experiments > 1 THEN
+      SET @US3_LAST_ERRNO = @DUPFIELD;
+      SET @US3_LAST_ERROR = 'MySQL: multiple experiments match this investigator and run ID';
+      SELECT @US3_LAST_ERRNO AS status;
+
+    ELSE
+      SELECT @OK AS status;
+
+      SELECT projectID, ep.experimentID, experimentGUID, labID, instrumentID, 
+             operatorID, rotorID, rotorCalibrationID, type, runTemp, label, comment, 
+             centrifugeProtocol, timestamp2UTC( dateUpdated ) AS UTC_dateUpdated, 
+             personID, runType, RIProfile
+      FROM   experiment exp, experimentPerson ep
+      WHERE  exp.experimentID   = ep.experimentID
+      AND    exp.experimentID   = matched_id
       AND    ep.personID        = @US3_ID
       AND    runID              = p_runID;
 

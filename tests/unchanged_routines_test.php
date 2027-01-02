@@ -20,7 +20,7 @@ function changed_routines()
     // The legacy VEL-MWL writer also stores decisionByID as a JSON number.
     'update_autoflowAnalysisVelMwl_channel_decision',
     // Schema fixes
-    'release_run_reservations', 'new_experiment', 'update_experiment', 'delete_experiment', 'clear_data_for_experiment',
+    'get_experiment_info_by_runID', 'release_run_reservations', 'new_experiment', 'update_experiment', 'delete_experiment', 'clear_data_for_experiment',
     'new_aprofile', 'create_buffer_component', 'update_autoflow_report_at_import_for_run', 'get_report_info_by_id_for_run',
     // Append audit events against the current row even in an older transaction.
     'update_autoflowStatusAnalysisFitmen_record', 'update_autoflowStatusAnalysisCancel_record',
