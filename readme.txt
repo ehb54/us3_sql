@@ -22,6 +22,33 @@ date it's a little more difficult, because there are some records that get
 populated in there as part of the setup process too. However, I believe I
 have scripts that can be used to refresh that too.
 
+Since 4.3.0 the procedures use tables and columns that us3.sql creates and an
+in-place upgrade adds (row versions, run ID reservations, report links). Reload
+them on an existing instance only after it has the release's schema. Use
+us3lims_dbutils' uslims_upgrade.php for upgrades. Never reload us3.sql over
+an existing instance.
+
+Run IDs are unique per investigator using the database collation. Different
+investigators may use the same name. Older experiments sharing a name for one
+investigator are preserved. get_experiment_info_by_runID returns DUPFIELD
+(403) without an experiment row for an ambiguous match. Identify the intended
+experiment by ID before resolving duplicate names. A save cannot replace a
+stored experiment GUID. A legacy blank GUID may be assigned once.
+
+Reservations follow the investigator account. If the existing account policy
+allows deletion, its reservations are removed with it. This foreign key does
+not delete experiments or change other account deletion rules.
+
+For a fresh instance or data import, keep writers stopped. Load us3.sql,
+load and repair the instance data, then load us3_procedures.sql. Run us3_counter_reset.sql
+as the loading account before installing us3_row_version_triggers.sql.
+Check that the next version exceeds every loaded rowVersion and the next IDs
+for autoflow, autoflowAnalysis and autoflowGMPReportEsign exceed the maximum
+IDs in their respective history tables. Verify the triggers before enabling
+writes. If interrupted after data loading, verify the load is complete before
+repeating the counter reset and trigger installation. The reset only raises
+counters. Restore the pre-upgrade backup if the migration is incomplete.
+
 Upgrading an existing database for co-sedimenting buffer components
 
 Do these steps in this order. Never load the whole of us3.sql into an
@@ -53,3 +80,18 @@ that back.
 A development database already at version 4.3.0 needs these steps too.
 In-place upgrades of such a database stop until buffercosedLink exists.
 
+Recovering an interrupted signature on an older desktop
+
+A legacy signer can leave autoflowStages.esigning set to STARTED. This
+flag has no automatic expiry. Confirm the run ID with the reviewer and
+verify that no one is still signing. Until a client provides recovery,
+an instance administrator with database support should use one connection
+and bind the administrator's person GUID, password and numeric autoflow ID
+to the statement below. Keep credentials out of command history and logs.
+
+  START TRANSACTION;
+  CALL claim_break(?, ?, 'esigning', ?);
+
+Commit only if status is 0 and holder is STARTED. Otherwise roll back,
+including on errors or an unexpected holder. Check the recorded signatures
+before asking the reviewer to retry. This releases the stage lock only.

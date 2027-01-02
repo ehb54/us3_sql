@@ -1,0 +1,52 @@
+name: Row versions
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  generated-files:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the generated row-version files match the manifest
+        run: php tools/generate_row_versions.php --check
+
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # 10.3: the development images; 10.11: the distribution server on OL10 hosts
+        mariadb: [ '10.3', '10.11' ]
+    services:
+      mariadb:
+        image: mariadb:${{ matrix.mariadb }}
+        env:
+          MARIADB_ROOT_PASSWORD: ci-root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pci-root"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Export the SQL this branch started from
+        run: |
+          git fetch origin main
+          mkdir -p "$RUNNER_TEMP/base-sql"
+          git archive "$(git merge-base HEAD origin/main)" | tar -x -C "$RUNNER_TEMP/base-sql"
+      - name: Install the MariaDB client
+        run: sudo apt-get update && sudo apt-get install -y mariadb-client
+      - name: Allow routine creation with binary logging
+        run: mysql --skip-ssl -h127.0.0.1 -uroot -pci-root -e "SET GLOBAL log_bin_trust_function_creators = 1"
+      - name: Run the SQL tests
+        env:
+          US3_TEST_HOST: 127.0.0.1
+          US3_TEST_PORT: 3306
+          US3_TEST_ROOT_PASSWORD: ci-root
+          # The service container has no TLS; the runner's client requires it unless told not to
+          US3_TEST_MYSQL: mysql --skip-ssl
+          US3_TEST_MYSQLDUMP: mysqldump --skip-ssl
+        run: US3_TEST_BASE_SQL_DIR="$RUNNER_TEMP/base-sql" php tests/run.php

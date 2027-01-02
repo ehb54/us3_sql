@@ -427,15 +427,41 @@ CREATE PROCEDURE new_autoflow_history_record ( p_personGUID  CHAR(36),
   MODIFIES SQL DATA
 
 BEGIN
+  DECLARE copied INT DEFAULT 0;
+
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
   SET @LAST_INSERT_ID = 0;
 
   IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
-    INSERT INTO autoflowHistory SELECT * FROM autoflow WHERE ID = p_ID;
-    
-    SET @LAST_INSERT_ID = LAST_INSERT_ID();
+    -- Explicit columns: the row-version columns are the history row's own
+    INSERT INTO autoflowHistory ( ID, protName, cellChNum, tripleNum, duration, runName, expID,
+                                  runID, status, dataPath, optimaName, runStarted, invID,
+                                  created, corrRadii, expAborted, label, gmpRun, filename,
+                                  aprofileGUID, analysisIDs, intensityID, operatorID, statusID,
+                                  failedID, devRecord, gmpReviewID, expType, dataSource,
+                                  opticsFailedType, filenameProtDevDataDisk )
+      SELECT ID, protName, cellChNum, tripleNum, duration, runName, expID,
+             runID, status, dataPath, optimaName, runStarted, invID,
+             created, corrRadii, expAborted, label, gmpRun, filename,
+             aprofileGUID, analysisIDs, intensityID, operatorID, statusID,
+             failedID, devRecord, gmpReviewID, expType, dataSource,
+             opticsFailedType, filenameProtDevDataDisk
+      FROM   autoflow WHERE ID = p_ID;
+    SET copied = ROW_COUNT();
+
+    -- The run's stages row stays for the run's whole life as its run lock.
+    -- A run in history has finished reporting.
+    IF ( copied = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
+      SET @US3_LAST_ERROR = 'MySQL: no autoflow record was copied to history';
+
+    ELSE
+      SET @LAST_INSERT_ID = p_ID;
+      INSERT INTO autoflowStages ( autoflowID, reporting ) VALUES ( p_ID, 'COMPLETED' )
+        ON DUPLICATE KEY UPDATE reporting = 'COMPLETED';
+    END IF;
 
   END IF;
 
@@ -523,7 +549,7 @@ CREATE PROCEDURE delete_autoflow_record_by_id ( p_personGUID    CHAR(36),
                 			      p_ID            INT )
   MODIFIES SQL DATA
 
-BEGIN
+delete_run: BEGIN
   DECLARE count_records INT;	
   DECLARE count_records_stages INT;	
 
@@ -549,13 +575,24 @@ BEGIN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'Record cannot be deleted as it does not exist for current experiment run';   
 
+    ELSEIF NOT EXISTS ( SELECT 1 FROM autoflowHistory WHERE ID = p_ID )
+           AND EXISTS ( SELECT 1 FROM autoflowReportRunState WHERE autoflowID = p_ID ) THEN
+      -- The stage lock cannot be removed while report state depends on it.
+      SET @US3_LAST_ERRNO = @ERROR;
+      SET @US3_LAST_ERROR = 'The run still has report state';
+      SELECT @US3_LAST_ERRNO AS status;
+      LEAVE delete_run;
+
     ELSE
       DELETE FROM autoflow
       WHERE ID = p_ID;
     
     END IF;
 
-    IF ( count_records_stages > 0 ) THEN
+    -- A run moved to history keeps its stages row as its run lock.
+    -- Otherwise the run is being deleted, and its stages row goes with it.
+    IF ( count_records_stages > 0
+         AND NOT EXISTS ( SELECT 1 FROM autoflowHistory WHERE ID = p_ID ) ) THEN
        DELETE FROM autoflowStages
        WHERE autoflowID = p_ID;
 
@@ -848,6 +885,7 @@ CREATE PROCEDURE update_autoflow_runid_starttime ( p_personGUID    CHAR(36),
 
 BEGIN
   DECLARE curr_runid INT;
+  DECLARE count_records INT;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -859,8 +897,17 @@ BEGIN
   WHERE      expID = p_expID AND optimaName = p_optima;
 
 
+  SELECT     COUNT(*)
+  INTO       count_records
+  FROM       autoflow
+  WHERE      expID = p_expID AND optimaName = p_optima;
+
   IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
-    IF ( curr_runid IS NULL ) THEN
+    IF ( count_records = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
+      SET @US3_LAST_ERROR = 'MySQL: no rows returned';
+
+    ELSEIF ( curr_runid IS NULL ) THEN
       UPDATE   autoflow
       SET      runID = p_runid, runStarted = NOW()
       WHERE    expID = p_expID AND optimaName = p_optima;
@@ -869,7 +916,7 @@ BEGIN
 
   END IF;
 
- -- SELECT @US3_LAST_ERRNO AS status;
+  SELECT @US3_LAST_ERRNO AS status;
 
 END$$
 
@@ -1493,8 +1540,10 @@ BEGIN
 
     INSERT INTO autoflowAnalysisStages SET
       requestID         = p_requestID;
-    
+
   END IF;
+
+  SELECT @US3_LAST_ERRNO AS status;
 
 END$$
 
@@ -1593,6 +1642,8 @@ BEGIN
   -- SELECT unique_start as status;
   -- RETURN (unique_start);
   
+  SELECT @US3_LAST_ERRNO AS status;
+
 END$$
 
 
@@ -1693,6 +1744,8 @@ BEGIN
   -- SELECT unique_start as status;
   -- RETURN (unique_start);
   
+  SELECT @US3_LAST_ERRNO AS status;
+
 END$$
 
 
@@ -1791,6 +1844,8 @@ BEGIN
   -- SELECT unique_start as status;
   -- RETURN (unique_start);
   
+  SELECT @US3_LAST_ERRNO AS status;
+
 END$$
 
 
@@ -1895,6 +1950,8 @@ BEGIN
   -- SELECT unique_start as status;
   -- RETURN (unique_start);
   
+  SELECT @US3_LAST_ERRNO AS status;
+
 END$$
 
 
@@ -1992,6 +2049,8 @@ BEGIN
   -- SELECT unique_start as status;
   -- RETURN (unique_start);
   
+  SELECT @US3_LAST_ERRNO AS status;
+
 END$$
 
 
@@ -2372,6 +2431,52 @@ BEGIN
 END$$
 
 
+-- Run-aware version of update_autoflow_report_at_import. Records the run's own value,
+-- and keeps the shared autoflowReport.tripleDropped updated as before.
+DROP PROCEDURE IF EXISTS update_autoflow_report_at_import_for_run$$
+CREATE PROCEDURE update_autoflow_report_at_import_for_run ( p_personGUID CHAR(36),
+                                                            p_password   VARCHAR(80),
+                                                            p_autoflowID INT,
+                                                            p_reportID   INT,
+                                                            p_dropped    TEXT )
+  MODIFIES SQL DATA
+
+BEGIN
+  DECLARE count_records INT;
+
+  CALL config();
+  SET @US3_LAST_ERRNO = @OK;
+  SET @US3_LAST_ERROR = '';
+
+  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+    SELECT     COUNT(*)
+    INTO       count_records
+    FROM       autoflowReport
+    WHERE      reportID = p_reportID
+    FOR UPDATE;
+
+    IF ( count_records = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
+      SET @US3_LAST_ERROR = 'MySQL: no rows returned';
+
+    ELSE
+      INSERT INTO autoflowReportRunState ( autoflowID, reportID, tripleDropped )
+        VALUES ( p_autoflowID, p_reportID, p_dropped )
+        ON DUPLICATE KEY UPDATE tripleDropped = p_dropped;
+
+      UPDATE   autoflowReport
+      SET      tripleDropped = p_dropped
+      WHERE    reportID = p_reportID;
+
+    END IF;
+
+  END IF;
+
+  SELECT @US3_LAST_ERRNO AS status;
+
+END$$
+
+
 
 -- - Create record in the reportItem table ------------------------
 
@@ -2459,6 +2564,56 @@ BEGIN
       	       totalConcTol, expDurationTol, reportMaskJson, tripleDropped
       FROM     autoflowReport 
       WHERE    reportID = p_reportID;
+
+    END IF;
+
+  ELSE
+    SELECT @US3_LAST_ERRNO AS status;
+
+  END IF;
+
+END$$
+
+
+
+-- --- Run-aware version of get_report_info_by_id. tripleDropped is the run's own value when
+-- --- one was recorded, and otherwise the value shared by every run of the profile, marked legacy.
+DROP PROCEDURE IF EXISTS get_report_info_by_id_for_run$$
+CREATE PROCEDURE get_report_info_by_id_for_run( p_personGUID    CHAR(36),
+                                                p_password      VARCHAR(80),
+                                                p_autoflowID    INT,
+                                                p_reportID      INT )
+  READS SQL DATA
+
+BEGIN
+  DECLARE count_records INT;
+
+  CALL config();
+  SET @US3_LAST_ERRNO = @OK;
+  SET @US3_LAST_ERROR = '';
+
+  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+    SELECT     COUNT(*)
+    INTO       count_records
+    FROM       autoflowReport
+    WHERE      reportID = p_reportID;
+
+    IF ( count_records = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NOROWS;
+      SET @US3_LAST_ERROR = 'MySQL: no rows returned';
+
+      SELECT @US3_LAST_ERRNO AS status;
+
+    ELSE
+      SELECT @OK AS status;
+
+      SELECT   r.channelName, r.totalConc, r.rmsdLimit, r.avIntensity, r.expDuration, r.wavelength,
+               r.totalConcTol, r.expDurationTol, r.reportMaskJson,
+               IF( s.reportID IS NULL, r.tripleDropped, s.tripleDropped ) AS tripleDropped,
+               ( s.reportID IS NULL )                                     AS tripleDroppedLegacy
+      FROM     autoflowReport r
+      LEFT JOIN autoflowReportRunState s ON ( s.autoflowID = p_autoflowID AND s.reportID = r.reportID )
+      WHERE    r.reportID = p_reportID;
 
     END IF;
 
@@ -3210,7 +3365,7 @@ BEGIN
       SET     channelDecisions   = JSON_SET( COALESCE( channelDecisions, JSON_OBJECT() ),
                                               json_path,
                                               JSON_OBJECT( 'decision',       p_decision,
-                                                            'decisionByID',   p_decisionByID,
+                                                            'decisionByID',   CAST( p_decisionByID AS SIGNED ),
                                                             'decisionByName', p_decisionByName,
                                                             'decisionTs',     NOW(),
                                                             'filename',       p_filename,
@@ -3937,6 +4092,8 @@ BEGIN
 
   END IF;
 
+  SELECT @US3_LAST_ERRNO AS status;
+
 END$$
 
 
@@ -4516,47 +4673,28 @@ CREATE PROCEDURE update_autoflowStatusAnalysisFitmen_record ( p_personGUID    CH
   MODIFIES SQL DATA  
 
 BEGIN
-  DECLARE count_records INT;
-  DECLARE analysis_json TEXT;
   DECLARE p_AnalysisAction_plus_date TEXT;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  SELECT     COUNT(*)
-  INTO       count_records
-  FROM       autoflowStatus
-  WHERE      ID = p_ID AND autoflowID = p_autoflowID;
-
-  SELECT     analysis
-  INTO       analysis_json
-  FROM       autoflowStatus
-  WHERE     ID = p_ID AND autoflowID = p_autoflowID;
-  
   SELECT concat( p_AnalysisAction, '; ', DATE_FORMAT(timestamp2UTC( NOW() ), '%Y-%m-%d %H:%i:%s'))
   INTO   p_AnalysisAction_plus_date;
 
   IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
-    IF ( count_records = 0 ) THEN
+    -- Use the current row for both the first event and later appends. A
+    -- separate snapshot read can miss another writer's first event.
+    UPDATE autoflowStatus
+    SET    analysis = IF( analysis IS NULL,
+                         JSON_OBJECT( p_AnalysisTriple, p_AnalysisAction_plus_date ),
+                         JSON_ARRAY_APPEND( analysis, '$', JSON_OBJECT( p_AnalysisTriple, p_AnalysisAction_plus_date ) ) )
+    WHERE  ID = p_ID AND autoflowID = p_autoflowID;
+
+    IF ( ROW_COUNT() = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
-
-    ELSE
-      IF ( analysis_json IS NULL ) THEN 
-        UPDATE   autoflowStatus
-        SET      analysis  = JSON_OBJECT(p_AnalysisTriple, p_AnalysisAction_plus_date )
-        WHERE    ID = p_ID AND autoflowID = p_autoflowID;
-
-      ELSE
-         UPDATE  autoflowStatus
-         SET     analysis = JSON_ARRAY_APPEND(analysis, '$', JSON_OBJECT(p_AnalysisTriple, p_AnalysisAction_plus_date))
-         WHERE   ID = p_ID AND autoflowID = p_autoflowID;
-
-      END IF;
-
     END IF;
-
   END IF;
 
   SELECT @US3_LAST_ERRNO AS status;
@@ -4577,47 +4715,28 @@ CREATE PROCEDURE update_autoflowStatusAnalysisCancel_record ( p_personGUID    CH
   MODIFIES SQL DATA  
 
 BEGIN
-  DECLARE count_records INT;
-  DECLARE analysisCancel_json TEXT;
   DECLARE p_CancelAction_plus_date TEXT;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  SELECT     COUNT(*)
-  INTO       count_records
-  FROM       autoflowStatus
-  WHERE      ID = p_ID AND autoflowID = p_autoflowID;
-
-  SELECT     analysisCancel
-  INTO       analysisCancel_json
-  FROM       autoflowStatus
-  WHERE     ID = p_ID AND autoflowID = p_autoflowID;
-  
   SELECT concat( p_CancelAction, '; ', DATE_FORMAT(timestamp2UTC( NOW() ), '%Y-%m-%d %H:%i:%s'))
   INTO   p_CancelAction_plus_date;
 
   IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
-    IF ( count_records = 0 ) THEN
+    -- Use the current row for both the first event and later appends. A
+    -- separate snapshot read can miss another writer's first event.
+    UPDATE autoflowStatus
+    SET    analysisCancel = IF( analysisCancel IS NULL,
+                         JSON_OBJECT( p_CancelTriples, p_CancelAction_plus_date ),
+                         JSON_ARRAY_APPEND( analysisCancel, '$', JSON_OBJECT( p_CancelTriples, p_CancelAction_plus_date ) ) )
+    WHERE  ID = p_ID AND autoflowID = p_autoflowID;
+
+    IF ( ROW_COUNT() = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
-
-    ELSE
-      IF ( analysisCancel_json IS NULL ) THEN 
-        UPDATE   autoflowStatus
-        SET      analysisCancel  = JSON_OBJECT(p_CancelTriples, p_CancelAction_plus_date )
-        WHERE    ID = p_ID AND autoflowID = p_autoflowID;
-
-      ELSE
-         UPDATE  autoflowStatus
-         SET     analysisCancel = JSON_ARRAY_APPEND(analysisCancel, '$', JSON_OBJECT(p_CancelTriples, p_CancelAction_plus_date ))
-         WHERE   ID = p_ID AND autoflowID = p_autoflowID;
-
-      END IF;
-
     END IF;
-
   END IF;
 
   SELECT @US3_LAST_ERRNO AS status;
@@ -4640,43 +4759,23 @@ CREATE PROCEDURE update_autoflowStatusAnalysisFitmen_record_old ( p_personGUID  
   MODIFIES SQL DATA  
 
 BEGIN
-  DECLARE count_records INT;
-  DECLARE analysis_json TEXT;
-
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
 
-  SELECT     COUNT(*)
-  INTO       count_records
-  FROM       autoflowStatus
-  WHERE      ID = p_ID AND autoflowID = p_autoflowID;
-
-  SELECT     analysis
-  INTO       analysis_json
-  FROM       autoflowStatus
-  WHERE     ID = p_ID AND autoflowID = p_autoflowID;
-  
   IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
-    IF ( count_records = 0 ) THEN
+    -- Use the current row for both the first event and later appends. A
+    -- separate snapshot read can miss another writer's first event.
+    UPDATE autoflowStatus
+    SET    analysis = IF( analysis IS NULL,
+                         p_AnalysisJson,
+                         JSON_ARRAY_APPEND( analysis, '$', JSON_OBJECT( p_AnalysisTriple, p_AnalysisAction ) ) )
+    WHERE  ID = p_ID AND autoflowID = p_autoflowID;
+
+    IF ( ROW_COUNT() = 0 ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = 'MySQL: no rows returned';
-
-    ELSE
-      IF ( analysis_json IS NULL ) THEN 
-        UPDATE   autoflowStatus
-        SET      analysis  = p_AnalysisJson
-        WHERE    ID = p_ID AND autoflowID = p_autoflowID;
-
-      ELSE
-         UPDATE  autoflowStatus
-         SET     analysis = JSON_ARRAY_APPEND(analysis, '$', JSON_OBJECT(p_AnalysisTriple, p_AnalysisAction))
-         WHERE   ID = p_ID AND autoflowID = p_autoflowID;
-
-      END IF;
-
     END IF;
-
   END IF;
 
   SELECT @US3_LAST_ERRNO AS status;
@@ -4766,13 +4865,19 @@ BEGIN
 
   START TRANSACTION;
 
-  SELECT @autoinc := `AUTO_INCREMENT` FROM  INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = @db_name AND TABLE_NAME = 'autoflow' FOR UPDATE;
-  SELECT @new_autoinc := GREATEST( MAX( ID ) + 1, @autoinc ) FROM autoflowHistory;
-  SET @sql = CONCAT('ALTER TABLE autoflow AUTO_INCREMENT = ', @new_autoinc);
-  PREPARE st FROM @sql;
-  EXECUTE st;     
+  IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+    SELECT `AUTO_INCREMENT` INTO @autoinc
+    FROM   INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = @db_name AND TABLE_NAME = 'autoflow';
+    -- An empty history table leaves the counter as it is
+    SELECT GREATEST( COALESCE( MAX( ID ) + 1, 1 ), COALESCE( @autoinc, 1 ) ) INTO @new_autoinc FROM autoflowHistory;
+    SET @sql = CONCAT('ALTER TABLE autoflow AUTO_INCREMENT = ', @new_autoinc);
+    PREPARE st FROM @sql;
+    EXECUTE st;
+  ELSE
+    SET @new_autoinc = NULL;
+  END IF;
 
-  SELECT @new_autoinc AS status;  
+  SELECT @US3_LAST_ERRNO AS status, @new_autoinc AS autoIncrement;  
 
   COMMIT;
 
@@ -4970,6 +5075,8 @@ BEGIN
     WHERE   autoflowID = p_id;
 
   END IF;
+
+  SELECT @US3_LAST_ERRNO AS status;
 
 END$$
 
@@ -5338,6 +5445,7 @@ CREATE PROCEDURE  upload_gmpReportData( p_personGUID   CHAR(36),
 BEGIN
   DECLARE l_checksum     CHAR(33);
   DECLARE not_found      TINYINT DEFAULT 0;
+  DECLARE l_rows         INT DEFAULT 0;
 
   DECLARE CONTINUE HANDLER FOR NOT FOUND
     SET not_found = 1;
@@ -5362,8 +5470,10 @@ BEGIN
     UPDATE autoflowGMPReport SET
    	  data  = p_data
     WHERE  ID = p_gmpReportID;
+    SET l_rows = ROW_COUNT();
 
-    IF ( not_found = 1 ) THEN
+    -- An update that matched no row is an error
+    IF ( l_rows = 0 AND NOT EXISTS ( SELECT 1 FROM autoflowGMPReport WHERE ID = p_gmpReportID ) ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = "MySQL: No GMP Report data with that ID exists";
 
@@ -5432,6 +5542,7 @@ CREATE PROCEDURE  upload_gmpReportData_html( p_personGUID   CHAR(36),
 BEGIN
   DECLARE l_checksum     CHAR(33);
   DECLARE not_found      TINYINT DEFAULT 0;
+  DECLARE l_rows         INT DEFAULT 0;
 
   DECLARE CONTINUE HANDLER FOR NOT FOUND
     SET not_found = 1;
@@ -5456,8 +5567,10 @@ BEGIN
     UPDATE autoflowGMPReport SET
    	  html_s = p_htmlData
     WHERE  ID = p_gmpReportID;
+    SET l_rows = ROW_COUNT();
 
-    IF ( not_found = 1 ) THEN
+    -- An update that matched no row is an error
+    IF ( l_rows = 0 AND NOT EXISTS ( SELECT 1 FROM autoflowGMPReport WHERE ID = p_gmpReportID ) ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = "MySQL: No GMP Report data with that ID exists";
 
@@ -5553,10 +5666,10 @@ SET @DEBUG = CONCAT('Reference Scan ID = ', p_gmpReportID,
 
   ELSE
 
-    SELECT @OK AS status;
-
     DELETE FROM autoflowGMPReport
     WHERE ID = p_gmpReportID ;
+
+    SELECT @OK AS status;
 
   END IF;
 
@@ -5705,11 +5818,11 @@ CREATE PROCEDURE  new_gmp_review_record ( p_personGUID   CHAR(36),
                                       	 p_password     VARCHAR(80),
 					 p_autoflowID   INT(11),
                                          p_autoflowName VARCHAR(300),
-                                         p_operListJson TEXT,
-                                         p_revListJson  TEXT,
-					 p_apprListJson TEXT,
-					 p_smeListJson  TEXT,
-                                         p_logJson      TEXT )
+                                         p_operListJson TEXT CHARACTER SET utf8mb4,
+                                         p_revListJson  TEXT CHARACTER SET utf8mb4,
+					 p_apprListJson TEXT CHARACTER SET utf8mb4,
+					 p_smeListJson  TEXT CHARACTER SET utf8mb4,
+                                         p_logJson      TEXT CHARACTER SET utf8mb4 )
 
   MODIFIES SQL DATA
 
@@ -5754,9 +5867,22 @@ BEGIN
   SET @LAST_INSERT_ID = 0;
 
   IF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
-    INSERT INTO autoflowGMPReportEsignHistory SELECT * FROM autoflowGMPReportEsign WHERE ID = p_ID;
-    
-    SET @LAST_INSERT_ID = LAST_INSERT_ID();
+    -- Explicit columns: the row-version columns are the history row's own
+    INSERT INTO autoflowGMPReportEsignHistory ( ID, autoflowID, autoflowName, operatorListJson,
+                                                reviewersListJson, approversListJson, smeListJson,
+                                                eSignStatusJson, eSignStatusAll, createUpdateLogJson, data )
+      SELECT ID, autoflowID, autoflowName, operatorListJson,
+             reviewersListJson, approversListJson, smeListJson,
+             eSignStatusJson, eSignStatusAll, createUpdateLogJson, data
+      FROM   autoflowGMPReportEsign WHERE ID = p_ID;
+
+    IF ( ROW_COUNT() = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
+      SET @US3_LAST_ERROR = 'MySQL: no e-signature record was copied to history';
+    ELSE
+      -- This insert copies an explicit ID and does not generate a session ID.
+      SET @LAST_INSERT_ID = p_ID;
+    END IF;
 
   END IF;
 
@@ -5808,12 +5934,12 @@ CREATE PROCEDURE update_gmp_review_record_by_admin ( p_personGUID  CHAR(36),
                                              	     p_password      VARCHAR(80),
                                        	     	     p_eSignID       INT,
 					  	     p_autoflowID    INT,
-						     p_operListJson  TEXT,
-                                                     p_revListJson   TEXT,
-						     p_apprListJson  TEXT,
-						     p_smeListJson   TEXT,
-						     p_eSignJson     TEXT,
-						     p_logJson       TEXT )
+						     p_operListJson  TEXT CHARACTER SET utf8mb4,
+                                                     p_revListJson   TEXT CHARACTER SET utf8mb4,
+						     p_apprListJson  TEXT CHARACTER SET utf8mb4,
+						     p_smeListJson   TEXT CHARACTER SET utf8mb4,
+						     p_eSignJson     TEXT CHARACTER SET utf8mb4,
+						     p_logJson       TEXT CHARACTER SET utf8mb4 )
   MODIFIES SQL DATA  
 
 BEGIN
@@ -5857,7 +5983,7 @@ CREATE PROCEDURE update_gmp_review_record_by_esigner ( p_personGUID  CHAR(36),
                                              	     p_password      VARCHAR(80),
                                        	     	     p_eSignID       INT,
 					  	     p_autoflowID    INT,
-                                                     p_eSignJson     TEXT,
+                                                     p_eSignJson     TEXT CHARACTER SET utf8mb4,
 						     p_eSignAll      TEXT )
   MODIFIES SQL DATA  
 
@@ -5928,10 +6054,17 @@ BEGIN
    IF ( count_records_history != 0 ) THEN
       UPDATE   autoflowHistory
       SET      gmpReviewID = p_gmpReviewID
-      WHERE    ID = p_ID;            
+      WHERE    ID = p_ID;
+   END IF;
+
+   IF ( count_records = 0 AND count_records_history = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
+      SET @US3_LAST_ERROR = 'MySQL: no rows returned';
    END IF;
 
   END IF;
+
+  SELECT @US3_LAST_ERRNO AS status;
 
 END$$
 
@@ -5961,9 +6094,14 @@ BEGIN
       UPDATE   autoflow
       SET      statusID = p_statusID
       WHERE    ID = p_ID;
-   END IF;    
-      
+   ELSE
+      SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
+      SET @US3_LAST_ERROR = 'MySQL: no rows returned';
+   END IF;
+
   END IF;
+
+  SELECT @US3_LAST_ERRNO AS status;
 
 END$$
 
@@ -5981,6 +6119,7 @@ CREATE PROCEDURE  upload_gmpReportEsignData( p_personGUID   CHAR(36),
 BEGIN
   DECLARE l_checksum     CHAR(33);
   DECLARE not_found      TINYINT DEFAULT 0;
+  DECLARE l_rows         INT DEFAULT 0;
 
   DECLARE CONTINUE HANDLER FOR NOT FOUND
     SET not_found = 1;
@@ -6005,8 +6144,10 @@ BEGIN
     UPDATE autoflowGMPReportEsign SET
    	  data  = p_data
     WHERE  ID = p_eSignID;
+    SET l_rows = ROW_COUNT();
 
-    IF ( not_found = 1 ) THEN
+    -- An update that matched no row is an error
+    IF ( l_rows = 0 AND NOT EXISTS ( SELECT 1 FROM autoflowGMPReportEsign WHERE ID = p_eSignID ) ) THEN
       SET @US3_LAST_ERRNO = @NO_AUTOFLOW_RECORD;
       SET @US3_LAST_ERROR = "MySQL: No GMP Report ESign data with that ID exists";
 
@@ -6157,6 +6298,8 @@ BEGIN
   -- SELECT unique_start as status;
   -- RETURN (unique_start);
   
+  SELECT @US3_LAST_ERRNO AS status;
+
 END$$
 
 

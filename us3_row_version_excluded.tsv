@@ -1,0 +1,28 @@
+# Tables in us3.sql that have no row versions, each with the reason. tools/generate_row_versions.php
+# fails when a table is neither here nor in us3_row_version_tables.tsv.
+table	reason
+2DSA_Settings	HPC request settings, written once with the request and never updated
+2DSA_CG_Settings	HPC request settings, written once with the request and never updated
+2DSA_MW_Settings	HPC request settings, written once with the request and never updated
+DMGA_Settings	HPC request settings, written once with the request and never updated
+GA_Settings	HPC request settings, written once with the request and never updated
+GA_MW_Settings	HPC request settings, written once with the request and never updated
+GA_SC_Settings	HPC request settings, written once with the request and never updated
+PCSA_Settings	HPC request settings, written once with the request and never updated
+HPCSoluteData	HPC request settings, written once with the request and never updated
+abstractChannel	reference data loaded with the instance, never written by coordinated work
+channel	reference data loaded with the instance, never written by coordinated work
+avivFluorescence	optical system detail with no writer
+beckmanInterference	optical system detail with no writer
+beckmanRadialAbsorbance	optical system detail with no writer
+beckmanWavelengthAbsorbance	optical system detail with no writer
+multiWavelengthSystem	optical system detail with no writer
+otherOpticalSystem	optical system detail with no writer
+image	image contents, versioned through the image link tables of each aggregate
+dispatch_request	dispatch scheduler state, coordinated by its own claim generation
+dispatch_attempt	dispatch scheduler state, coordinated by its own claim generation
+dispatch_event	dispatch scheduler state, append-only
+people_audit	append-only audit trail
+operationRecord	append-only record of coordinated submissions
+experimentRunReservation	uniqueness record for run IDs, written only inside experiment saves
+personal_access_tokens	API login tokens, outside the instance's data

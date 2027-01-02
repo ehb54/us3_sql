@@ -190,6 +190,28 @@ BEGIN
 END$$
 
 -- INSERTs a new experiment with the specified information
+-- Run ID reservations: one row per investigator and run ID they have used.
+-- Releases an experiment's run ID for each of its investigators that no other
+-- of their experiments still uses.
+DROP PROCEDURE IF EXISTS release_run_reservations$$
+CREATE PROCEDURE release_run_reservations ( p_experimentID INT,
+                                            p_runID        VARCHAR(255) )
+  MODIFIES SQL DATA
+
+BEGIN
+  DELETE r
+  FROM   experimentRunReservation r
+  JOIN   experimentPerson ep ON ( ep.personID = r.personID AND ep.experimentID = p_experimentID )
+  WHERE  r.runID = p_runID
+  AND    NOT EXISTS ( SELECT 1
+                      FROM   experimentPerson ep2
+                      JOIN   experiment e2 ON ( e2.experimentID = ep2.experimentID )
+                      WHERE  ep2.personID = r.personID
+                      AND    e2.runID = p_runID
+                      AND    e2.experimentID <> p_experimentID );
+
+END$$
+
 DROP PROCEDURE IF EXISTS new_experiment$$
 CREATE PROCEDURE new_experiment ( p_personGUID   CHAR(36),
                                   p_password     VARCHAR(80),
@@ -216,8 +238,20 @@ BEGIN
   DECLARE l_count_runID  INT;
   DECLARE duplicate_key  TINYINT DEFAULT 0;
 
+  DECLARE l_reserved     TINYINT DEFAULT 0;
+
   DECLARE CONTINUE HANDLER FOR 1062
     SET duplicate_key = 1;
+
+  -- Any other error ends the call: a reservation it made is released first, so an
+  -- autocommitted save that failed does not keep the run ID
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    IF ( l_reserved = 1 ) THEN
+      DELETE FROM experimentRunReservation WHERE personID = p_ownerID AND runID = p_runID;
+    END IF;
+    RESIGNAL;
+  END;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -227,14 +261,29 @@ BEGIN
   IF ( ( verify_user( p_personGUID, p_password ) = @OK           )   &&
        ( verify_operator_permission( p_personGUID, p_password, 
           p_labID, p_instrumentID, p_operatorID ) = @OK          )   &&
-       ( check_GUID( p_personGUID, p_password, p_expGUID ) = @OK ) ) THEN
+       ( check_GUID( p_personGUID, p_password, p_expGUID ) = @OK )   &&
+       ( verify_owner_permission( p_personGUID, p_password, p_ownerID, NULL ) = @OK ) ) THEN
     -- Can't have duplicate run ID's for this investigator
     SELECT COUNT(*)
     INTO   l_count_runID
     FROM   experimentPerson p, experiment e
     WHERE  p.experimentID = e.experimentID
-    AND    e.runID = p_runID
-    AND    p.personID = @US3_ID;
+    AND e.runID = p_runID
+    AND    p.personID = p_ownerID;
+
+    IF ( l_count_runID = 0 ) THEN
+      -- The reservation's unique key serializes concurrent creates of one run ID
+      INSERT INTO experimentRunReservation SET
+        personID = p_ownerID,
+        runID    = p_runID;
+
+      IF ( duplicate_key = 1 ) THEN
+        SET l_count_runID = 1;
+      ELSE
+        SET l_reserved = 1;
+      END IF;
+
+    END IF;
 
     IF ( l_count_runID > 0 ) THEN
       SET @US3_LAST_ERRNO = @DUPFIELD;
@@ -267,6 +316,9 @@ BEGIN
       IF ( duplicate_key = 1 ) THEN
         SET @US3_LAST_ERRNO = @INSERTDUP;
         SET @US3_LAST_ERROR = "MySQL: Duplicate entry for experimentGUID field";
+
+        DELETE FROM experimentRunReservation
+        WHERE  personID = p_ownerID AND runID = p_runID;
 
       ELSE
         SET @LAST_INSERT_ID  = LAST_INSERT_ID();
@@ -307,13 +359,24 @@ CREATE PROCEDURE update_experiment ( p_personGUID   CHAR(36),
                                      p_centrifugeProtocol TEXT )
   MODIFIES SQL DATA
 
-BEGIN
+save_experiment: BEGIN
   DECLARE l_count_runID  INT;
   DECLARE l_expGUID      CHAR(36);
+  DECLARE l_oldRunID     VARCHAR(80);
+  DECLARE l_renamed      TINYINT DEFAULT 0;
   DECLARE duplicate_key  TINYINT DEFAULT 0;
 
   DECLARE CONTINUE HANDLER FOR 1062
     SET duplicate_key = 1;
+
+  -- Any other error ends the call: the new run ID it reserved is released first
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    IF ( l_renamed = 1 ) THEN
+      CALL release_run_reservations( p_experimentID, p_runID );
+    END IF;
+    RESIGNAL;
+  END;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -330,70 +393,83 @@ BEGIN
     FROM   experimentPerson p, experiment e
     WHERE  p.experimentID = e.experimentID
     AND    e.runID = p_runID
-    AND    e.experimentID != p_experimentID
-    AND    p.personID = @US3_ID;
+    AND e.experimentID != p_experimentID
+    AND    p.personID IN ( SELECT personID FROM experimentPerson WHERE experimentID = p_experimentID );
+
+    -- A changed run ID is reserved for each investigator before the rename
+    SELECT runID, experimentGUID
+    INTO   l_oldRunID, l_expGUID
+    FROM   experiment
+    WHERE  experimentID = p_experimentID
+    FOR UPDATE;
+
+    -- A name match does not authorize replacing the identity of a saved experiment.
+    IF p_expGUID IS NULL OR ( NULLIF( l_expGUID, '' ) IS NOT NULL AND l_expGUID <> p_expGUID ) THEN
+      SET @US3_LAST_ERRNO = @BADGUID;
+      SET @US3_LAST_ERROR = 'MySQL: experiment GUID does not match the saved experiment';
+      SELECT @US3_LAST_ERRNO AS status;
+      LEAVE save_experiment;
+    END IF;
+
+    IF ( l_count_runID = 0 AND NOT ( l_oldRunID = p_runID ) ) THEN
+      SET l_renamed = 1;
+      INSERT INTO experimentRunReservation ( personID, runID )
+        SELECT personID, p_runID
+        FROM   experimentPerson
+        WHERE  experimentID = p_experimentID;
+
+      IF ( duplicate_key = 1 ) THEN
+        SET l_count_runID = 1;
+      END IF;
+
+    END IF;
 
     IF ( l_count_runID > 0 ) THEN
       SET @US3_LAST_ERRNO = @DUPFIELD;
       SET @US3_LAST_ERROR = "MySQL: Duplicate runID in experiment table";
 
     ELSE
-      -- Keep MySQL from having trouble with duplicate GUID's
-      SELECT experimentGUID
-      INTO   l_expGUID
-      FROM   experiment
-      WHERE  experimentID = p_experimentID;
-
       IF ( p_runType != 'RI' ) THEN
         SET p_RIProfile = '';
       END IF;
 
-      IF ( STRCMP( l_expGUID, p_expGUID ) = 0 ) THEN
-        UPDATE experiment SET
-          -- don't update experimentGUID here
-          projectID          = p_projectID,
-          runID              = p_runID,
-          labID              = p_labID,
-          instrumentID       = p_instrumentID,
-          operatorID         = p_operatorID,
-          rotorID            = p_rotorID,
-          rotorCalibrationID = p_calibrationID,
-          type               = p_type,
-          runType            = p_runType,
-          RIProfile          = p_RIProfile,
-          runTemp            = p_runTemp,
-          label              = p_label,
-          comment            = p_comment,
-          centrifugeProtocol = p_centrifugeProtocol,
-          dateUpdated        = NOW()
-        WHERE experimentID   = p_experimentID;
+      UPDATE experiment SET
+        experimentGUID     = COALESCE( NULLIF( experimentGUID, '' ), p_expGUID ),
+        projectID          = p_projectID,
+        runID              = p_runID,
+        labID              = p_labID,
+        instrumentID       = p_instrumentID,
+        operatorID         = p_operatorID,
+        rotorID            = p_rotorID,
+        rotorCalibrationID = p_calibrationID,
+        type               = p_type,
+        runType            = p_runType,
+        RIProfile          = p_RIProfile,
+        runTemp            = p_runTemp,
+        label              = p_label,
+        comment            = p_comment,
+        centrifugeProtocol = p_centrifugeProtocol,
+        dateUpdated        = NOW()
+      WHERE experimentID   = p_experimentID;
 
-      ELSE
-        UPDATE experiment SET
-          experimentGUID     = p_expGUID,
-          projectID          = p_projectID,
-          runID              = p_runID,
-          labID              = p_labID,
-          instrumentID       = p_instrumentID,
-          operatorID         = p_operatorID,
-          rotorID            = p_rotorID,
-          rotorCalibrationID = p_calibrationID,
-          type               = p_type,
-          runType            = p_runType,
-          RIProfile          = p_RIProfile,
-          runTemp            = p_runTemp,
-          label              = p_label,
-          comment            = p_comment,
-          centrifugeProtocol = p_centrifugeProtocol,
-          dateUpdated        = NOW()
-        WHERE experimentID   = p_experimentID;
+      IF ( duplicate_key = 1 ) THEN
+        SET @US3_LAST_ERRNO = @INSERTDUP;
+        SET @US3_LAST_ERROR = "MySQL: Duplicate entry for experimentGUID field";
 
-        IF ( duplicate_key = 1 ) THEN
-          SET @US3_LAST_ERRNO = @INSERTDUP;
-          SET @US3_LAST_ERROR = "MySQL: Duplicate entry for experimentGUID field";
-    
-        END IF;
+      END IF;
 
+      IF l_renamed = 0 AND BINARY l_oldRunID <> BINARY p_runID AND @US3_LAST_ERRNO = @OK THEN
+        -- Same key under the database collation, different spelling.
+        UPDATE experimentRunReservation r
+        JOIN experimentPerson ep ON ep.personID = r.personID AND ep.experimentID = p_experimentID
+        SET r.runID = p_runID
+        WHERE r.runID = l_oldRunID;
+      END IF;
+
+      IF ( l_renamed = 1 AND @US3_LAST_ERRNO = @OK ) THEN
+        CALL release_run_reservations( p_experimentID, l_oldRunID );
+      ELSEIF ( l_renamed = 1 ) THEN
+        CALL release_run_reservations( p_experimentID, p_runID );
       END IF;
 
     END IF;
@@ -536,6 +612,7 @@ CREATE PROCEDURE get_experiment_info_by_runID ( p_personGUID CHAR(36),
 
 BEGIN
   DECLARE count_experiments INT;
+  DECLARE matched_id INT;
 
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
@@ -543,8 +620,8 @@ BEGIN
 
   IF ( verify_userlevel( p_personGUID, p_password, @US3_ADMIN ) = @OK ) THEN
     -- This is an admin; he can get more info
-    SELECT COUNT(*)
-    INTO   count_experiments
+    SELECT COUNT(*), MIN(exp.experimentID)
+    INTO   count_experiments, matched_id
     FROM   experiment exp, experimentPerson ep
     WHERE  exp.experimentID = ep.experimentID
     AND    ep.personID      = p_ID
@@ -564,32 +641,9 @@ BEGIN
 
       SELECT @US3_LAST_ERRNO AS status;
 
-    ELSE
-      SELECT @OK AS status;
-
-      SELECT projectID, ep.experimentID, experimentGUID, labID, instrumentID, 
-             operatorID, rotorID, rotorCalibrationID, type, runTemp, label, comment, 
-             centrifugeProtocol, timestamp2UTC( dateUpdated ) AS UTC_dateUpdated, 
-             personID, runType, RIProfile
-      FROM   experiment exp, experimentPerson ep
-      WHERE  exp.experimentID   = ep.experimentID
-      AND    ep.personID        = p_ID
-      AND    runID              = p_runID;
-
-    END IF;
-
-  ELSEIF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
-    SELECT COUNT(*)
-    INTO   count_experiments
-    FROM   experiment exp, experimentPerson ep
-    WHERE  exp.experimentID = ep.experimentID
-    AND    ep.personID      = @US3_ID
-    AND    runID            = p_runID;
-
-    IF ( count_experiments = 0 ) THEN
-      SET @US3_LAST_ERRNO = @NOROWS;
-      SET @US3_LAST_ERROR = 'MySQL: no rows returned';
-
+    ELSEIF count_experiments > 1 THEN
+      SET @US3_LAST_ERRNO = @DUPFIELD;
+      SET @US3_LAST_ERROR = 'MySQL: multiple experiments match this investigator and run ID';
       SELECT @US3_LAST_ERRNO AS status;
 
     ELSE
@@ -601,6 +655,41 @@ BEGIN
              personID, runType, RIProfile
       FROM   experiment exp, experimentPerson ep
       WHERE  exp.experimentID   = ep.experimentID
+      AND    exp.experimentID   = matched_id
+      AND    ep.personID        = p_ID
+      AND    runID              = p_runID;
+
+    END IF;
+
+  ELSEIF ( verify_user( p_personGUID, p_password ) = @OK ) THEN
+    SELECT COUNT(*), MIN(exp.experimentID)
+    INTO   count_experiments, matched_id
+    FROM   experiment exp, experimentPerson ep
+    WHERE  exp.experimentID = ep.experimentID
+    AND    ep.personID      = @US3_ID
+    AND    runID            = p_runID;
+
+    IF ( count_experiments = 0 ) THEN
+      SET @US3_LAST_ERRNO = @NOROWS;
+      SET @US3_LAST_ERROR = 'MySQL: no rows returned';
+
+      SELECT @US3_LAST_ERRNO AS status;
+
+    ELSEIF count_experiments > 1 THEN
+      SET @US3_LAST_ERRNO = @DUPFIELD;
+      SET @US3_LAST_ERROR = 'MySQL: multiple experiments match this investigator and run ID';
+      SELECT @US3_LAST_ERRNO AS status;
+
+    ELSE
+      SELECT @OK AS status;
+
+      SELECT projectID, ep.experimentID, experimentGUID, labID, instrumentID, 
+             operatorID, rotorID, rotorCalibrationID, type, runTemp, label, comment, 
+             centrifugeProtocol, timestamp2UTC( dateUpdated ) AS UTC_dateUpdated, 
+             personID, runType, RIProfile
+      FROM   experiment exp, experimentPerson ep
+      WHERE  exp.experimentID   = ep.experimentID
+      AND    exp.experimentID   = matched_id
       AND    ep.personID        = @US3_ID
       AND    runID              = p_runID;
 
@@ -703,13 +792,7 @@ BEGIN
     WHERE       rawData.experimentID = p_experimentID;
 
     -- Delete any associated reports
-    SELECT reportID INTO l_reportID
-    FROM   report
-    WHERE  experimentID = p_experimentID;
-
-    IF ( l_reportID > 0 ) THEN
-       CALL delete_report( p_personGUID, p_password, l_reportID );
-    END IF;
+    CALL delete_report_rows( NULL, p_experimentID );
 
     DELETE      editedData
     FROM        rawData
@@ -718,6 +801,9 @@ BEGIN
 
     DELETE FROM rawData
     WHERE       experimentID = p_experimentID;
+
+    CALL release_run_reservations( p_experimentID,
+                                   ( SELECT runID FROM experiment WHERE experimentID = p_experimentID ) );
 
     DELETE FROM experimentPerson
     WHERE experimentID = p_experimentID;
@@ -795,11 +881,7 @@ BEGIN
     -- SET no_more_requestIDs = 0;
 
     -- Delete any associated reports
-    SELECT reportID INTO l_reportID
-    FROM   report
-    WHERE  experimentID = p_experimentID;
-
-    CALL delete_report( p_personGUID, p_password, l_reportID );
+    CALL delete_report_rows( NULL, p_experimentID );
 
     DELETE      editedData
     FROM        rawData
@@ -808,6 +890,9 @@ BEGIN
 
     DELETE FROM rawData
     WHERE       experimentID = p_experimentID;
+
+    CALL release_run_reservations( p_experimentID,
+                                   ( SELECT runID FROM experiment WHERE experimentID = p_experimentID ) );
 
     DELETE FROM experimentPerson
     WHERE experimentID = p_experimentID;
@@ -955,8 +1040,6 @@ BEGIN
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
-  SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS;
-  SET @@FOREIGN_KEY_CHECKS=0;
 
   IF ( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
     INSERT INTO cell SET
@@ -964,12 +1047,13 @@ BEGIN
       name         = p_name,
       holeNumber   = p_holeNumber,
       experimentID = p_experimentID,
-      abstractCenterpieceID = p_abstractCenterpieceID,
+      -- A centerpiece the database does not know is stored as unknown
+      abstractCenterpieceID = ( SELECT abstractCenterpieceID FROM abstractCenterpiece
+                                WHERE  abstractCenterpieceID = p_abstractCenterpieceID ),
       dateUpdated  = NOW();
 
   END IF;
 
-  SET @@FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS;
 
   SELECT @US3_LAST_ERRNO AS status;
 
@@ -1050,8 +1134,6 @@ BEGIN
   CALL config();
   SET @US3_LAST_ERRNO = @OK;
   SET @US3_LAST_ERROR = '';
-  SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS;
-  SET @@FOREIGN_KEY_CHECKS=0;
 
   IF ( verify_experiment_permission( p_personGUID, p_password, p_experimentID ) = @OK ) THEN
     INSERT INTO speedstep SET
@@ -1074,7 +1156,6 @@ BEGIN
 
   END IF;
 
-  SET @@FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS;
 
   SELECT @US3_LAST_ERRNO AS status;
 
