@@ -55,6 +55,9 @@ function test_aggregate_version_changes_on_every_kind_of_child_change()
     assert_true( $v !== end( $seen ), "$what changes the version" );
     $seen[] = $v;
   };
+  $step( "INSERT INTO buffercosedLink ( bufferID, cosedComponentGUID ) VALUES ( $buf, UUID() )", 'co-sedimenting component insert' );
+  $step( "UPDATE buffercosedLink SET name = 'component' WHERE bufferID = $buf", 'co-sedimenting component update' );
+  $step( "DELETE FROM buffercosedLink WHERE bufferID = $buf", 'co-sedimenting component delete' );
   $step( "INSERT INTO bufferLink ( bufferID, bufferComponentID, concentration ) VALUES ( $buf, 1, 1.0 )", 'child insert' );
   $step( "UPDATE bufferLink SET concentration = 1.0 WHERE bufferID = $buf", 'child update to the same value' );
   $step( "INSERT INTO extinctionProfile ( componentID, componentType, valueType ) VALUES ( $buf, 'Buffer', 'absorbance' )", 'typed child insert' );

@@ -150,3 +150,25 @@ function test_enums_on_versioned_tables_keep_their_first_value_default()
   $db->query( "INSERT INTO autoflowGMPReportEsign ( autoflowID ) VALUES ( 535353 )" );
   assert_eq( 'NO', q1( $db, "SELECT eSignStatusAll FROM autoflowGMPReportEsign WHERE ID = {$db->insert_id}" ), 'first value' );
 }
+
+function test_repeated_status_polls_preserve_the_last_change_time()
+{
+  $db = connect( 'app' );
+  list( $run, $analysis ) = new_run( $db );
+  $db->query( "INSERT INTO HPCAnalysisRequest (HPCAnalysisRequestGUID, investigatorGUID, submitterGUID) VALUES (UUID(), UUID(), UUID())" );
+  $db->query( "INSERT INTO HPCAnalysisResult (HPCAnalysisRequestID) VALUES ({$db->insert_id})" );
+  $result = $db->insert_id;
+  foreach ( array( array( 'autoflowAnalysis', "requestID = $analysis", 'status' ),
+                   array( 'HPCAnalysisResult', "HPCAnalysisResultID = $result", 'queueStatus' ) ) as $case )
+  {
+    list( $table, $where, $col ) = $case;
+    $db->query( "UPDATE $table SET $col = 'running', updateTime = '2020-01-01 12:00:00' WHERE $where" );
+    $select = "SELECT updateTime, rowVersion FROM $table WHERE $where";
+    $before = q( $db, $select )[0];
+    $db->query( "UPDATE $table SET $col = 'running' WHERE $where" );
+    assert_eq( $before, q( $db, $select )[0], "$table repeated poll" );
+    $db->query( "UPDATE $table SET $col = 'completed' WHERE $where" );
+    $after = q( $db, $select )[0];
+    assert_true( $after['updateTime'] > $before['updateTime'] && $after['rowVersion'] > $before['rowVersion'], "$table changed status" );
+  }
+}

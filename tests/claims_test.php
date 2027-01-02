@@ -324,3 +324,22 @@ function test_claim_expiry_boundary_is_exact()
   $set( -1 );
   assert_eq( 1, (int) q1( $db, "SELECT claim_is_expired( ( SELECT `import` FROM autoflowStages WHERE autoflowID = $run ) )" ), 'one second behind is expired' );
 }
+
+function test_administrator_can_recover_an_interrupted_signature()
+{
+  list( $run ) = new_run();
+  $db = connect();
+  connect( 'app' )->query( "UPDATE autoflowStages SET esigning = 'STARTED' WHERE autoflowID = $run" );
+  assert_eq( config_code( 'NOTPERMITTED' ), claim( $db, 'claim_break', 'analyst', 'esigning', $run )['status'], 'requires admin' );
+  $db->begin_transaction();
+  $r = claim( $db, 'claim_break', 'admin', 'esigning', $run );
+  assert_eq( config_code( 'OK' ), $r['status'], 'admin clears the interrupted signature' );
+  assert_eq( 'STARTED', $r['holder'], 'only commit after checking the previous holder' );
+  $db->rollback();
+  assert_eq( 'STARTED', stage_value( 'esigning', $run ), 'rollback preserves the previous holder' );
+  $db->begin_transaction();
+  $r = claim( $db, 'claim_break', 'admin', 'esigning', $run );
+  assert_eq( 'STARTED', $r['holder'], 'expected legacy flag' );
+  $db->commit();
+  assert_eq( 'unknown', stage_value( 'esigning', $run ), 'available to the next signer' );
+}
