@@ -236,3 +236,22 @@ function test_another_user_cannot_use_a_claim_owner_id()
   assert_eq( $a, json_decode( stage_value( 'esigning', $run ), true )['owner'], 'still held' );
   assert_eq( config_code( 'OK' ), claim( $db, 'claim_release', 'analyst', 'esigning', $run, $a )['status'], 'the holder releases' );
 }
+
+function test_administrator_can_recover_an_interrupted_signature()
+{
+  list( $run ) = new_run();
+  $db = connect();
+  connect( 'app' )->query( "UPDATE autoflowStages SET esigning = 'STARTED' WHERE autoflowID = $run" );
+  assert_eq( config_code( 'NOTPERMITTED' ), claim( $db, 'claim_break', 'analyst', 'esigning', $run )['status'], 'requires admin' );
+  $db->begin_transaction();
+  $r = claim( $db, 'claim_break', 'admin', 'esigning', $run );
+  assert_eq( config_code( 'OK' ), $r['status'], 'admin clears the interrupted signature' );
+  assert_eq( 'STARTED', $r['holder'], 'only commit after checking the previous holder' );
+  $db->rollback();
+  assert_eq( 'STARTED', stage_value( 'esigning', $run ), 'rollback preserves the previous holder' );
+  $db->begin_transaction();
+  $r = claim( $db, 'claim_break', 'admin', 'esigning', $run );
+  assert_eq( 'STARTED', $r['holder'], 'expected legacy flag' );
+  $db->commit();
+  assert_eq( 'unknown', stage_value( 'esigning', $run ), 'available to the next signer' );
+}

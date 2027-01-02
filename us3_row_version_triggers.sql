@@ -175,6 +175,19 @@ CREATE TRIGGER bufferLink_bu_version BEFORE UPDATE ON bufferLink FOR EACH ROW
       NEW.rowUpdatedBy  = NULLIF( COALESCE( @US3_ACTING_ID, @US3_ID ), 0 ),
       NEW.rowUpdatedVia = LEFT( COALESCE( @US3_CLIENT, SUBSTRING_INDEX( USER(), '@', 1 ) ), 64 )$$
 
+DROP TRIGGER IF EXISTS buffercosedLink_bi_version$$
+CREATE TRIGGER buffercosedLink_bi_version BEFORE INSERT ON buffercosedLink FOR EACH ROW
+  SET NEW.rowVersion    = NEXT VALUE FOR us3_row_version_seq,
+      NEW.rowUpdatedAt  = CURRENT_TIMESTAMP,
+      NEW.rowUpdatedBy  = NULLIF( COALESCE( @US3_ACTING_ID, @US3_ID ), 0 ),
+      NEW.rowUpdatedVia = LEFT( COALESCE( @US3_CLIENT, SUBSTRING_INDEX( USER(), '@', 1 ) ), 64 )$$
+DROP TRIGGER IF EXISTS buffercosedLink_bu_version$$
+CREATE TRIGGER buffercosedLink_bu_version BEFORE UPDATE ON buffercosedLink FOR EACH ROW
+  SET NEW.rowVersion    = NEXT VALUE FOR us3_row_version_seq,
+      NEW.rowUpdatedAt  = CURRENT_TIMESTAMP,
+      NEW.rowUpdatedBy  = NULLIF( COALESCE( @US3_ACTING_ID, @US3_ID ), 0 ),
+      NEW.rowUpdatedVia = LEFT( COALESCE( @US3_CLIENT, SUBSTRING_INDEX( USER(), '@', 1 ) ), 64 )$$
+
 DROP TRIGGER IF EXISTS bufferPerson_bi_version$$
 CREATE TRIGGER bufferPerson_bi_version BEFORE INSERT ON bufferPerson FOR EACH ROW
   SET NEW.rowVersion    = NEXT VALUE FOR us3_row_version_seq,
@@ -716,10 +729,36 @@ CREATE TRIGGER HPCAnalysisResult_bi_version BEFORE INSERT ON HPCAnalysisResult F
       NEW.rowUpdatedVia = LEFT( COALESCE( @US3_CLIENT, SUBSTRING_INDEX( USER(), '@', 1 ) ), 64 )$$
 DROP TRIGGER IF EXISTS HPCAnalysisResult_bu_version$$
 CREATE TRIGGER HPCAnalysisResult_bu_version BEFORE UPDATE ON HPCAnalysisResult FOR EACH ROW
-  SET NEW.rowVersion    = NEXT VALUE FOR us3_row_version_seq,
-      NEW.rowUpdatedAt  = CURRENT_TIMESTAMP,
-      NEW.rowUpdatedBy  = NULLIF( COALESCE( @US3_ACTING_ID, @US3_ID ), 0 ),
-      NEW.rowUpdatedVia = LEFT( COALESCE( @US3_CLIENT, SUBSTRING_INDEX( USER(), '@', 1 ) ), 64 )$$
+BEGIN
+  IF NEW.HPCAnalysisResultID <=> OLD.HPCAnalysisResultID
+     AND NEW.HPCAnalysisRequestID <=> OLD.HPCAnalysisRequestID
+     AND NEW.startTime <=> OLD.startTime
+     AND NEW.endTime <=> OLD.endTime
+     AND BINARY NEW.queueStatus <=> BINARY OLD.queueStatus
+     AND BINARY NEW.lastMessage <=> BINARY OLD.lastMessage
+     AND BINARY NEW.gfacID <=> BINARY OLD.gfacID
+     AND BINARY NEW.jobfile <=> BINARY OLD.jobfile
+     AND NEW.wallTime <=> OLD.wallTime
+     AND NEW.CPUTime <=> OLD.CPUTime
+     AND NEW.CPUCount <=> OLD.CPUCount
+     AND NEW.mgroupcount <=> OLD.mgroupcount
+     AND NEW.max_rss <=> OLD.max_rss
+     AND BINARY NEW.calculatedData <=> BINARY OLD.calculatedData
+     AND BINARY NEW.stderr <=> BINARY OLD.stderr
+     AND BINARY NEW.stdout <=> BINARY OLD.stdout
+     AND ( NEW.updateTime <=> OLD.updateTime OR NEW.updateTime = CURRENT_TIMESTAMP ) THEN
+    SET NEW.rowVersion    = OLD.rowVersion,
+        NEW.rowUpdatedAt  = OLD.rowUpdatedAt,
+        NEW.rowUpdatedBy  = OLD.rowUpdatedBy,
+        NEW.rowUpdatedVia = OLD.rowUpdatedVia;
+    SET NEW.updateTime = OLD.updateTime;
+  ELSE
+    SET NEW.rowVersion    = NEXT VALUE FOR us3_row_version_seq,
+        NEW.rowUpdatedAt  = CURRENT_TIMESTAMP,
+        NEW.rowUpdatedBy  = NULLIF( COALESCE( @US3_ACTING_ID, @US3_ID ), 0 ),
+        NEW.rowUpdatedVia = LEFT( COALESCE( @US3_CLIENT, SUBSTRING_INDEX( USER(), '@', 1 ) ), 64 );
+  END IF;
+END$$
 
 DROP TRIGGER IF EXISTS HPCAnalysisResultData_bi_version$$
 CREATE TRIGGER HPCAnalysisResultData_bi_version BEFORE INSERT ON HPCAnalysisResultData FOR EACH ROW
@@ -833,10 +872,38 @@ CREATE TRIGGER autoflowAnalysis_bi_version BEFORE INSERT ON autoflowAnalysis FOR
       NEW.rowUpdatedVia = LEFT( COALESCE( @US3_CLIENT, SUBSTRING_INDEX( USER(), '@', 1 ) ), 64 )$$
 DROP TRIGGER IF EXISTS autoflowAnalysis_bu_version$$
 CREATE TRIGGER autoflowAnalysis_bu_version BEFORE UPDATE ON autoflowAnalysis FOR EACH ROW
-  SET NEW.rowVersion    = NEXT VALUE FOR us3_row_version_seq,
-      NEW.rowUpdatedAt  = CURRENT_TIMESTAMP,
-      NEW.rowUpdatedBy  = NULLIF( COALESCE( @US3_ACTING_ID, @US3_ID ), 0 ),
-      NEW.rowUpdatedVia = LEFT( COALESCE( @US3_CLIENT, SUBSTRING_INDEX( USER(), '@', 1 ) ), 64 )$$
+BEGIN
+  IF NEW.requestID <=> OLD.requestID
+     AND BINARY NEW.tripleName <=> BINARY OLD.tripleName
+     AND BINARY NEW.clusterDefault <=> BINARY OLD.clusterDefault
+     AND BINARY NEW.filename <=> BINARY OLD.filename
+     AND BINARY NEW.aprofileGUID <=> BINARY OLD.aprofileGUID
+     AND NEW.invID <=> OLD.invID
+     AND BINARY NEW.currentGfacID <=> BINARY OLD.currentGfacID
+     AND NEW.currentHPCARID <=> OLD.currentHPCARID
+     AND BINARY NEW.statusJson <=> BINARY OLD.statusJson
+     AND BINARY NEW.status <=> BINARY OLD.status
+     AND BINARY NEW.statusMsg <=> BINARY OLD.statusMsg
+     AND BINARY NEW.nextWaitStatus <=> BINARY OLD.nextWaitStatus
+     AND BINARY NEW.nextWaitStatusMsg <=> BINARY OLD.nextWaitStatusMsg
+     AND NEW.stageSubmitTime <=> OLD.stageSubmitTime
+     AND NEW.createTime <=> OLD.createTime
+     AND BINARY NEW.createUser <=> BINARY OLD.createUser
+     AND BINARY NEW.updateUser <=> BINARY OLD.updateUser
+     AND NEW.autoflowID <=> OLD.autoflowID
+     AND ( NEW.updateTime <=> OLD.updateTime OR NEW.updateTime = CURRENT_TIMESTAMP ) THEN
+    SET NEW.rowVersion    = OLD.rowVersion,
+        NEW.rowUpdatedAt  = OLD.rowUpdatedAt,
+        NEW.rowUpdatedBy  = OLD.rowUpdatedBy,
+        NEW.rowUpdatedVia = OLD.rowUpdatedVia;
+    SET NEW.updateTime = OLD.updateTime;
+  ELSE
+    SET NEW.rowVersion    = NEXT VALUE FOR us3_row_version_seq,
+        NEW.rowUpdatedAt  = CURRENT_TIMESTAMP,
+        NEW.rowUpdatedBy  = NULLIF( COALESCE( @US3_ACTING_ID, @US3_ID ), 0 ),
+        NEW.rowUpdatedVia = LEFT( COALESCE( @US3_CLIENT, SUBSTRING_INDEX( USER(), '@', 1 ) ), 64 );
+  END IF;
+END$$
 
 DROP TRIGGER IF EXISTS autoflowAnalysisHistory_bi_version$$
 CREATE TRIGGER autoflowAnalysisHistory_bi_version BEFORE INSERT ON autoflowAnalysisHistory FOR EACH ROW

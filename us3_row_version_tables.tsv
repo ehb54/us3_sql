@@ -7,6 +7,7 @@
 # key: the primary key columns, in order.
 # predicate: selects the table's rows for one aggregate; every ? is the aggregate's root ID.
 # options: claim (claim table, left out of the hash), claim_columns=a,b (claim columns, left out of the hash),
+#          ignore_only=updateTime preserves the status timestamp on repeated polls.
 #          ignore_only=col (the update trigger keeps the row columns when no column other than col changed).
 table	aggregate	role	key	predicate	options
 bufferComponent	bufferComponent	reference	bufferComponentID	bufferComponentID = ?	-
@@ -22,6 +23,7 @@ rotorCalibration	rotor	child	rotorCalibrationID	rotorID = ?	-
 radialCalibration	rotor	child	radialCalID	rotorCalID IN (SELECT rotorCalibrationID FROM rotorCalibration WHERE rotorID = ?)	-
 buffer	buffer	root	bufferID	bufferID = ?	-
 bufferLink	buffer	child	bufferID,bufferComponentID	bufferID = ?	-
+buffercosedLink	buffer	child	cosedComponentID	bufferID = ?	-
 bufferPerson	buffer	child	bufferID	bufferID = ?	-
 extinctionProfile	buffer	child	profileID	componentType = 'Buffer' AND componentID = ?	-
 spectrum	buffer	child	spectrumID	componentType = 'Buffer' AND componentID = ?	-
@@ -66,7 +68,7 @@ noise	model	child	noiseID	modelID = ?	-
 HPCAnalysisRequest	HPCAnalysisRequest	root	HPCAnalysisRequestID	HPCAnalysisRequestID = ?	-
 HPCDataset	HPCAnalysisRequest	child	HPCDatasetID	HPCAnalysisRequestID = ?	-
 HPCRequestData	HPCAnalysisRequest	child	HPCRequestDataID	HPCDatasetID IN (SELECT HPCDatasetID FROM HPCDataset WHERE HPCAnalysisRequestID = ?)	-
-HPCAnalysisResult	HPCAnalysisRequest	child	HPCAnalysisResultID	HPCAnalysisRequestID = ?	-
+HPCAnalysisResult	HPCAnalysisRequest	child	HPCAnalysisResultID	HPCAnalysisRequestID = ?	ignore_only=updateTime
 HPCAnalysisResultData	HPCAnalysisRequest	child	HPCAnalysisResultDataID	HPCAnalysisResultID IN (SELECT HPCAnalysisResultID FROM HPCAnalysisResult WHERE HPCAnalysisRequestID = ?)	-
 autoflowStages	gmpRun	root	autoflowID	autoflowID = ?	claim
 autoflow	gmpRun	root	ID	ID = ?	-
@@ -75,7 +77,7 @@ autoflowStatus	gmpRun	child	ID	autoflowID = ?	-
 autoflowIntensity	gmpRun	child	ID	autoflowID = ?	-
 autoflowFailed	gmpRun	child	ID	autoflowID = ?	-
 autoflowReportRunState	gmpRun	child	autoflowID,reportID	autoflowID = ?	-
-autoflowAnalysis	gmpAnalysis	root	requestID	autoflowID = ?	-
+autoflowAnalysis	gmpAnalysis	root	requestID	autoflowID = ?	ignore_only=updateTime
 autoflowAnalysisHistory	gmpAnalysis	root	requestID	autoflowID = ?	-
 autoflowAnalysisStages	gmpAnalysis	child	requestID	requestID IN (SELECT requestID FROM autoflowAnalysis WHERE autoflowID = ? UNION SELECT requestID FROM autoflowAnalysisHistory WHERE autoflowID = ?)	claim
 autoflowAnalysisABDE	gmpAnalysis	child	ID	autoflowID = ?	-

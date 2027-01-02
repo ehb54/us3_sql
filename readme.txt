@@ -29,7 +29,7 @@ us3lims_dbutils' uslims_upgrade.php for upgrades. Never reload us3.sql over
 an existing instance.
 
 For a fresh instance or data import, keep writers stopped. Load us3.sql,
-us3_procedures.sql and any instance data, then run us3_counter_reset.sql
+load and repair the instance data, then load us3_procedures.sql. Run us3_counter_reset.sql
 as the loading account before installing us3_row_version_triggers.sql.
 Check that the next version exceeds every loaded rowVersion and the next IDs
 for autoflow, autoflowAnalysis and autoflowGMPReportEsign exceed the maximum
@@ -37,3 +37,50 @@ IDs in their respective history tables. Verify the triggers before enabling
 writes. If interrupted after data loading, verify the load is complete before
 repeating the counter reset and trigger installation. The reset only raises
 counters. Restore the pre-upgrade backup if the migration is incomplete.
+
+Upgrading an existing database for co-sedimenting buffer components
+
+Do these steps in this order. Never load the whole of us3.sql into an
+existing database, since it drops and recreates the tables.
+
+1. Check that the database defaults are utf8mb4 and utf8mb4_unicode_ci,
+   because buffercosedLink inherits them:
+
+   SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME
+   FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = DATABASE();
+
+   If they differ, set them as us3.sql does before creating the table:
+
+   ALTER DATABASE CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+2. From us3.sql, run only the statement that creates the table,
+   CREATE TABLE IF NOT EXISTS buffercosedLink (...) ENGINE = InnoDB;
+   Leave out the DROP TABLE IF EXISTS buffercosedLink ; line before it.
+
+3. Reload the stored procedures:
+
+   mysql -u user -p database <us3_procedures.sql
+
+Do not reload the procedures before the table exists. delete_buffer then
+fails with MySQL error 1146 after it has already removed the buffer's
+ordinary ingredients from bufferLink, and it has no transaction to roll
+that back.
+
+A development database already at version 4.3.0 needs these steps too.
+In-place upgrades of such a database stop until buffercosedLink exists.
+
+Recovering an interrupted signature on an older desktop
+
+A legacy signer can leave autoflowStages.esigning set to STARTED. This
+flag has no automatic expiry. Confirm the run ID with the reviewer and
+verify that no one is still signing. Until a client provides recovery,
+an instance administrator with database support should use one connection
+and bind the administrator's person GUID, password and numeric autoflow ID
+to the statement below. Keep credentials out of command history and logs.
+
+  START TRANSACTION;
+  CALL claim_break(?, ?, 'esigning', ?);
+
+Commit only if status is 0 and holder is STARTED. Otherwise roll back,
+including on errors or an unexpected holder. Check the recorded signatures
+before asking the reviewer to retry. This releases the stage lock only.

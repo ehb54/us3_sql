@@ -50,7 +50,7 @@ function table_columns( $schema, $table )
   foreach ( preg_split( '/\R/', $m[1] ) as $line )
   {
     $line = trim( $line );
-    if ( preg_match( '/^(PRIMARY|UNIQUE|KEY|INDEX|CONSTRAINT|FOREIGN|FULLTEXT|--)/i', $line ) || $line === '' )
+    if ( preg_match( '/^(PRIMARY|UNIQUE|KEY|INDEX|CONSTRAINT|FOREIGN|REFERENCES|ON\s|FULLTEXT|--)/i', $line ) || $line === '' )
       continue;
     if ( preg_match( '/^`?([A-Za-z_][A-Za-z0-9_]*)`?\s+([A-Za-z]+)/', $line, $c ) )
       $columns[ $c[1] ] = strtoupper( $c[2] );
@@ -86,9 +86,14 @@ function ignore_only_trigger( $table, $ignored, $columns )
     if ( $c !== $ignored && ! in_array( $c, row_columns(), true ) )
     {
       // A case or accent change is a stored edit even under utf8mb4_unicode_ci.
-      $cast = preg_match( '/^(CHAR|VARCHAR|ENUM|SET|TINYTEXT|TEXT|MEDIUMTEXT|LONGTEXT)$/', $type ) ? 'BINARY ' : '';
+      $cast = preg_match( '/^(CHAR|VARCHAR|ENUM|SET|JSON|TINYTEXT|TEXT|MEDIUMTEXT|LONGTEXT)$/', $type ) ? 'BINARY ' : '';
       $others[] = "{$cast}NEW.$c <=> {$cast}OLD.$c";
     }
+
+  // MariaDB may supply the automatic timestamp before the trigger sees the row.
+  // Keep an explicit backdated correction, but ignore a poll's automatic timestamp.
+  if ( $ignored === 'updateTime' )
+    $others[] = '( NEW.updateTime <=> OLD.updateTime OR NEW.updateTime = CURRENT_TIMESTAMP )';
 
   $sql  = "DROP TRIGGER IF EXISTS {$table}_bu_version$$\n";
   $sql .= "CREATE TRIGGER {$table}_bu_version BEFORE UPDATE ON $table FOR EACH ROW\n";
@@ -98,6 +103,8 @@ function ignore_only_trigger( $table, $ignored, $columns )
   $sql .= "        NEW.rowUpdatedAt  = OLD.rowUpdatedAt,\n";
   $sql .= "        NEW.rowUpdatedBy  = OLD.rowUpdatedBy,\n";
   $sql .= "        NEW.rowUpdatedVia = OLD.rowUpdatedVia;\n";
+  if ( $ignored === 'updateTime' )
+    $sql .= "    SET NEW.updateTime = OLD.updateTime;\n";
   $sql .= "  ELSE\n";
   $sql .= "    " . str_replace( "\n", "\n  ", set_clause() ) . ";\n";
   $sql .= "  END IF;\n";
