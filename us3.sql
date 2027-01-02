@@ -1161,7 +1161,7 @@ CREATE  TABLE IF NOT EXISTS experimentRunReservation (
   runID VARCHAR(80) NOT NULL ,
   PRIMARY KEY (personID, runID) ,
   CONSTRAINT fk_experimentRunReservation_personID FOREIGN KEY (personID)
-    REFERENCES people (personID) ON DELETE RESTRICT ON UPDATE RESTRICT )
+    REFERENCES people (personID) ON DELETE CASCADE ON UPDATE RESTRICT )
 ENGINE = InnoDB;
 
 

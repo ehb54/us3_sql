@@ -28,6 +28,17 @@ them on an existing instance only after it has the release's schema. Use
 us3lims_dbutils' uslims_upgrade.php for upgrades. Never reload us3.sql over
 an existing instance.
 
+Run IDs are unique per investigator using the database collation. Different
+investigators may use the same name. Older experiments sharing a name for one
+investigator are preserved. get_experiment_info_by_runID returns DUPFIELD
+(403) without an experiment row for an ambiguous match. Identify the intended
+experiment by ID before resolving duplicate names. A save cannot replace a
+stored experiment GUID. A legacy blank GUID may be assigned once.
+
+Reservations follow the investigator account. If the existing account policy
+allows deletion, its reservations are removed with it. This foreign key does
+not delete experiments or change other account deletion rules.
+
 For a fresh instance or data import, keep writers stopped. Load us3.sql,
 load and repair the instance data, then load us3_procedures.sql. Run us3_counter_reset.sql
 as the loading account before installing us3_row_version_triggers.sql.
