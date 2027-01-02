@@ -22,6 +22,15 @@ date it's a little more difficult, because there are some records that get
 populated in there as part of the setup process too. However, I believe I
 have scripts that can be used to refresh that too.
 
+Before installing the 4.3.0 procedures, the instance administrator should
+check for an existing experiment 1 in each database.
+
+SELECT experimentID, runID, label, dateBegin FROM experiment WHERE experimentID = 1;
+
+Keep any matching record and its links. Experiment 1 now has the same
+ownership and access checks as every other experiment. Older desktops
+can still pass 1 when creating a standalone solution.
+
 Since 4.3.0 the procedures use tables and columns that us3.sql creates and an
 in-place upgrade adds (row versions, run ID reservations, report links). Reload
 them on an existing instance only after it has the release's schema. Use
